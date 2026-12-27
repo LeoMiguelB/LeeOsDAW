@@ -1,0 +1,23 @@
+flowchart LR
+    %% Narration: How SpscQueue<T, Capacity> communicates without locks
+    subgraph Narration6["Narration — SpscQueue&lt;T, Capacity&gt; Internals"]
+        Nar1["1. Single producer calls SpscQueue::tryPush(item): loads writeIndex_ (relaxed) and readIndex_ (acquire)"]
+        Nar2["2. Writes slot buffer_[writeIndex_ & mask_] and publishes writeIndex_ + 1 (release)"]
+        Nar3["3. Single consumer calls SpscQueue::tryPop(out): loads readIndex_ (relaxed) and writeIndex_ (acquire), reads slot, stores readIndex_ + 1 (release)"]
+    end
+
+    Producer["ProjectState / MidiCallback<br/>SpscQueue::tryPush(const T&)"]
+    Ring["SpscQueue&lt;T, Capacity&gt;<br/>std::array&lt;T, Capacity&gt; buffer_<br/>alignas(64) atomic&lt;size_t&gt; writeIndex_<br/>alignas(64) atomic&lt;size_t&gt; readIndex_"]
+    Consumer["AudioEngine::drainCommands()<br/>SpscQueue::tryPop(T&)"]
+
+    Note_Producer["Writes T into ring slot and increments writeIndex_ with memory_order_release"]:::note
+    Note_Producer -.- Producer
+    Note_Ring["Power-of-two ring buffer; alignas(64) padding prevents false sharing between CPU cores"]:::note
+    Note_Ring -.- Ring
+    Note_Consumer["Reads T from ring slot and increments readIndex_ with memory_order_release"]:::note
+    Note_Consumer -.- Consumer
+
+    Producer -->|"tryPush() — O(1) wait-free"| Ring
+    Ring -->|"tryPop() — O(1) wait-free"| Consumer
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

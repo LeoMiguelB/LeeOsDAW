@@ -1,0 +1,28 @@
+flowchart LR
+    %% Narration: How MixerInsertNode applies smoothed constant-power panning
+    subgraph Narration10["Narration — OnePoleSmoother + Constant-Power Pan Law"]
+        Nar1["1. MixerStripModel updates atomic targetPan_ in [-1.0f, +1.0f] and targetGain_"]
+        Nar2["2. Per sample in MixerInsertNode::processBlock(), OnePoleSmoother::next() filters pan & gain (~5-10 ms tau)"]
+        Nar3["3. ConstantPowerPan::computeGains(smoothedPan) computes theta = (pan + 1.0f) * (pi / 4.0f)"]
+        Nar4["4. Scales stereo frame by gainL = cos(theta) * gain and gainR = sin(theta) * gain (-3 dB at center)"]
+    end
+
+    Target["MixerInsertNode<br/>atomic&lt;float&gt; targetPan_ / targetGain_"]
+    Smooth["OnePoleSmoother::next()<br/>current_ += coeff_ * (target - current_)"]
+    Law["ConstantPowerPan::computeGains(pan)<br/>theta = (pan + 1) * pi / 4<br/>gainL = cos(theta), gainR = sin(theta)"]
+    Apply["MixerInsertNode::processBlock()<br/>outL[i] = inL[i] * gain * gainL<br/>outR[i] = inR[i] * gain * gainR"]
+
+    Note_Target["Written by UI thread via :pan / :vol commands or MixerPane drag"]:::note
+    Note_Target -.- Target
+    Note_Smooth["5-10 ms one-pole low-pass eliminates zipper noise during rapid fader/pan moves"]:::note
+    Note_Smooth -.- Smooth
+    Note_Law["cos^2(theta) + sin^2(theta) == 1.0 preserves constant acoustic power (-3.01 dB center)"]:::note
+    Note_Law -.- Law
+    Note_Apply["Writes smoothed, panned stereo samples into node scratch buffer"]:::note
+    Note_Apply -.- Apply
+
+    Target -->|"setTargetValue()"| Smooth
+    Smooth -->|"smoothedPan, smoothedGain"| Law
+    Law -->|"PanGains{gainL, gainR}"| Apply
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

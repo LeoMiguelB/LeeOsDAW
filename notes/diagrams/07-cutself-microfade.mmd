@@ -1,0 +1,29 @@
+flowchart LR
+    %% Narration: How Cut Self choke prevents clicks on 808s/hi-hats
+    subgraph Narration7["Narration — Cut Self Micro-Fade Choke"]
+        Nar1["1. SamplerVoicePool::triggerVoice() sees Channel::cutSelf == true while an older SamplerVoice is active"]
+        Nar2["2. Calls oldVoice.startChokeFade(fadeSamples) (2-5 ms cosine ramp, e.g. 128 samples @ 48 kHz)"]
+        Nar3["3. Allocates newVoice.start(sampleData, pitchRatio, sampleOffset) on the same sampleOffset"]
+        Nar4["4. SamplerVoicePool::renderBlock() sums both voices until oldVoice fade reaches 0.0f and transitions to Idle"]
+    end
+
+    Trigger["SamplerVoicePool::triggerVoice()<br/>(cutSelf == true, sampleOffset)"]
+    OldVoice["SamplerVoice (State::Choking)<br/>startChokeFade(fadeSamples)"]
+    NewVoice["SamplerVoice (State::Playing)<br/>start(sampleData, sampleOffset)"]
+    Mix["SamplerVoicePool::renderBlock()<br/>oldSample * cosFade + newSample"]
+
+    Note_Trigger["Inspects active voices belonging to the same channelId"]:::note
+    Note_Trigger -.- Trigger
+    Note_OldVoice["Multiplies output by 0.5f * (1 + cos(pi * t / fadeSamples)) down to zero"]:::note
+    Note_OldVoice -.- OldVoice
+    Note_NewVoice["Begins reading SampleData from frame 0 at exact sub-buffer sampleOffset"]:::note
+    Note_NewVoice -.- NewVoice
+    Note_Mix["Smooth overlap-add eliminates waveform step discontinuities on sub-bass / 808s"]:::note
+    Note_Mix -.- Mix
+
+    Trigger -->|"chokes active voice"| OldVoice
+    Trigger -->|"spawns fresh voice"| NewVoice
+    OldVoice -->|"2-5 ms cosine ramp-down"| Mix
+    NewVoice -->|"attack from sampleOffset"| Mix
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

@@ -1,0 +1,99 @@
+flowchart TB
+    %% ==================== OUTSIDE DAW: INPUTS & DISK ====================
+    KB["Keyboard / Mouse"]:::ext
+    MIDI["Hardware MIDI"]:::ext
+    Disk["Disk Files<br/>(WAV / FLAC)"]:::ext
+
+    %% ==================== ENCAPSULATED DAW BOX ====================
+    subgraph DAW["LeeOsDAW"]
+
+        subgraph UIThread["Main / UI Thread"]
+            UI["WorkspaceComponent<br/>ChannelRackPane • MixerPane"]:::ui
+            Router["ModalInputRouter::handleKeyPress()<br/>CommandParser::parse()"]:::ui
+            State["ProjectState::applyCommand()<br/>reapTrashQueue()"]:::ui
+            DagComp["MixerDag::compile()<br/>→ CompiledAudioPlan*"]:::ui
+        end
+
+        subgraph DiskThread["Disk Streaming / Loader Thread"]
+            Loader["SampleLoader::loadAsync()<br/>(Phase 1: full decode → RAM)<br/>(Phase 3: DiskStreamWorker ↔ RingBuffer)"]:::bg
+            RAM["SampleData / DiskRingBuffer<br/>(In-RAM Audio Buffers)"]:::bg
+        end
+
+        %% Lock-free primitives bridging threads inside the DAW
+        CmdQ(["SpscQueue&lt;AudioCommand&gt;"]):::bridge
+        TrashQ(["SpscQueue&lt;RetiredPtr&gt; (GC)"]):::bridge
+        Atomics(["std::atomic + EngineTelemetry"]):::bridge
+        MidiQ(["SpscQueue&lt;MidiNoteEvent&gt;"]):::bridge
+        MidiCb["DeviceController<br/>handleIncomingMidiMessage()"]:::bg
+
+        subgraph RTThread["Real-Time Audio Thread"]
+            Engine["AudioEngine::processBlock()"]:::rt
+            Clock["TransportClock::advanceBlock()<br/>(960 PPQN)"]:::rt
+            Voices["SamplerVoicePool::triggerVoice()<br/>SamplerVoice::renderSlice()"]:::rt
+            PlanExec["CompiledAudioPlan::execute()<br/>MixerInsertNode → PdcDelayLine → MasterBusNode"]:::rt
+        end
+
+        Note_RT["Never locks, allocates,<br/>or touches disk"]:::note
+        Note_RT -.- Engine
+    end
+
+    %% ==================== OUTSIDE DAW: OS DRIVER & HARDWARE ====================
+    subgraph AudioIO["OS Audio & Physical Hardware"]
+        DblBuf["Double Buffer (A / B)<br/>32-bit float"]:::ext
+        Driver["OS Audio Driver<br/>(PipeWire / ALSA / ASIO)"]:::ext
+        ADC["ADC (24-bit int)"]:::ext
+        DAC["DAC → Speakers"]:::ext
+    end
+
+    Note_Buf["DAW fills Buffer B<br/>while Driver reads Buffer A"]:::note
+    Note_Buf -.- DblBuf
+
+    %% ==================== FLOWS ====================
+    %% External -> DAW
+    KB --> UI
+    Disk --> Loader
+    MIDI --> MidiCb
+
+    %% Inside UI & Loader
+    UI --> Router
+    Router -->|"ProjectCommand"| State
+    State -.->|"request load"| Loader
+    Loader --> RAM
+    RAM -.->|"shared_ptr"| State
+    State -->|"routing change"| DagComp
+
+    %% Cross-Thread Lock-Free Comms inside DAW
+    DagComp -->|"Plan*"| CmdQ
+    State -->|"steps / transport"| CmdQ
+    CmdQ -->|"tryPop()"| Engine
+
+    Engine -->|"retire old Plan*"| TrashQ
+    TrashQ -.->|"free on UI"| State
+
+    State <-->|"gain / pan / bpm / meters"| Atomics
+    Atomics <--> Engine
+    Atomics -.->|"60 Hz meters"| UI
+
+    MidiCb -->|"NoteOn / Off"| MidiQ
+    MidiQ -->|"tryPop()"| Engine
+
+    %% Inside Real-Time Audio Pipeline
+    Engine --> Clock
+    Clock -->|"sampleOffset"| Voices
+    RAM -.->|"read samples"| Voices
+    Voices --> PlanExec
+
+    %% DAW <-> OS Driver Double Buffer <-> Hardware
+    PlanExec -->|"write float block"| DblBuf
+    Driver -.->|"callback trigger"| Engine
+    DblBuf <--> Driver
+    ADC -.->|"capture (Phase 3)"| Driver
+    Driver --> DAC
+
+    %% Styling
+    classDef ext fill:#f6f8fa,stroke:#57606a,color:#24292f;
+    classDef ui fill:#ddf4ff,stroke:#0969da,color:#0550ae;
+    classDef bg fill:#dafbe1,stroke:#1a7f37,color:#116329;
+    classDef bridge fill:#fbefff,stroke:#8250df,color:#512a97,stroke-width:2px;
+    classDef rt fill:#ffebe9,stroke:#cf222e,color:#a40e26;
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

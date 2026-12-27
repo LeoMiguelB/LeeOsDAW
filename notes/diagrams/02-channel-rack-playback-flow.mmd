@@ -1,0 +1,48 @@
+flowchart LR
+    %% Narration: How a sample goes from disk to speakers
+    subgraph Narration2["Narration — Channel Rack Playback"]
+        Nar1["1. SampleLoader::decodeFile() reads WAV/FLAC/AIFF from disk into an immutable SampleData buffer"]
+        Nar2["2. PatternEvaluator::evaluateBlock() or MidiSpscQueue emits a SampleTriggerEvent at exact sampleOffset"]
+        Nar3["3. SamplerVoicePool::triggerVoice() allocates/steals a SamplerVoice (and calls startChokeFade() if cutSelf is true)"]
+        Nar4["4. SamplerVoice::renderSlice() renders pitched samples into MixerInsertNode::processBlock() -&gt; MasterBusNode::processBlock()"]
+    end
+
+    Disk["juce::File<br/>WAV / FLAC / AIFF on disk"]
+    BG["SampleLoader::loadAsync()<br/>decodeFile()"]
+    Sample["SampleData<br/>channels + sampleRate + numFrames"]
+    Trigger["PatternEvaluator::evaluateBlock()<br/>SampleTriggerEvent(channelId, note, sampleOffset)"]
+    Pool["SamplerVoicePool<br/>triggerVoice() + renderBlock()"]
+    Voice["SamplerVoice::renderSlice()<br/>pitchRatio + gain/pan + startChokeFade()"]
+    Insert["MixerInsertNode::processBlock()<br/>OnePoleSmoother + applyConstantPowerPan()"]
+    Master["MasterBusNode::processBlock()<br/>sumInputs() + updatePeakMeters()"]
+    Out["DeviceController<br/>audioDeviceIOCallbackWithContext()"]
+
+    Note_Disk["Non-destructive source file path stored in Channel::samplePath"]:::note
+    Note_Disk -.- Disk
+    Note_BG["Runs on background worker thread via juce::AudioFormatReader"]:::note
+    Note_BG -.- BG
+    Note_Sample["Immutable in-RAM float buffer shared via std::shared_ptr&lt;const SampleData&gt;"]:::note
+    Note_Sample -.- Sample
+    Note_Trigger["Combines 16-step Pattern bitmask crossings and live MidiSpscQueue NoteOn events"]:::note
+    Note_Trigger -.- Trigger
+    Note_Pool["Pre-allocated fixed array of SamplerVoice slots per Channel (zero RT alloc)"]:::note
+    Note_Pool -.- Pool
+    Note_Voice["Reads SampleData starting at sampleOffset; applies 2-5 ms Cut Self choke ramp if active"]:::note
+    Note_Voice -.- Voice
+    Note_Insert["Writes into CompiledAudioPlan scratch buffer; applies fader gain, -3 dB pan, mute/solo"]:::note
+    Note_Insert -.- Insert
+    Note_Master["Accumulates stereo 32-bit float buses with unclipped internal headroom"]:::note
+    Note_Master -.- Master
+    Note_Out["Copies MasterBusNode stereo buffer to OS hardware output channels"]:::note
+    Note_Out -.- Out
+
+    Disk -->|"openInputStream()"| BG
+    BG -->|"constructs"| Sample
+    Sample -->|"bound to"| Pool
+    Trigger -->|"triggerVoice(event)"| Pool
+    Pool -->|"activates / chokes"| Voice
+    Voice -->|"accumulate into scratchBuffer"| Insert
+    Insert -->|"routed edge"| Master
+    Master -->|"stereo float* L/R"| Out
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

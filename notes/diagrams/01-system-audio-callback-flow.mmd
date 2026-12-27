@@ -1,0 +1,50 @@
+flowchart LR
+    %% Narration: How audio gets out of the system
+    subgraph Narration1["Narration — Audio Callback Flow"]
+        Nar1["1. ProjectState::applyCommand() mutates UI state and calls MixerDag::compile() to build a CompiledAudioPlan"]
+        Nar2["2. SampleLoader::loadAsync() decodes audio files off-thread into immutable SampleData buffers"]
+        Nar3["3. AudioEngine::processBlock() drains SpscQueue&lt;AudioCommand&gt;, swaps CompiledAudioPlan*, and runs TransportClock + DAG"]
+        Nar4["4. DeviceController::audioDeviceIOCallbackWithContext() writes 32-bit float stereo out and updates EngineTelemetry"]
+    end
+
+    UI["ProjectState<br/>applyCommand() + reapTrashQueue()"]
+    CmdQ["SpscQueue&lt;AudioCommand&gt;<br/>tryPush() / tryPop()"]
+    TrashQ["SpscQueue&lt;RetiredPtr&gt;<br/>tryPush() / tryPop()"]
+    BG["SampleLoader<br/>loadAsync() (worker thread)"]
+    Sample["SampleData<br/>std::shared_ptr&lt;const SampleData&gt;"]
+    RT["AudioEngine::processBlock()<br/>drainCommands() + TransportClock::advanceBlock()"]
+    DAG["CompiledAudioPlan::execute()<br/>topological MixerNode array + PdcDelayLine"]
+    Out["DeviceController<br/>audioDeviceIOCallbackWithContext()"]
+    Telem["EngineTelemetry<br/>atomic playheadTick + peakMeters"]
+
+    Note_UI["UI thread owner: processes ProjectCommand, compiles CompiledAudioPlan, reaps retired pointers at 30-60 Hz"]:::note
+    Note_UI -.- UI
+    Note_CmdQ["Lock-free UI-to-Audio SPSC ring buffer (alignas(64)); O(1) push/pop"]:::note
+    Note_CmdQ -.- CmdQ
+    Note_TrashQ["Lock-free Audio-to-UI SPSC garbage queue so RT thread never calls free/delete"]:::note
+    Note_TrashQ -.- TrashQ
+    Note_BG["Uses juce::AudioFormatManager off-thread so audio callbacks never touch disk"]:::note
+    Note_BG -.- BG
+    Note_Sample["Immutable decoded float channels in RAM; handed off safely by pointer"]:::note
+    Note_Sample -.- Sample
+    Note_RT["Hard real-time entry point: zero heap alloc, zero mutexes, RADSan-verified"]:::note
+    Note_RT -.- RT
+    Note_DAG["Executes MixerInsertNode::processBlock() in Kahn topo order with PDC alignment"]:::note
+    Note_DAG -.- DAG
+    Note_Out["Wraps juce::AudioDeviceManager (PipeWire / ALSA / ASIO / WASAPI)"]:::note
+    Note_Out -.- Out
+    Note_Telem["Wait-free std::atomic&lt;float/double&gt; read by UI panes for meters and playhead"]:::note
+    Note_Telem -.- Telem
+
+    BG -.->|"returns shared_ptr"| Sample
+    Sample -.->|"attached to Channel"| UI
+    UI -->|"tryPush(AudioCommand)"| CmdQ
+    CmdQ -->|"tryPop() at block start"| RT
+    RT -->|"retire old CompiledAudioPlan*"| TrashQ
+    TrashQ -.->|"reapTrashQueue() free on UI"| UI
+    RT -->|"calls"| DAG
+    DAG -->|"float** outputChannelData"| Out
+    RT -->|"store(memory_order_relaxed)"| Telem
+    Telem -.->|"load() at 60 Hz"| UI
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

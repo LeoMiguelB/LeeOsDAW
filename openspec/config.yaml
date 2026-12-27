@@ -1,0 +1,20 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  Always design every component and subsystem for testability from the start:
+  - Isolate pure logic, state machines, and DSP behind deterministic, hardware-independent seams so every unit can be easily unit tested in isolation without audio/MIDI devices or a GUI display server.
+  - Maintain a headless full-system execution seam (scriptable commands/inputs/MIDI, deterministic offline/accelerated callback stepping, and observable output buffers/telemetry) so the assembled system can always run automated end-to-end system, soak, and regression tests.
+
+rules:
+  design:
+    - Explicitly state the unit-test seams and headless system-test harness boundaries for every new module or OS/hardware integration.
+    - Cover verification across unit, integration, headless system soak, deterministic regression (such as golden-render null tests), and concurrency/real-time sanitizers.
+  tasks:
+    - Pair every implementation group with automated unit, integration, or system/sanitizer verification tasks.
+
+operations:
+  apply:
+    guidance:
+      - Never hard-couple core logic or DSP to concrete OS audio, MIDI, or GUI singletons when an injectable or headless seam keeps it unit- and system-testable.
+      - Run all applicable test and sanitizer suites before treating implementation work as complete.

@@ -1,0 +1,32 @@
+flowchart LR
+    %% Narration: How TransportClock::advanceBlock() computes sub-buffer sample offsets
+    subgraph Narration9["Narration — TransportClock (960 PPQN -&gt; Sample Offset)"]
+        Nar1["1. TransportClock reads atomic bpm_ and sampleRate_ at the start of AudioEngine::processBlock(numSamples)"]
+        Nar2["2. Computes ticksPerSample = (bpm * 960.0) / (60.0 * sampleRate) where 16th-note step = 240 ticks"]
+        Nar3["3. TransportClock::advanceBlock() finds every 240-tick boundary crossed inside [currentTick_, currentTick_ + numSamples * ticksPerSample)"]
+        Nar4["4. Converts each crossing to sampleOffset = std::clamp&lt;int&gt;(ceil((stepTick - currentTick_) / ticksPerSample), 0, numSamples - 1)"]
+    end
+
+    AtomicBpm["TransportClock::bpm_<br/>std::atomic&lt;double&gt;"]
+    Rate["TransportClock::ticksPerSample()<br/>(bpm * 960.0) / (60.0 * sampleRate)"]
+    Advance["TransportClock::advanceBlock(numSamples)<br/>currentTick_ -&gt; endTick (loop wrap)"]
+    Crossing["StepCrossingEvent<br/>{ stepIndex (0..15), sampleOffset [0..N-1] }"]
+    Eval["PatternEvaluator::evaluateBlock()<br/>-&gt; SamplerVoicePool::triggerVoice()"]
+
+    Note_AtomicBpm["Updated lock-free via :bpm command or TransportBar drag without stopping playback"]:::note
+    Note_AtomicBpm -.- AtomicBpm
+    Note_Rate["960 PPQN = 240 ticks per 1/16th step; double precision avoids drift"]:::note
+    Note_Rate -.- Rate
+    Note_Advance["Handles bar/pattern loop wrapping cleanly even if loop boundary falls mid-buffer"]:::note
+    Note_Advance -.- Advance
+    Note_Crossing["Sub-buffer sample index eliminates buffer-size timing jitter (even at 512+ frames)"]:::note
+    Note_Crossing -.- Crossing
+    Note_Eval["Checks Pattern::stepBitmask(channel, stepIndex) and fires voice at sampleOffset"]:::note
+    Note_Eval -.- Eval
+
+    AtomicBpm -->|"load(relaxed)"| Rate
+    Rate -->|"ticksPerSample"| Advance
+    Advance -->|"for each 240-tick multiple"| Crossing
+    Crossing -->|"exact sampleOffset"| Eval
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

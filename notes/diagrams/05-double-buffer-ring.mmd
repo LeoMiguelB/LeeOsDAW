@@ -1,0 +1,27 @@
+flowchart LR
+    %% Narration: How OS audio driver double-buffering keeps audio glitch-free
+    subgraph Narration5["Narration — Hardware Double Buffer Ping-Pong"]
+        Nar1["1. PipeWire / ALSA / ASIO DMA hardware scans out FrontBuffer[0..N) to the DAC"]
+        Nar2["2. Concurrently, DeviceController::audioDeviceIOCallbackWithContext() invokes AudioEngine::processBlock() on BackBuffer[0..N)"]
+        Nar3["3. Must complete within N / sampleRate seconds (e.g. 128 / 48000 = 2.67 ms) before the DMA pointer flips"]
+    end
+
+    HW["OS Audio Driver / DMA<br/>(PipeWire / ALSA / ASIO)"]
+    Front["FrontBuffer (float[2][N])<br/>DMA read buffer A"]
+    Back["BackBuffer (float[2][N])<br/>outputChannelData buffer B"]
+    DAW["DeviceController::audioDeviceIOCallbackWithContext()<br/>-&gt; AudioEngine::processBlock()"]
+
+    Note_HW["Hardware clock consumer; starves (XRUN / crackle) if callback misses deadline"]:::note
+    Note_HW -.- HW
+    Note_Front["Currently streaming to speakers at hardware sampleRate"]:::note
+    Note_Front -.- Front
+    Note_Back["Passed as float* const* outputChannelData to JUCE callback"]:::note
+    Note_Back -.- Back
+    Note_DAW["Renders next N frames lock-free with zero allocations inside budget"]:::note
+    Note_DAW -.- DAW
+
+    Front <-->|"DMA pointer swap every N frames"| Back
+    HW -.->|"DMA reads"| Front
+    DAW -->|"writes stereo float samples"| Back
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

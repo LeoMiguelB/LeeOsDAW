@@ -1,0 +1,48 @@
+flowchart LR
+    %% Narration: How MixerDag::compile() orders nodes and aligns parallel latency paths
+    subgraph Narration8["Narration — MixerDag::compile() (Kahn Topo Sort + PDC)"]
+        Nar1["1. MixerDag::kahnTopologicalSort() computes in-degrees, emits flat executionOrder_, and rejects cycles if visited &lt; V"]
+        Nar2["2. MixerDag::computeLongestPathPdc() walks executionOrder_: branchEnd(u) = maxArrival[u] + u.ownLatencySamples()"]
+        Nar3["3. Updates maxArrival[v] = std::max(maxArrival[v], branchEnd(u)) across every incoming edge u -&gt; v"]
+        Nar4["4. Allocates PdcDelayLine(compDelay) inside CompiledAudioPlan where compDelay = maxArrival[v] - branchEnd(u)"]
+    end
+
+    GraphIn["ProjectState::mixerRouting<br/>directed edges (u -&gt; v)"]
+    Kahn["MixerDag::kahnTopologicalSort()<br/>inDegree[] queue -&gt; executionOrder_"]
+    Cycle["CycleRejectedError<br/>(keep previous CompiledAudioPlan)"]
+
+    subgraph PDCPass["MixerDag::computeLongestPathPdc()"]
+        Branch["branchEnd(u) =<br/>maxArrival[u] + u.ownLatencySamples()"]
+        Arrival["maxArrival[v] =<br/>std::max(maxArrival[v], branchEnd(u))"]
+        Comp["compDelay(u, v) =<br/>maxArrival[v] - branchEnd(u)"]
+        Alloc["PdcDelayLine::resize(compDelay)<br/>inside CompiledAudioPlan"]
+    end
+
+    PlanOut["CompiledAudioPlan<br/>executionOrder_ + pdcDelayLines_ + scratchBuffers_"]
+
+    Note_GraphIn["Adjacency list of MixerInsertNode and MasterBusNode connections"]:::note
+    Note_GraphIn -.- GraphIn
+    Note_Kahn["O(V + E) BFS over zero-in-degree nodes on UI thread"]:::note
+    Note_Kahn -.- Kahn
+    Note_Cycle["Returned if visitedCount != numNodes; prevents feedback loops crashing DSP"]:::note
+    Note_Cycle -.- Cycle
+    Note_Branch["Total cumulative latency at the output of node u"]:::note
+    Note_Branch -.- Branch
+    Note_Arrival["Worst-case latency arriving at summing node v"]:::note
+    Note_Arrival -.- Arrival
+    Note_Comp["Exact sample delay needed on faster edge u -&gt; v (0 when all latencies match)"]:::note
+    Note_Comp -.- Comp
+    Note_Alloc["Pre-allocates stereo circular buffer on UI thread; 0 bytes allocated if compDelay == 0"]:::note
+    Note_Alloc -.- Alloc
+    Note_PlanOut["Immutable plan ready for atomic swap into AudioEngine"]:::note
+    Note_PlanOut -.- PlanOut
+
+    GraphIn -->|"compile()"| Kahn
+    Kahn -->|"visited &lt; V"| Cycle
+    Kahn -->|"valid executionOrder_"| Branch
+    Branch --> Arrival
+    Arrival --> Comp
+    Comp --> Alloc
+    Alloc --> PlanOut
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

@@ -1,0 +1,63 @@
+#pragma once
+
+#include <cstdint>
+#include <type_traits>
+
+namespace leeos
+{
+
+struct MidiNoteEvent
+{
+    int channelIndex = -1;
+    int midiNote = 60;
+    float velocity = 1.0f;
+    bool isNoteOn = true;
+    int sampleOffset = 0;
+};
+
+enum class RetiredKind : uint8_t
+{
+    CompiledPlan,
+    SampleDataPtr
+};
+
+struct RetiredPtr
+{
+    RetiredKind kind = RetiredKind::CompiledPlan;
+    const void* ptr = nullptr;
+};
+
+enum class AudioCommandType : uint8_t
+{
+    SwapPlan,
+    SetChannelSteps,
+    SetPatternLength,
+    SetChannelSample,
+    SetChannelParams,
+    SetTransportPlaying,
+    SetBpm,
+    SetArmedChannel,
+    TriggerLiveNote,
+    AllNotesOff
+};
+
+struct AudioCommand
+{
+    AudioCommandType type = AudioCommandType::AllNotesOff;
+    int channelIndex = 0;
+    uint64_t stepMask = 0;
+    int intValue = 0;
+    float floatValue1 = 0.0f;
+    float floatValue2 = 0.0f;
+    bool boolValue1 = false;
+    bool boolValue2 = false;
+    bool boolValue3 = false;
+    double doubleValue = 0.0;
+    const void* ptrValue = nullptr;
+};
+
+static_assert(std::is_trivially_copyable_v<MidiNoteEvent>, "MidiNoteEvent must be trivially copyable");
+static_assert(std::is_trivially_copyable_v<RetiredPtr>, "RetiredPtr must be trivially copyable");
+static_assert(std::is_trivially_copyable_v<AudioCommand>, "AudioCommand must be trivially copyable");
+
+} // namespace leeos

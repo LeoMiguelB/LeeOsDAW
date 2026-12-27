@@ -1,0 +1,45 @@
+#pragma once
+
+#include "engine/EngineTelemetry.h"
+#include "model/ProjectCommand.h"
+#include "model/ProjectState.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <functional>
+
+namespace leeos
+{
+
+class TransportBar : public juce::Component
+{
+public:
+    explicit TransportBar(std::function<void(const ProjectCommand&)> dispatchCommand);
+
+    void updateFromState(const ProjectState& state, const EngineTelemetry& telemetry);
+
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+
+private:
+    juce::Rectangle<int> playButtonBounds() const noexcept;
+    juce::Rectangle<int> bpmMinusBounds() const noexcept;
+    juce::Rectangle<int> bpmPlusBounds() const noexcept;
+    juce::Rectangle<int> bpmValueBounds() const noexcept;
+
+    std::function<void(const ProjectCommand&)> dispatchCommand_;
+
+    bool isPlaying_ = false;
+    double bpm_ = 120.0;
+    int currentBar_ = 1;
+    int currentBeat_ = 1;
+    int currentStep_ = 0;
+    float cpuLoad_ = 0.0f;
+
+    double dragStartBpm_ = 120.0;
+    int dragStartY_ = 0;
+    bool draggingBpm_ = false;
+};
+
+} // namespace leeos

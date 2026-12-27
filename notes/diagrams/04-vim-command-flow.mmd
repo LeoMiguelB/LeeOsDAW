@@ -1,0 +1,53 @@
+flowchart LR
+    %% Narration: How a keystroke or MIDI event becomes audio
+    subgraph Narration4["Narration — Vim Command & Live MIDI Flow"]
+        Nar1["1. WorkspaceComponent::keyPressed() forwards keystrokes to ModalInputRouter::handleKeyPress() (or CommandParser::parse())"]
+        Nar2["2. Mouse actions on ChannelRackPane / MixerPane emit the exact same ProjectCommand variant"]
+        Nar3["3. ProjectState::applyCommand() mutates Pattern / Channel / MixerStripModel and pushes AudioCommand or CompiledAudioPlan*"]
+        Nar4["4. DeviceController::handleIncomingMidiMessage() bypasses UI modes directly via SpscQueue&lt;MidiNoteEvent&gt;"]
+    end
+
+    KB["WorkspaceComponent::keyPressed()<br/>hjkl / counts / operators / :cmd"]
+    Mouse["ChannelRackPane / MixerPane<br/>mouseDown() / mouseDrag()"]
+    MIDI["DeviceController<br/>handleIncomingMidiMessage()"]
+    Router["ModalInputRouter::handleKeyPress()<br/>+ CommandParser::parse()"]
+    Cmd["ProjectCommand (std::variant)<br/>MoveCursor | ToggleStep | YankPaste | SetBpm | ..."]
+    State["ProjectState::applyCommand()<br/>Pattern + Channel + MixerStripModel"]
+    Plan["MixerDag::compile()<br/>-&gt; CompiledAudioPlan*"]
+    CmdQ["SpscQueue&lt;AudioCommand&gt;<br/>tryPush() / tryPop()"]
+    MidiQ["SpscQueue&lt;MidiNoteEvent&gt;<br/>tryPush() / tryPop()"]
+    Audio["AudioEngine::processBlock()<br/>drainCommands() + drainMidi()"]
+
+    Note_KB["Top-level JUCE key interceptor; prevents widgets stealing Esc, Tab, or Ctrl-w"]:::note
+    Note_KB -.- KB
+    Note_Mouse["100% keyboard/mouse parity: mouse gestures never mutate state directly"]:::note
+    Note_Mouse -.- Mouse
+    Note_MIDI["juce::MidiInputCallback on MIDI thread; always live regardless of Vim mode"]:::note
+    Note_MIDI -.- MIDI
+    Note_Router["Pure C++ state machine (Normal, InsertStep, PlayQwerty, Visual, CommandBar)"]:::note
+    Note_Router -.- Router
+    Note_Cmd["Typed value struct enabling headless unit tests and future undo stack"]:::note
+    Note_Cmd -.- Cmd
+    Note_State["Canonical UI-thread model; writes scalar atomics or triggers plan recompile"]:::note
+    Note_State -.- State
+    Note_Plan["Builds immutable topological node list + pre-allocated PDC buffers"]:::note
+    Note_Plan -.- Plan
+    Note_CmdQ["Carries step bitmasks, transport commands, and CompiledAudioPlan* swaps"]:::note
+    Note_CmdQ -.- CmdQ
+    Note_MidiQ["Dedicated low-latency MIDI-&gt;Audio SPSC queue"]:::note
+    Note_MidiQ -.- MidiQ
+    Note_Audio["Swaps activePlan pointer in O(1) and triggers voices sample-accurately"]:::note
+    Note_Audio -.- Audio
+
+    KB -->|"KeyPress"| Router
+    Router -->|"emits"| Cmd
+    Mouse -->|"emits"| Cmd
+    Cmd -->|"dispatched to"| State
+    State -->|"routing/channel change"| Plan
+    Plan -->|"SwapPlanCommand"| CmdQ
+    State -->|"StepBitmask / Transport"| CmdQ
+    CmdQ -->|"tryPop()"| Audio
+    MIDI -->|"NoteOn / NoteOff"| MidiQ
+    MidiQ -->|"tryPop()"| Audio
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

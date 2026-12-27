@@ -1,0 +1,41 @@
+flowchart LR
+    %% Narration: How audio routes and aligns through the mixer DAG
+    subgraph Narration3["Narration — Mixer DAG + PDC"]
+        Nar1["1. SamplerVoicePool::renderBlock() writes channel audio into its routed MixerInsertNode scratch buffer"]
+        Nar2["2. MixerDag::compile() orders nodes via kahnTopologicalSort() and computes delays via computeLongestPathPdc()"]
+        Nar3["3. Faster parallel edges pass through PdcDelayLine::processBlock() to match maxArrival[v]"]
+        Nar4["4. MasterBusNode::processBlock() sums sample-aligned stereo buffers in 32-bit float headroom"]
+    end
+
+    Chan["SamplerVoicePool::renderBlock()<br/>Channel::targetInsertId"]
+    InsN["MixerInsertNode::processBlock()<br/>(Insert N: ownLatencySamples() = 512)"]
+    PDC1["PdcDelayLine::processBlock()<br/>(compDelay = 0 samples, pass-through)"]
+    InsM["MixerInsertNode::processBlock()<br/>(Insert M: ownLatencySamples() = 0)"]
+    PDC2["PdcDelayLine::processBlock()<br/>(compDelay = 512 samples circular buffer)"]
+    Master["MasterBusNode::processBlock()<br/>sumInputs() + EngineTelemetry::peakMeters"]
+    Out["DeviceController<br/>audioDeviceIOCallbackWithContext()"]
+
+    Note_Chan["Renders active voices for a Channel into the target insert's stereo scratch buffer"]:::note
+    Note_Chan -.- Chan
+    Note_InsN["Applies atomic faderGain, OnePoleSmoother pan, mute/solo, and future PluginNode DSP"]:::note
+    Note_InsN -.- InsN
+    Note_PDC1["Zero buffer overhead when compDelay == 0 (slowest branch sets maxArrival)"]:::note
+    Note_PDC1 -.- PDC1
+    Note_InsM["Parallel insert strip with lower latency than Insert N"]:::note
+    Note_InsM -.- InsM
+    Note_PDC2["UI-thread pre-allocated stereo circular delay line inside CompiledAudioPlan"]:::note
+    Note_PDC2 -.- PDC2
+    Note_Master["All incoming edges arrive phase-aligned on the exact same sample index"]:::note
+    Note_Master -.- Master
+    Note_Out["Streams final stereo block to hardware DAC"]:::note
+    Note_Out -.- Out
+
+    Chan -->|"write scratch[N]"| InsN
+    Chan -->|"write scratch[M]"| InsM
+    InsN -->|"branchEnd = 512"| PDC1
+    InsM -->|"branchEnd = 0"| PDC2
+    PDC1 -->|"aligned @ 512"| Master
+    PDC2 -->|"delayed +512 -&gt; aligned @ 512"| Master
+    Master -->|"outputChannelData"| Out
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

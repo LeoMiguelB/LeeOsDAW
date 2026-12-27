@@ -1,0 +1,32 @@
+flowchart LR
+    %% Narration: How Phase 3 real-time STFT time-stretching operates with 0 ms clip latency
+    subgraph Narration11["Narration — StftStretcher::processBlock() (Phase 3 Reference)"]
+        Nar1["1. AudioClipNode holds std::shared_ptr&lt;const SampleData&gt; fully resident in RAM"]
+        Nar2["2. AudioClipNode::readAheadFrames() supplies lookahead samples directly from RAM (0 ms live input wait)"]
+        Nar3["3. StftStretcher::prepare() pre-allocates all analysis/synthesis FFT windows off-thread"]
+        Nar4["4. StftStretcher::processBlock() runs phase-vocoder time/pitch scaling lock-free into MixerInsertNode"]
+    end
+
+    Buf["SampleData (in-RAM buffer)<br/>AudioClipNode::readAheadFrames()"]
+    Params["StretchParams (atomics)<br/>timeRatio + pitchSemitones + tonalityLimit"]
+    Prep["StftStretcher::prepare(sampleRate, maxBlock)<br/>pre-allocated STFT / overlap-add buffers"]
+    STFT["StftStretcher::processBlock()<br/>(Signalsmith-style STFT phase vocoder)"]
+    Mixer["MixerInsertNode::processBlock()<br/>target insert scratch buffer"]
+
+    Note_Buf["Random-access RAM buffer lets stretcher peek N samples ahead for 0 ms timeline latency"]:::note
+    Note_Buf -.- Buf
+    Note_Params["Live-automatable ratio & spectral character controls updated via std::atomic&lt;float&gt;"]:::note
+    Note_Params -.- Params
+    Note_Prep["Called off-thread during prepareToPlay / clip load; zero RT heap allocations"]:::note
+    Note_Prep -.- Prep
+    Note_STFT["Lock-free overlap-add spectral processing locked to TransportClock::bpm_"]:::note
+    Note_STFT -.- STFT
+    Note_Mixer["Feeds stretched stereo audio directly into the MixerDag insert strip"]:::note
+    Note_Mixer -.- Mixer
+
+    Prep -.->|"owns FFT work buffers"| STFT
+    Buf -->|"readAheadFrames(lookahead)"| STFT
+    Params -->|"load(relaxed)"| STFT
+    STFT -->|"stretched float* L/R"| Mixer
+
+    classDef note fill:#fff8c5,stroke:#d4a72c,color:#24292f,stroke-dasharray:3 3;

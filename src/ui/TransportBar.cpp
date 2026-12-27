@@ -1,0 +1,150 @@
+#include "ui/TransportBar.h"
+#include "ui/Theme.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+
+namespace leeos
+{
+
+TransportBar::TransportBar(std::function<void(const ProjectCommand&)> dispatchCommand)
+    : dispatchCommand_(std::move(dispatchCommand))
+{
+    setWantsKeyboardFocus(false);
+}
+
+void TransportBar::updateFromState(const ProjectState& state, const EngineTelemetry& telemetry)
+{
+    isPlaying_ = state.isPlaying();
+    bpm_ = state.bpm();
+    currentBar_ = telemetry.currentBar.load(std::memory_order_relaxed);
+    currentBeat_ = telemetry.currentBeat.load(std::memory_order_relaxed);
+    currentStep_ = telemetry.currentStep.load(std::memory_order_relaxed);
+    cpuLoad_ = telemetry.cpuLoad.load(std::memory_order_relaxed);
+    repaint();
+}
+
+juce::Rectangle<int> TransportBar::playButtonBounds() const noexcept
+{
+    return {12, 6, 76, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::bpmMinusBounds() const noexcept
+{
+    return {104, 6, 24, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::bpmValueBounds() const noexcept
+{
+    return {130, 6, 86, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::bpmPlusBounds() const noexcept
+{
+    return {218, 6, 24, getHeight() - 12};
+}
+
+void TransportBar::paint(juce::Graphics& g)
+{
+    g.fillAll(theme::kBgHeader);
+    g.setColour(theme::kBorderUnfocused);
+    g.drawLine(0.0f, static_cast<float>(getHeight() - 1),
+               static_cast<float>(getWidth()), static_cast<float>(getHeight() - 1), 1.0f);
+
+    const auto playRect = playButtonBounds().toFloat();
+    g.setColour(isPlaying_ ? theme::kModeInsert : theme::kBgControl);
+    g.fillRoundedRectangle(playRect, 4.0f);
+    g.setColour(isPlaying_ ? theme::kBgWindow : theme::kTextPrimary);
+    g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+    g.drawText(isPlaying_ ? "STOP" : "PLAY", playRect, juce::Justification::centred);
+
+    const auto drawSmallBtn = [&](juce::Rectangle<int> r, const char* label)
+    {
+        g.setColour(theme::kBgControl);
+        g.fillRoundedRectangle(r.toFloat(), 3.0f);
+        g.setColour(theme::kTextPrimary);
+        g.drawText(label, r, juce::Justification::centred);
+    };
+
+    drawSmallBtn(bpmMinusBounds(), "-");
+    drawSmallBtn(bpmPlusBounds(), "+");
+
+    {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(1) << bpm_ << " BPM";
+        g.setColour(theme::kBgPane);
+        g.fillRoundedRectangle(bpmValueBounds().toFloat(), 3.0f);
+        g.setColour(theme::kTextPrimary);
+        g.setFont(juce::FontOptions(13.0f));
+        g.drawText(oss.str(), bpmValueBounds(), juce::Justification::centred);
+    }
+
+    {
+        const int stepInBeat = (currentStep_ % 4) + 1;
+        std::ostringstream oss;
+        oss << currentBar_ << ":" << currentBeat_ << ":" << stepInBeat;
+        const juce::Rectangle<int> posRect(260, 6, 96, getHeight() - 12);
+        g.setColour(theme::kBgPane);
+        g.fillRoundedRectangle(posRect.toFloat(), 3.0f);
+        g.setColour(theme::kStepPlayhead);
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText(oss.str(), posRect, juce::Justification::centred);
+    }
+
+    {
+        std::ostringstream oss;
+        oss << "CPU " << std::fixed << std::setprecision(1) << (cpuLoad_ * 100.0f) << "%";
+        const juce::Rectangle<int> cpuRect(getWidth() - 110, 6, 98, getHeight() - 12);
+        g.setColour(theme::kTextMuted);
+        g.setFont(juce::FontOptions(12.0f));
+        g.drawText(oss.str(), cpuRect, juce::Justification::centredRight);
+    }
+}
+
+void TransportBar::mouseDown(const juce::MouseEvent& event)
+{
+    draggingBpm_ = false;
+    const auto pos = event.getPosition();
+
+    if (playButtonBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::TogglePlay{});
+        return;
+    }
+
+    if (bpmMinusBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetBpm{std::clamp(bpm_ - 1.0, 20.0, 999.0)});
+        return;
+    }
+
+    if (bpmPlusBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetBpm{std::clamp(bpm_ + 1.0, 20.0, 999.0)});
+        return;
+    }
+
+    if (bpmValueBounds().contains(pos))
+    {
+        draggingBpm_ = true;
+        dragStartBpm_ = bpm_;
+        dragStartY_ = pos.y;
+    }
+}
+
+void TransportBar::mouseDrag(const juce::MouseEvent& event)
+{
+    if (!draggingBpm_ || !dispatchCommand_)
+        return;
+
+    const int dy = dragStartY_ - event.getPosition().y;
+    const double nextBpm = std::clamp(std::round(dragStartBpm_ + static_cast<double>(dy) * 0.5), 20.0, 999.0);
+    dispatchCommand_(cmd::SetBpm{nextBpm});
+}
+
+} // namespace leeos

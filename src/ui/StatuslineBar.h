@@ -1,0 +1,36 @@
+#pragma once
+
+#include "engine/DeviceController.h"
+#include "model/ModalInputRouter.h"
+#include "model/ProjectState.h"
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <string>
+
+namespace leeos
+{
+
+class StatuslineBar : public juce::Component
+{
+public:
+    StatuslineBar();
+
+    void updateViewState(const ModalInputRouter& router,
+                         const ProjectState& state,
+                         const DeviceStatus& deviceStatus);
+
+    void paint(juce::Graphics& g) override;
+
+private:
+    InputMode mode_ = InputMode::Normal;
+    FocusedPane focusedPane_ = FocusedPane::ChannelRack;
+    CursorPos cursor_{};
+    std::string pendingCount_;
+    std::string commandBuffer_;
+    std::string message_;
+    bool isError_ = false;
+    DeviceStatus deviceStatus_{};
+};
+
+} // namespace leeos

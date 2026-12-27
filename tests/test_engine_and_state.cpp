@@ -1,0 +1,266 @@
+#include "TestHelpers.h"
+#include "engine/AudioEngine.h"
+#include "engine/SampleLoader.h"
+#include "model/ProjectState.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <vector>
+
+namespace
+{
+
+void writeTestWav(const std::filesystem::path& path, double sampleRate, const std::vector<float>& samples)
+{
+    std::ofstream out(path, std::ios::binary);
+    REQUIRE(out.is_open());
+
+    const uint32_t dataBytes = static_cast<uint32_t>(samples.size() * sizeof(int16_t));
+    const uint32_t riffSize = 36 + dataBytes;
+    const uint16_t audioFormat = 1;
+    const uint16_t numChannels = 1;
+    const uint32_t sr = static_cast<uint32_t>(sampleRate);
+    const uint16_t bitsPerSample = 16;
+    const uint16_t blockAlign = numChannels * (bitsPerSample / 8);
+    const uint32_t byteRate = sr * blockAlign;
+    const uint32_t fmtSize = 16;
+
+    out.write("RIFF", 4);
+    out.write(reinterpret_cast<const char*>(&riffSize), 4);
+    out.write("WAVE", 4);
+    out.write("fmt ", 4);
+    out.write(reinterpret_cast<const char*>(&fmtSize), 4);
+    out.write(reinterpret_cast<const char*>(&audioFormat), 2);
+    out.write(reinterpret_cast<const char*>(&numChannels), 2);
+    out.write(reinterpret_cast<const char*>(&sr), 4);
+    out.write(reinterpret_cast<const char*>(&byteRate), 4);
+    out.write(reinterpret_cast<const char*>(&blockAlign), 2);
+    out.write(reinterpret_cast<const char*>(&bitsPerSample), 2);
+    out.write("data", 4);
+    out.write(reinterpret_cast<const char*>(&dataBytes), 4);
+
+    for (float s : samples)
+    {
+        const float clamped = std::clamp(s, -1.0f, 1.0f);
+        const int16_t pcm = static_cast<int16_t>(clamped * 32767.0f);
+        out.write(reinterpret_cast<const char*>(&pcm), 2);
+    }
+}
+
+} // namespace
+
+TEST_CASE("AudioEngine processBlock hot-swaps plans and samples with zero RT allocations", "[engine][rt]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+
+    std::array<leeos::MixerNodeSpec, leeos::kNumMixerNodes> nodes{};
+    for (int i = 0; i < leeos::kNumMixerNodes; ++i)
+        nodes[i].nodeId = i;
+    std::vector<leeos::MixerEdgeSpec> edges{{1, leeos::kMasterNodeId}};
+
+    auto plan1 = leeos::MixerDag::compile(nodes, edges, 512, 48000.0);
+    auto plan2 = leeos::MixerDag::compile(nodes, edges, 512, 48000.0);
+    REQUIRE(plan1.ok());
+    REQUIRE(plan2.ok());
+
+    auto sample1 = std::make_shared<leeos::SampleData>();
+    sample1->sampleRate = 48000.0;
+    sample1->numChannels = 1;
+    sample1->numFrames = 64;
+    sample1->left.assign(64, 0.5f);
+
+    auto sample2 = std::make_shared<leeos::SampleData>();
+    sample2->sampleRate = 48000.0;
+    sample2->numChannels = 1;
+    sample2->numFrames = 64;
+    sample2->left.assign(64, 0.25f);
+
+    leeos::AudioCommand swap1;
+    swap1.type = leeos::AudioCommandType::SwapPlan;
+    swap1.ptrValue = plan1.plan.get();
+    REQUIRE(engine.commandQueue().tryPush(swap1));
+
+    leeos::AudioCommand setSample1;
+    setSample1.type = leeos::AudioCommandType::SetChannelSample;
+    setSample1.channelIndex = 0;
+    setSample1.ptrValue = sample1.get();
+    REQUIRE(engine.commandQueue().tryPush(setSample1));
+
+    std::vector<float> outL(512, 0.0f);
+    std::vector<float> outR(512, 0.0f);
+
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+    }
+    leeos::test::assertBufferFinite(outL.data(), outR.data(), 512);
+    REQUIRE(engine.activePlan() == plan1.plan.get());
+
+    // Hot-swap to plan2 and sample2; old pointers must land in trashQueue_
+    leeos::AudioCommand swap2;
+    swap2.type = leeos::AudioCommandType::SwapPlan;
+    swap2.ptrValue = plan2.plan.get();
+    REQUIRE(engine.commandQueue().tryPush(swap2));
+
+    leeos::AudioCommand setSample2;
+    setSample2.type = leeos::AudioCommandType::SetChannelSample;
+    setSample2.channelIndex = 0;
+    setSample2.ptrValue = sample2.get();
+    REQUIRE(engine.commandQueue().tryPush(setSample2));
+
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+    }
+    REQUIRE(engine.activePlan() == plan2.plan.get());
+
+    leeos::RetiredPtr retired1;
+    leeos::RetiredPtr retired2;
+    REQUIRE(engine.trashQueue().tryPop(retired1));
+    REQUIRE(engine.trashQueue().tryPop(retired2));
+    REQUIRE(retired1.kind == leeos::RetiredKind::CompiledPlan);
+    REQUIRE(retired1.ptr == plan1.plan.get());
+    REQUIRE(retired2.kind == leeos::RetiredKind::SampleDataPtr);
+    REQUIRE(retired2.ptr == sample1.get());
+}
+
+TEST_CASE("AudioEngine chunks oversized blocks cleanly with zero allocations", "[engine][rt]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+
+    std::array<leeos::MixerNodeSpec, leeos::kNumMixerNodes> nodes{};
+    for (int i = 0; i < leeos::kNumMixerNodes; ++i)
+        nodes[i].nodeId = i;
+    std::vector<leeos::MixerEdgeSpec> edges{{1, leeos::kMasterNodeId}};
+    auto plan = leeos::MixerDag::compile(nodes, edges, 512, 48000.0);
+    REQUIRE(plan.ok());
+
+    leeos::AudioCommand swap;
+    swap.type = leeos::AudioCommandType::SwapPlan;
+    swap.ptrValue = plan.plan.get();
+    REQUIRE(engine.commandQueue().tryPush(swap));
+
+    const int oversized = leeos::kDefaultMaxBlockSize + 777;
+    std::vector<float> outL(static_cast<size_t>(oversized), 0.0f);
+    std::vector<float> outR(static_cast<size_t>(oversized), 0.0f);
+
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), oversized);
+        REQUIRE(guard.allocations() == 0);
+    }
+    leeos::test::assertBufferFinite(outL.data(), outR.data(), oversized);
+}
+
+TEST_CASE("ProjectState dispatches commands, rejects DAG cycles, and reaps trash queue", "[model][state]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+
+    auto manualExec = std::make_unique<leeos::ManualSampleExecutor>();
+    auto* execPtr = manualExec.get();
+    leeos::SampleLoader loader(std::move(manualExec));
+
+    leeos::ProjectState state(engine, loader, true);
+    REQUIRE(state.channelCount() == 4);
+    REQUIRE(state.livePlanCount() == 1);
+
+    std::vector<float> outL(512, 0.0f);
+    std::vector<float> outR(512, 0.0f);
+    engine.processBlock(outL.data(), outR.data(), 512);
+
+    // AddChannel, ToggleStep, PasteSteps
+    state.applyCommand(leeos::cmd::AddChannel{"Perc"});
+    REQUIRE(state.channelCount() == 5);
+    REQUIRE(state.channels()[4].name == "Perc");
+
+    state.applyCommand(leeos::cmd::ToggleStep{0, 0});
+    REQUIRE(state.stepAt(0, 0));
+
+    leeos::YankBuffer yank;
+    yank.numChannels = 1;
+    yank.numSteps = 2;
+    yank.steps = {true, false};
+    state.applyCommand(leeos::cmd::PasteSteps{0, 4, 2, yank});
+    REQUIRE(state.stepAt(0, 4));
+    REQUIRE_FALSE(state.stepAt(0, 5));
+    REQUIRE(state.stepAt(0, 6));
+    REQUIRE_FALSE(state.stepAt(0, 7));
+
+    // SetFaderDb, SetPan, SetCutSelf, SetBpm, SetPatternLength
+    state.applyCommand(leeos::cmd::SetFaderDb{{leeos::TargetKind::Channel, 0}, -6.0f});
+    REQUIRE_THAT(state.channels()[0].gainDb, Catch::Matchers::WithinAbs(-6.0f, 1e-4f));
+    state.applyCommand(leeos::cmd::SetPan{{leeos::TargetKind::Channel, 0}, 0.5f});
+    REQUIRE_THAT(state.channels()[0].pan, Catch::Matchers::WithinAbs(0.5f, 1e-4f));
+    state.applyCommand(leeos::cmd::SetCutSelf{0, leeos::CutSelfAction::On});
+    REQUIRE(state.channels()[0].cutSelf);
+    state.applyCommand(leeos::cmd::SetBpm{140.0});
+    REQUIRE_THAT(state.bpm(), Catch::Matchers::WithinAbs(140.0, 1e-6));
+    state.applyCommand(leeos::cmd::SetPatternLength{32});
+    REQUIRE(state.patternLength() == 32);
+
+    // LoadSample via ManualSampleExecutor
+    const auto tmpWav1 = std::filesystem::temp_directory_path() / "leeos_test_state_1.wav";
+    const auto tmpWav2 = std::filesystem::temp_directory_path() / "leeos_test_state_2.wav";
+    writeTestWav(tmpWav1, 48000.0, std::vector<float>(128, 0.8f));
+    writeTestWav(tmpWav2, 48000.0, std::vector<float>(128, 0.4f));
+
+    state.applyCommand(leeos::cmd::LoadSample{0, tmpWav1.string()});
+    execPtr->pump();
+    state.pollSampleLoader();
+    INFO("lastError: " << state.lastError());
+    REQUIRE(state.lastError().empty());
+    REQUIRE(state.liveSampleCount() == 1);
+    REQUIRE(state.channels()[0].activeSample != nullptr);
+    engine.processBlock(outL.data(), outR.data(), 512);
+
+    state.applyCommand(leeos::cmd::LoadSample{0, tmpWav2.string()});
+    execPtr->pump();
+    state.pollSampleLoader();
+    REQUIRE(state.liveSampleCount() == 2);
+    engine.processBlock(outL.data(), outR.data(), 512);
+
+    // RouteMixerNode valid + cycle rejection
+    state.applyCommand(leeos::cmd::RouteMixerNode{1, 2});
+    REQUIRE(state.lastError().empty());
+    REQUIRE(state.livePlanCount() == 2);
+    engine.processBlock(outL.data(), outR.data(), 512);
+
+    const auto* validPlanBeforeCycle = engine.activePlan();
+    state.applyCommand(leeos::cmd::RouteMixerNode{2, 1});
+    REQUIRE_FALSE(state.lastError().empty());
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(engine.activePlan() == validPlanBeforeCycle);
+
+    // Reap trash queue -> livePlans_ drops back to 1 and old sample is reclaimed
+    const size_t reaped = state.reapTrashQueue();
+    REQUIRE(reaped == 2);
+    REQUIRE(state.livePlanCount() == 1);
+    REQUIRE(state.liveSampleCount() == 1);
+
+    // Always-live MIDI queue triggering
+    REQUIRE(engine.midiQueue().tryPush(leeos::MidiNoteEvent{0, 60, 1.0f, true, 0}));
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+    }
+    float maxAbs = 0.0f;
+    for (float s : outL)
+        maxAbs = std::max(maxAbs, std::abs(s));
+    REQUIRE(maxAbs > 0.01f);
+
+    std::error_code ec;
+    std::filesystem::remove(tmpWav1, ec);
+    std::filesystem::remove(tmpWav2, ec);
+}
