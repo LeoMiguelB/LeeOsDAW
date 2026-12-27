@@ -5,6 +5,8 @@ context: |
   Always design every component and subsystem for testability from the start:
   - Isolate pure logic, state machines, and DSP behind deterministic, hardware-independent seams so every unit can be easily unit tested in isolation without audio/MIDI devices or a GUI display server.
   - Maintain a headless full-system execution seam (scriptable commands/inputs/MIDI, deterministic offline/accelerated callback stepping, and observable output buffers/telemetry) so the assembled system can always run automated end-to-end system, soak, and regression tests.
+  - Keep the user wiki in `docs/wiki/` (and `README.md` links) up to date whenever user-facing features, keybindings, Ex-commands, UI workflows, or build/run steps change.
+  - Always use Mermaid diagrams (never ASCII art) for diagrams in documentation, specs, and wiki pages.
 
 rules:
   design:
@@ -12,9 +14,11 @@ rules:
     - Cover verification across unit, integration, headless system soak, deterministic regression (such as golden-render null tests), and concurrency/real-time sanitizers.
   tasks:
     - Pair every implementation group with automated unit, integration, or system/sanitizer verification tasks.
+    - Include a task to update `docs/wiki/` whenever a change adds or alters user-facing behavior, keybindings, commands, or workflows.
 
 operations:
   apply:
     guidance:
       - Never hard-couple core logic or DSP to concrete OS audio, MIDI, or GUI singletons when an injectable or headless seam keeps it unit- and system-testable.
       - Run all applicable test and sanitizer suites before treating implementation work as complete.
+      - Update relevant pages in `docs/wiki/` before finishing any change that affects how a user operates the DAW.
