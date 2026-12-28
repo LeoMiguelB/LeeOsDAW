@@ -100,7 +100,7 @@ void StatuslineBar::paint(juce::Graphics& g)
 
     if (mode_ != InputMode::CommandBar && !message_.empty())
     {
-        g.setColour(isError_ ? theme::kError : theme::kTextMuted);
+        g.setColour(isError_ ? theme::kError : theme::kTextPrimary);
         g.drawText(message_, x, 0, std::max(80, getWidth() - x - 240), getHeight(),
                    juce::Justification::centredLeft, true);
     }

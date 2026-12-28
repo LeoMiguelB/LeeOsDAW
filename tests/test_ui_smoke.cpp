@@ -2,6 +2,7 @@
 
 #include "engine/AudioEngine.h"
 #include "engine/SampleLoader.h"
+#include "engine/TestPluginNode.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectState.h"
 #include "ui/WorkspaceComponent.h"
@@ -23,10 +24,10 @@ void sendVimString(leeos::ModalInputRouter& router,
         leeos::KeyInput k;
         k.ch = c;
         k.shift = (c >= 'A' && c <= 'Z') || c == ':';
-        leeos::GridContext ctx{
-            state.channelCount(),
-            state.patternLength(),
-            [&state](int ch, int st) { return state.stepAt(ch, st); }};
+        leeos::GridContext ctx;
+        ctx.numChannels = state.channelCount();
+        ctx.patternLength = state.patternLength();
+        ctx.readStep = [&state](int ch, int st) { return state.stepAt(ch, st); };
         for (const auto& cmd : router.handleKey(k, ctx))
             state.applyCommand(cmd);
     }
@@ -99,10 +100,10 @@ TEST_CASE("Mouse interactions maintain exact command parity with Vim keystrokes"
     {
         leeos::KeyInput enter;
         enter.isEnter = true;
-        leeos::GridContext ctx{
-            vimState.channelCount(),
-            vimState.patternLength(),
-            [&vimState](int ch, int st) { return vimState.stepAt(ch, st); }};
+        leeos::GridContext ctx;
+        ctx.numChannels = vimState.channelCount();
+        ctx.patternLength = vimState.patternLength();
+        ctx.readStep = [&vimState](int ch, int st) { return vimState.stepAt(ch, st); };
         for (const auto& cmd : vimRouter.handleKey(enter, ctx))
             vimState.applyCommand(cmd);
     }
@@ -111,7 +112,9 @@ TEST_CASE("Mouse interactions maintain exact command parity with Vim keystrokes"
         leeos::KeyInput ctrlW;
         ctrlW.ctrl = true;
         ctrlW.ch = 'w';
-        leeos::GridContext ctx{vimState.channelCount(), vimState.patternLength(), nullptr};
+        leeos::GridContext ctx;
+        ctx.numChannels = vimState.channelCount();
+        ctx.patternLength = vimState.patternLength();
         vimRouter.handleKey(ctrlW, ctx);
         leeos::KeyInput lKey;
         lKey.ch = 'l';
@@ -123,7 +126,9 @@ TEST_CASE("Mouse interactions maintain exact command parity with Vim keystrokes"
     {
         leeos::KeyInput enter;
         enter.isEnter = true;
-        leeos::GridContext ctx{vimState.channelCount(), vimState.patternLength(), nullptr};
+        leeos::GridContext ctx;
+        ctx.numChannels = vimState.channelCount();
+        ctx.patternLength = vimState.patternLength();
         for (const auto& cmd : vimRouter.handleKey(enter, ctx))
             vimState.applyCommand(cmd);
     }
@@ -218,4 +223,69 @@ TEST_CASE("Phase 3 UI: PlaylistPane offscreen render, ga/Ctrl-t routing, and mou
         workspace.paintEntireComponent(g, true);
     }
     REQUIRE(img.isValid());
+}
+
+TEST_CASE("Value adjustment readouts, sticky error clearing, and PluginEditorWindow lifecycle", "[ui][readouts][editor]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Invalid command sets sticky error; subsequent valid adjustment must clear it and show formatted value.
+    state.applyCommand(leeos::cmd::SetCutSelf{0, leeos::CutSelfAction::On});
+    REQUIRE(state.lastStatusMessage().find("Cut Self: ON") != std::string::npos);
+
+    state.applyCommand(leeos::cmd::ShowStatusMessage{"Simulated error", true});
+    REQUIRE_FALSE(state.lastError().empty());
+
+    state.applyCommand(leeos::cmd::NudgeFaderDb{leeos::CommandTarget{leeos::TargetKind::Channel, 0}, -3.5f});
+    REQUIRE(state.lastError().empty());
+    REQUIRE(state.lastStatusMessage().find("-3.5 dB") != std::string::npos);
+
+    state.applyCommand(leeos::cmd::NudgePan{leeos::CommandTarget{leeos::TargetKind::Channel, 0}, 0.25f});
+    REQUIRE(state.lastStatusMessage().find("Pan: R 25%") != std::string::npos);
+
+    state.applyCommand(leeos::cmd::CycleChannelInsert{0, 1});
+    REQUIRE(state.lastStatusMessage().find("Route -> INS 2") != std::string::npos);
+
+    state.applyCommand(leeos::cmd::SetBpm{128.5});
+    REQUIRE(state.lastStatusMessage().find("BPM: 128.5") != std::string::npos);
+
+    state.applyCommand(leeos::cmd::ToggleMute{leeos::CommandTarget{leeos::TargetKind::Channel, 0}});
+    REQUIRE(state.lastStatusMessage().find("Mute: ON") != std::string::npos);
+
+    // Piano Roll note velocity adjustment readout
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 0, 60, 240, 0.80f});
+    state.applyCommand(leeos::cmd::NudgeNoteVelocity{0, 0, 60, 0.10f});
+    REQUIRE(state.lastStatusMessage().find("Vel: 90%") != std::string::npos);
+
+    // Load TestPluginNode instrument on Ch 1, open editor via `go`, render offscreen, then replace plugin cleanly.
+    auto synth = std::make_shared<leeos::TestPluginNode>(leeos::TestPluginMode::Synth, "MockSynth", 0);
+    state.setChannelInstrumentPlugin(0, synth);
+
+    // Open editor via `go`
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('o', juce::ModifierKeys{}, 'o')));
+
+    // Render workspace with plugin indicator + live readouts + mixer pill
+    REQUIRE(workspace.keyPressed(juce::KeyPress('w', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('l')));
+    workspace.simulateMixerFaderDrag(1, -2.0f);
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+
+    // Replacing/clearing plugin must safely invoke CloseEditorCallback without dangling pointer crashes.
+    state.setChannelInstrumentPlugin(0, nullptr);
+    engine.clearActivePlanForTeardown();
 }

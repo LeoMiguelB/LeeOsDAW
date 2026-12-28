@@ -62,6 +62,7 @@ private:
     void rebuildFuzzyEntries();
     void executeFuzzyEntry(const FuzzyEntry& entry);
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
+    void closePluginEditorWindow(IPluginNode* onlyIfMatching = nullptr);
 
     AudioEngine& engine_;
     ProjectState& state_;
@@ -78,6 +79,7 @@ private:
     MixerPane mixerPane_;
     StatuslineBar statuslineBar_;
     FuzzyPaletteOverlay fuzzyPalette_;
+    IPluginNode* activeEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
 };
 

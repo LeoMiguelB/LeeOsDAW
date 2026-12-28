@@ -32,7 +32,10 @@ private:
     struct ChannelSnapshot
     {
         std::string name;
+        std::string instrumentPluginName;
         uint64_t stepMask = 0;
+        float gainDb = 0.0f;
+        float pan = 0.0f;
         bool mute = false;
         bool solo = false;
         bool cutSelf = false;

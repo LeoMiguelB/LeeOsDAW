@@ -48,6 +48,9 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
     });
+    state_.setCloseEditorCallback([this](IPluginNode* plugin) {
+        closePluginEditorWindow(plugin);
+    });
 
     refreshViews();
     startTimerHz(30);
@@ -56,7 +59,8 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
 WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
-    editorWindow_.reset();
+    closePluginEditorWindow(nullptr);
+    state_.setCloseEditorCallback(nullptr);
     state_.setOpenEditorCallback(nullptr);
 }
 
@@ -353,12 +357,30 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
 
 void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::string& title)
 {
-    editorWindow_.reset();
-    editorWindow_ = std::make_unique<PluginEditorWindow>(plugin, title, [this]() {
-        router_.closeFuzzyPalette();
-        grabKeyboardFocus();
-        refreshViews();
+    closePluginEditorWindow(nullptr);
+    activeEditorPlugin_ = plugin;
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    editorWindow_ = std::make_unique<PluginEditorWindow>(plugin, title, [safeThis]() {
+        juce::MessageManager::callAsync([safeThis]() {
+            if (safeThis != nullptr)
+            {
+                safeThis->closePluginEditorWindow(nullptr);
+                safeThis->router_.closeFuzzyPalette();
+                safeThis->grabKeyboardFocus();
+                safeThis->refreshViews();
+            }
+        });
     });
+}
+
+void WorkspaceComponent::closePluginEditorWindow(IPluginNode* onlyIfMatching)
+{
+    if (!editorWindow_)
+        return;
+    if (onlyIfMatching != nullptr && onlyIfMatching != activeEditorPlugin_)
+        return;
+    activeEditorPlugin_ = nullptr;
+    editorWindow_.reset();
 }
 
 void WorkspaceComponent::refreshViews()

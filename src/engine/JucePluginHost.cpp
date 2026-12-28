@@ -4,11 +4,27 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 
 namespace leeos
 {
 namespace
 {
+
+std::shared_ptr<juce::AudioPluginFormatManager> sharedPluginFormatManager()
+{
+    static std::mutex mutex;
+    static std::weak_ptr<juce::AudioPluginFormatManager> cached;
+
+    std::lock_guard<std::mutex> lock(mutex);
+    if (auto existing = cached.lock())
+        return existing;
+
+    auto mgr = std::make_shared<juce::AudioPluginFormatManager>();
+    juce::addDefaultFormatsToManager(*mgr);
+    cached = mgr;
+    return mgr;
+}
 
 juce::AudioPluginFormat* findFormatFor(juce::AudioPluginFormatManager& manager, PluginFormat fmt)
 {
@@ -114,12 +130,15 @@ void JucePluginNode::processBlock(float* left,
         return;
 
     const int n = std::min(numSamples, audioBuffer_.getNumSamples());
-    audioBuffer_.clear(0, n);
+    juce::AudioBuffer<float> blockView(audioBuffer_.getArrayOfWritePointers(),
+                                       audioBuffer_.getNumChannels(),
+                                       n);
+    blockView.clear();
     if (!descriptor_.isInstrument && instance_->getTotalNumInputChannels() > 0)
     {
-        std::memcpy(audioBuffer_.getWritePointer(0), left, static_cast<size_t>(n) * sizeof(float));
-        if (audioBuffer_.getNumChannels() > 1)
-            std::memcpy(audioBuffer_.getWritePointer(1), right, static_cast<size_t>(n) * sizeof(float));
+        std::memcpy(blockView.getWritePointer(0), left, static_cast<size_t>(n) * sizeof(float));
+        if (blockView.getNumChannels() > 1)
+            std::memcpy(blockView.getWritePointer(1), right, static_cast<size_t>(n) * sizeof(float));
     }
 
     midiBuffer_.clear();
@@ -157,13 +176,13 @@ void JucePluginNode::processBlock(float* left,
         }
     }
 
-    instance_->processBlock(audioBuffer_, midiBuffer_);
+    instance_->processBlock(blockView, midiBuffer_);
 
-    std::memcpy(left, audioBuffer_.getReadPointer(0), static_cast<size_t>(n) * sizeof(float));
-    if (audioBuffer_.getNumChannels() > 1)
-        std::memcpy(right, audioBuffer_.getReadPointer(1), static_cast<size_t>(n) * sizeof(float));
+    std::memcpy(left, blockView.getReadPointer(0), static_cast<size_t>(n) * sizeof(float));
+    if (blockView.getNumChannels() > 1)
+        std::memcpy(right, blockView.getReadPointer(1), static_cast<size_t>(n) * sizeof(float));
     else
-        std::memcpy(right, audioBuffer_.getReadPointer(0), static_cast<size_t>(n) * sizeof(float));
+        std::memcpy(right, blockView.getReadPointer(0), static_cast<size_t>(n) * sizeof(float));
 }
 
 int JucePluginNode::ownLatencySamples() const noexcept
@@ -262,7 +281,7 @@ bool JucePluginNode::hasEditor() const noexcept
 
 void* JucePluginNode::createJuceEditorComponent()
 {
-    if (instance_ == nullptr || !instance_->hasEditor())
+    if (instance_ == nullptr)
         return nullptr;
     return static_cast<void*>(instance_->createEditorAndMakeActive());
 }
@@ -332,8 +351,7 @@ PluginLoadResult JucePluginHost::loadPlugin(const PluginDescriptor& desc,
         return result;
     }
 
-    auto manager = std::make_shared<juce::AudioPluginFormatManager>();
-    juce::addDefaultFormatsToManager(*manager);
+    auto manager = sharedPluginFormatManager();
 
     auto* juceFmt = findFormatFor(*manager, desc.format);
     if (juceFmt == nullptr)

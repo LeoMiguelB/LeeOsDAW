@@ -80,10 +80,22 @@ void PianoRollPane::paint(juce::Graphics& g)
     g.fillRect(header);
     g.setColour(focused_ ? theme::kBorderFocused : theme::kTextMuted);
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
-    g.drawText("PIANO ROLL  Ch " + juce::String(channelIndex_ + 1) + ": " + juce::String(channelName_)
-                   + "  [" + juce::String(midiNoteLabel(cursor_.midiNote)) + "]",
-               header.reduced(8, 0),
-               juce::Justification::centredLeft);
+    juce::String headerText = "PIANO ROLL  Ch " + juce::String(channelIndex_ + 1) + ": " + juce::String(channelName_)
+                            + "  [" + juce::String(midiNoteLabel(cursor_.midiNote)) + "]";
+    for (const auto& n : notes_)
+    {
+        if (n.midiNote == cursor_.midiNote
+            && cursor_.noteTick >= n.startTick
+            && cursor_.noteTick < n.startTick + n.durationTicks)
+        {
+            const int velPct = static_cast<int>(std::lround(std::clamp(n.velocity, 0.0f, 1.0f) * 100.0f));
+            headerText += " | Vel: " + juce::String(velPct) + "% | Len: " + juce::String(n.durationTicks) + "t";
+            if (n.isSlide)
+                headerText += " [SLIDE]";
+            break;
+        }
+    }
+    g.drawText(headerText, header.reduced(8, 0), juce::Justification::centredLeft);
 
     auto gridArea = bounds.withTrimmedTop(kHeaderHeight).reduced(4);
     if (gridArea.getWidth() <= kKeyStripWidth + 8 || gridArea.getHeight() <= 16)

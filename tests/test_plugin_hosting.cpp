@@ -3,11 +3,13 @@
 #include "engine/JucePluginHost.h"
 #include "engine/TestPluginNode.h"
 #include "model/PluginCatalog.h"
+#include "ui/PluginEditorWindow.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -200,11 +202,16 @@ TEST_CASE("SubprocessPluginScanner quarantines crashing scanner subprocess witho
     std::filesystem::remove_all(tempDir);
 }
 
-TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, and opens editor without crashing", "[.host_decent]")
+TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, and opens PluginEditorWindow without crashing", "[.host_decent]")
 {
     const std::string path = "/usr/lib/vst3/DecentSampler.vst3";
     if (!std::filesystem::exists(path))
         SKIP("DecentSampler.vst3 not installed");
+
+#if defined(__linux__)
+    if (std::getenv("FONTCONFIG_FILE") == nullptr && std::filesystem::exists("/etc/fonts/fonts.conf"))
+        ::setenv("FONTCONFIG_FILE", "/etc/fonts/fonts.conf", 0);
+#endif
 
     juce::ScopedJuceInitialiser_GUI juceGui;
 
@@ -226,22 +233,25 @@ TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, 
     };
     pumpLoop(300);
 
-    // Render audio blocks with NoteOn
+    // Render 128-sample blocks with NoteOn (verifies exact block-size slice)
     std::vector<float> outL(128, 0.0f), outR(128, 0.0f);
     PluginEvent noteOn{PluginEventKind::NoteOn, 0, 60, 0.8f, 0, 0.0f, 0};
     loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{&noteOn, 1});
     loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{});
     leeos::test::assertBufferFinite(outL.data(), outR.data(), 128);
 
-    // Open and close native editor if available
-    if (loaded.plugin->hasEditor())
-    {
-        std::unique_ptr<juce::Component> ed(static_cast<juce::Component*>(loaded.plugin->createJuceEditorComponent()));
-        REQUIRE(ed != nullptr);
-        pumpLoop(300);
-        ed.reset();
-    }
+    // Open and close real PluginEditorWindow (exact `go` code path)
+    auto editorWin = std::make_unique<leeos::PluginEditorWindow>(
+        loaded.plugin.get(), "DecentSampler", []() {});
+    REQUIRE(editorWin != nullptr);
+    pumpLoop(1500);
 
-    pumpLoop(200);
+    loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{});
+    leeos::test::assertBufferFinite(outL.data(), outR.data(), 128);
+
+    editorWin->closeButtonPressed();
+    editorWin.reset();
+
+    pumpLoop(300);
     loaded.plugin.reset();
 }

@@ -40,6 +40,7 @@ private:
         bool solo = false;
         float peakL = 0.0f;
         float peakR = 0.0f;
+        int fxCount = 0;
     };
 
     static constexpr int kHeaderHeight = 28;

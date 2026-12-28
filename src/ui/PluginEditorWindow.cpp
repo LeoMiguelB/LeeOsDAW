@@ -1,6 +1,8 @@
 #include "ui/PluginEditorWindow.h"
 #include "ui/Theme.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
+
 #include <algorithm>
 
 namespace leeos
@@ -76,15 +78,18 @@ PluginEditorWindow::PluginEditorWindow(IPluginNode* plugin,
     addKeyListener(this);
 
     juce::Component* editorComp = nullptr;
-    if (plugin != nullptr && plugin->hasEditor())
+    if (plugin != nullptr)
         editorComp = static_cast<juce::Component*>(plugin->createJuceEditorComponent());
+
+    const auto* audioEditor = dynamic_cast<juce::AudioProcessorEditor*>(editorComp);
+    const bool canResize = (audioEditor != nullptr) ? audioEditor->isResizable() : true;
 
     if (editorComp == nullptr)
         editorComp = new HeadlessPluginParamsView(plugin);
 
     setContentOwned(editorComp, true);
-    setResizable(true, true);
-    centreWithSize(std::max(320, getWidth()), std::max(140, getHeight()));
+    setResizable(canResize, false);
+    centreWithSize(std::max(100, getWidth()), std::max(80, getHeight()));
     setVisible(true);
 }
 

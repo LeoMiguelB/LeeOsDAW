@@ -55,6 +55,11 @@ public:
 
     void initialise(const juce::String&) override
     {
+#if defined(__linux__)
+        if (std::getenv("FONTCONFIG_FILE") == nullptr && std::filesystem::exists("/etc/fonts/fonts.conf"))
+            ::setenv("FONTCONFIG_FILE", "/etc/fonts/fonts.conf", 0);
+#endif
+
         auto configDir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                              .getChildFile("LeeOsDAW");
         configDir.createDirectory();

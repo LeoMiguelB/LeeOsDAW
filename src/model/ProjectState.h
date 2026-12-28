@@ -70,6 +70,7 @@ public:
         const std::string& queryOrId, bool isInstrument, std::string& outError)>;
     using PluginScanCallback = std::function<std::string(const std::string& directory)>;
     using OpenEditorCallback = std::function<void(IPluginNode* plugin, const std::string& title)>;
+    using CloseEditorCallback = std::function<void(IPluginNode* plugin)>;
 
     ProjectState(AudioEngine& engine, SampleLoader& loader, bool createDefaultChannels = true);
     ~ProjectState();
@@ -80,6 +81,7 @@ public:
     void setPluginFactory(PluginFactory factory) { pluginFactory_ = std::move(factory); }
     void setPluginScanCallback(PluginScanCallback cb) { pluginScanCallback_ = std::move(cb); }
     void setOpenEditorCallback(OpenEditorCallback cb) { openEditorCallback_ = std::move(cb); }
+    void setCloseEditorCallback(CloseEditorCallback cb) { closeEditorCallback_ = std::move(cb); }
 
     void applyCommand(const ProjectCommand& cmd);
     void pollSampleLoader();
@@ -204,6 +206,7 @@ private:
     PluginFactory pluginFactory_;
     PluginScanCallback pluginScanCallback_;
     OpenEditorCallback openEditorCallback_;
+    CloseEditorCallback closeEditorCallback_;
 
     std::string lastStatusMessage_;
     std::string lastError_;

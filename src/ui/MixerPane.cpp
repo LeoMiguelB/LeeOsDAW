@@ -3,10 +3,32 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 namespace leeos
 {
+namespace
+{
+
+std::string formatDb(float db, bool withUnit = true)
+{
+    if (db <= -59.95f)
+        return withUnit ? "-inf dB" : "-inf";
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), withUnit ? "%+.1f dB" : "%+.1f", static_cast<double>(db));
+    return buf;
+}
+
+std::string formatPan(float pan)
+{
+    if (std::abs(pan) < 0.005f)
+        return "C";
+    const int pct = static_cast<int>(std::lround(std::abs(pan) * 100.0f));
+    return (pan < 0.0f ? "L " : "R ") + std::to_string(pct) + "%";
+}
+
+} // namespace
 
 MixerPane::MixerPane(std::function<void(const ProjectCommand&)> dispatchCommand,
                      std::function<void(FocusedPane, CursorPos)> onSyncFocus)
@@ -21,6 +43,7 @@ void MixerPane::updateViewState(const ProjectState& state,
                                 const EngineTelemetry& telemetry)
 {
     const auto& nodes = state.mixerNodes();
+    const auto& fxSlots = state.mixerFxSlots();
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
         auto& s = strips_[static_cast<size_t>(i)];
@@ -31,6 +54,7 @@ void MixerPane::updateViewState(const ProjectState& state,
         s.solo = nodes[static_cast<size_t>(i)].solo;
         s.peakL = telemetry.peakLeft[static_cast<size_t>(i)].load(std::memory_order_relaxed);
         s.peakR = telemetry.peakRight[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        s.fxCount = static_cast<int>(fxSlots[static_cast<size_t>(i)].size());
     }
 
     isFocused_ = (router.focusedPane() == FocusedPane::Mixer);
@@ -103,7 +127,20 @@ void MixerPane::paint(juce::Graphics& g)
     g.fillRect(0, 0, getWidth(), kHeaderHeight);
     g.setColour(theme::kTextPrimary);
     g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
-    g.drawText("MIXER", 10, 0, 140, kHeaderHeight, juce::Justification::centredLeft);
+    g.drawText("MIXER", 10, 0, 70, kHeaderHeight, juce::Justification::centredLeft);
+
+    const int activeStrip = (draggingStrip_ >= 0) ? draggingStrip_ : selectedStrip_;
+    {
+        const auto& as = strips_[static_cast<size_t>(std::clamp(activeStrip, 0, kNumMixerNodes - 1))];
+        std::string info = (activeStrip == 0 ? "MASTER" : ("INS " + std::to_string(activeStrip)))
+                         + " | Vol: " + formatDb(as.gainDb)
+                         + " | Pan: " + formatPan(as.pan)
+                         + " | FX: " + std::to_string(as.fxCount);
+        g.setColour((draggingStrip_ >= 0 || isFocused_) ? theme::kAccent : theme::kTextMuted);
+        g.setFont(juce::FontOptions(11.5f));
+        g.drawText(info, 80, 0, std::max(40, getWidth() - 90), kHeaderHeight,
+                   juce::Justification::centredRight, true);
+    }
 
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
@@ -169,6 +206,29 @@ void MixerPane::paint(juce::Graphics& g)
             g.setColour(theme::kCursorBorder);
             g.drawRoundedRectangle(r.toFloat(), 4.0f, 2.0f);
         }
+    }
+
+    if (draggingStrip_ >= 0 || isFocused_)
+    {
+        const int pillStrip = std::clamp(activeStrip, 0, kNumMixerNodes - 1);
+        const auto& ps = strips_[static_cast<size_t>(pillStrip)];
+        const auto track = faderTrackBounds(pillStrip);
+        const float norm = std::clamp((ps.gainDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+        const int thumbY = track.getBottom() - static_cast<int>(norm * static_cast<float>(track.getHeight()));
+
+        constexpr int pillW = 54;
+        constexpr int pillH = 18;
+        const int pillX = std::clamp(track.getCentreX() - pillW / 2, 4, std::max(4, getWidth() - pillW - 4));
+        const int pillY = std::clamp(thumbY - pillH - 6, kHeaderHeight + 4, std::max(kHeaderHeight + 4, getHeight() - pillH - 4));
+        const juce::Rectangle<int> pillRect(pillX, pillY, pillW, pillH);
+
+        g.setColour(theme::kBgWindow.withAlpha(0.95f));
+        g.fillRoundedRectangle(pillRect.toFloat(), 3.0f);
+        g.setColour(theme::kCursorBorder);
+        g.drawRoundedRectangle(pillRect.toFloat(), 3.0f, 1.0f);
+        g.setColour(theme::kTextPrimary);
+        g.setFont(juce::FontOptions(10.5f, juce::Font::bold));
+        g.drawText(formatDb(ps.gainDb, false), pillRect, juce::Justification::centred);
     }
 
     g.setColour(isFocused_ ? theme::kBorderFocused : theme::kBorderUnfocused);

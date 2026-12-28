@@ -2,9 +2,32 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace leeos
 {
+namespace
+{
+
+std::string formatDb(float db)
+{
+    if (db <= -59.95f)
+        return "-inf dB";
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%+.1f dB", static_cast<double>(db));
+    return buf;
+}
+
+std::string formatPan(float pan)
+{
+    if (std::abs(pan) < 0.005f)
+        return "C";
+    const int pct = static_cast<int>(std::lround(std::abs(pan) * 100.0f));
+    return (pan < 0.0f ? "L " : "R ") + std::to_string(pct) + "%";
+}
+
+} // namespace
 
 ChannelRackPane::ChannelRackPane(std::function<void(const ProjectCommand&)> dispatchCommand,
                                  std::function<void(FocusedPane, CursorPos)> onSyncFocus)
@@ -24,7 +47,10 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
     {
         ChannelSnapshot snap;
         snap.name = ch.name;
+        snap.instrumentPluginName = ch.instrumentPluginName;
         snap.stepMask = ch.stepMask;
+        snap.gainDb = ch.gainDb;
+        snap.pan = ch.pan;
         snap.mute = ch.mute;
         snap.solo = ch.solo;
         snap.cutSelf = ch.cutSelf;
@@ -99,7 +125,23 @@ void ChannelRackPane::paint(juce::Graphics& g)
     g.fillRect(0, 0, getWidth(), kHeaderHeight);
     g.setColour(theme::kTextPrimary);
     g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
-    g.drawText("CHANNEL RACK", 10, 0, 180, kHeaderHeight, juce::Justification::centredLeft);
+    g.drawText("CHANNEL RACK", 10, 0, 120, kHeaderHeight, juce::Justification::centredLeft);
+
+    if (!channels_.empty())
+    {
+        const int selCh = std::clamp(cursor_.channel, 0, static_cast<int>(channels_.size()) - 1);
+        const auto& sc = channels_[static_cast<size_t>(selCh)];
+        std::string info = "Ch " + std::to_string(selCh + 1) + " " + sc.name;
+        if (!sc.instrumentPluginName.empty())
+            info += " [" + sc.instrumentPluginName + "]";
+        info += " | Vol: " + formatDb(sc.gainDb)
+              + " | Pan: " + formatPan(sc.pan)
+              + " | -> " + (sc.targetInsert == 0 ? "M" : ("I" + std::to_string(sc.targetInsert)));
+        g.setColour(isFocused_ ? theme::kAccent : theme::kTextMuted);
+        g.setFont(juce::FontOptions(11.5f));
+        g.drawText(info, 134, 0, std::max(40, getWidth() - 144), kHeaderHeight,
+                   juce::Justification::centredRight, true);
+    }
 
     const int minVisCh = std::min(visual_.anchorChannel, visual_.endChannel);
     const int maxVisCh = std::max(visual_.anchorChannel, visual_.endChannel);
@@ -121,8 +163,12 @@ void ChannelRackPane::paint(juce::Graphics& g)
         g.drawText(std::to_string(ch + 1), row.getX() + 6, row.getY(), 20, row.getHeight(),
                    juce::Justification::centredLeft);
 
-        g.setColour(theme::kTextPrimary);
-        g.drawText(channel.name, row.getX() + 26, row.getY(), 82, row.getHeight(),
+        const bool hasPlugin = !channel.instrumentPluginName.empty();
+        const std::string displayName = hasPlugin
+            ? (channel.name + " [" + channel.instrumentPluginName + "]")
+            : channel.name;
+        g.setColour(hasPlugin ? theme::kAccent : theme::kTextPrimary);
+        g.drawText(displayName, row.getX() + 26, row.getY(), 82, row.getHeight(),
                    juce::Justification::centredLeft, true);
 
         const std::string insText = (channel.targetInsert == 0)
