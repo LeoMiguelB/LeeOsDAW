@@ -1,4 +1,5 @@
 #include "engine/DeviceController.h"
+#include "engine/Logger.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
@@ -322,12 +323,18 @@ bool DeviceController::start(double sampleRate, int bufferSize)
         std::lock_guard<std::mutex> lock(statusMutex_);
         status_ = backend_->status();
         status_.connected = false;
+        Logger::instance().logError("audio", "Failed to open audio device: " + status_.lastError);
         return false;
     }
 
     running_.store(true, std::memory_order_release);
     std::lock_guard<std::mutex> lock(statusMutex_);
     status_ = backend_->status();
+    Logger::instance().logInfo("audio",
+        "Opened audio device '" + status_.deviceName + "' @ "
+        + std::to_string(static_cast<int>(status_.sampleRate)) + " Hz, buffer "
+        + std::to_string(status_.bufferSize) + ", MIDI inputs: "
+        + std::to_string(status_.activeMidiInputs.size()));
     return true;
 }
 
@@ -357,6 +364,7 @@ DeviceStatus DeviceController::status() const
 void DeviceController::handleDisconnect(const std::string& reason)
 {
     running_.store(false, std::memory_order_release);
+    Logger::instance().logWarn("audio", "Audio device disconnected: " + reason);
     std::lock_guard<std::mutex> lock(statusMutex_);
     status_.connected = false;
     status_.lastError = reason;

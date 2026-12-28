@@ -90,7 +90,7 @@ flowchart TB
 | **[Modes & Keybindings](Modes-and-Keybindings.md)** | All 6 modes, `Ctrl-w`, `g`, and `Ctrl-t` shortcuts, counts, Playlist & Piano Roll operators, visual editing, and the 2-row QWERTY piano. |
 | **[Piano Roll](Piano-Roll.md)** | 960 PPQN note entry, resizing, velocity nudging, visual transpose/quantize, and FL-style Slide portamento. |
 | **[Playlist & Stretch](Playlist-and-Stretch.md)** | 64-pattern bank, Pattern vs. Song mode, Pattern/Audio/Automation clips, Vim Playlist editing, and real-time 0 ms STFT time-stretching & pitch-shifting. |
-| **[Plugins & Workflow](Plugins-and-Workflow.md)** | Crash-isolated plugin scanning, CLAP/VST3/LV2 instruments & FX, `/` Fuzzy Palette, Browser, Undo/Redo, and `.leeos` Save/Load. |
+| **[Plugins & Workflow](Plugins-and-Workflow.md)** | Crash-isolated plugin scanning, CLAP/VST3/LV2 instruments & FX, `/` Fuzzy Palette, Browser, Undo/Redo, `.leeos` Save/Load, and Diagnostics & Crash Logs. |
 | **[Recording & Export](Recording-and-Export.md)** | Live audio input arming (`:arm`), lock-free recording (`:rec`) with automatic Playlist import, and offline 32-bit float / 16-bit TPDF-dithered WAV bounce (`:export`). |
 | **[Ex Commands Reference](Ex-Commands-Reference.md)** | Complete reference for all 30 `:` commands, syntax, ranges, and copy-pasteable examples. |
 | **[Mixer & Signal Flow](Mixer-and-Signal-Flow.md)** | How audio flows from samplers/synths and Playlist clips through Insert FX chains, Pre/Post parallel sends, and zero-bleed Sidechain to Master with automatic PDC. |

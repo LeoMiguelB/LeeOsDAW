@@ -8,6 +8,7 @@ namespace leeos
 {
 
 AudioEngine::AudioEngine()
+    : logger_(&Logger::instance())
 {
     for (auto& ctrl : stripControls_)
     {
@@ -74,7 +75,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             auto* newPlan = static_cast<CompiledAudioPlan*>(const_cast<void*>(cmd.ptrValue));
             auto* oldPlan = activePlan_.exchange(newPlan, std::memory_order_acq_rel);
             if (oldPlan != nullptr)
-                trashQueue_.tryPush(RetiredPtr{RetiredKind::CompiledPlan, oldPlan});
+            {
+                if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::CompiledPlan, oldPlan}) && logger_ != nullptr)
+                    logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::CompiledPlan), 0});
+            }
             break;
         }
         case AudioCommandType::SwapNoteSchedule:
@@ -82,7 +86,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             const auto* newSched = static_cast<const CompiledNoteSchedule*>(cmd.ptrValue);
             const auto* oldSched = activeNoteSchedule_.exchange(newSched, std::memory_order_acq_rel);
             if (oldSched != nullptr)
-                trashQueue_.tryPush(RetiredPtr{RetiredKind::NoteSchedule, oldSched});
+            {
+                if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::NoteSchedule, oldSched}) && logger_ != nullptr)
+                    logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::NoteSchedule), 0});
+            }
             break;
         }
         case AudioCommandType::SwapPlaylistPlan:
@@ -90,7 +97,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             auto* newPl = static_cast<CompiledPlaylistPlan*>(const_cast<void*>(cmd.ptrValue));
             auto* oldPl = activePlaylistPlan_.exchange(newPl, std::memory_order_acq_rel);
             if (oldPl != nullptr)
-                trashQueue_.tryPush(RetiredPtr{RetiredKind::PlaylistPlan, oldPl});
+            {
+                if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::PlaylistPlan, oldPl}) && logger_ != nullptr)
+                    logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::PlaylistPlan), 0});
+            }
             break;
         }
         case AudioCommandType::SetTransportMode:
@@ -111,7 +121,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 st.active = true;
                 numActiveChannels_ = std::max(numActiveChannels_, cmd.channelIndex + 1);
                 if (oldPlugin != nullptr && oldPlugin != st.instrumentPlugin)
-                    trashQueue_.tryPush(RetiredPtr{RetiredKind::PluginNodePtr, oldPlugin});
+                {
+                    if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::PluginNodePtr, oldPlugin}) && logger_ != nullptr)
+                        logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::PluginNodePtr), 0});
+                }
             }
             break;
         }
@@ -146,7 +159,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 voicePool_.channelState(cmd.channelIndex).active = true;
                 numActiveChannels_ = std::max(numActiveChannels_, cmd.channelIndex + 1);
                 if (oldSample != nullptr)
-                    trashQueue_.tryPush(RetiredPtr{RetiredKind::SampleDataPtr, oldSample});
+                {
+                    if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::SampleDataPtr, oldSample}) && logger_ != nullptr)
+                        logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::SampleDataPtr), 0});
+                }
             }
             break;
         }
@@ -582,7 +598,34 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         }
 
         plan->execute(stripControls_, &telemetry_, outL + offset, outR + offset, chunkSamples);
+
+        bool hadNonFinite = false;
+        for (int i = 0; i < chunkSamples; ++i)
+        {
+            if (!std::isfinite(outL[offset + i]))
+            {
+                outL[offset + i] = 0.0f;
+                hadNonFinite = true;
+            }
+            if (!std::isfinite(outR[offset + i]))
+            {
+                outR[offset + i] = 0.0f;
+                hadNonFinite = true;
+            }
+        }
+        if (hadNonFinite && logger_ != nullptr)
+            logger_->pushRtEvent(RtDiagEvent{RtDiagKind::NonFiniteOutput, chunkSamples, 0});
+
         offset += chunkSamples;
+    }
+
+    const uint64_t overruns = recorder_.overrunCount();
+    if (overruns > lastLoggedRecOverruns_)
+    {
+        const uint64_t delta = overruns - lastLoggedRecOverruns_;
+        lastLoggedRecOverruns_ = overruns;
+        if (logger_ != nullptr)
+            logger_->pushRtEvent(RtDiagEvent{RtDiagKind::RecordingOverrun, static_cast<int32_t>(delta), 0});
     }
 
     telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);

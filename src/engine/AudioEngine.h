@@ -4,6 +4,7 @@
 #include "engine/AudioRecorder.h"
 #include "engine/EngineConstants.h"
 #include "engine/EngineTelemetry.h"
+#include "engine/Logger.h"
 #include "engine/MixerDag.h"
 #include "engine/PatternEvaluator.h"
 #include "engine/PluginNode.h"
@@ -95,6 +96,8 @@ private:
     int armedChannel_ = 0;
     int maxBlockSize_ = kDefaultMaxBlockSize;
     double sampleRate_ = 48000.0;
+    Logger* logger_ = nullptr;
+    uint64_t lastLoggedRecOverruns_ = 0;
 
     std::array<StepCrossingEvent, 64> stepEvents_{};
     std::array<MidiNoteEvent, 256> midiEvents_{};

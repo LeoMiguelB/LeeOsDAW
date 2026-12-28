@@ -44,8 +44,10 @@ PluginDescriptor fromJuceDesc(const juce::PluginDescription& jd, PluginFormat fm
 } // namespace
 
 JucePluginNode::JucePluginNode(PluginDescriptor desc,
+                               std::shared_ptr<juce::AudioPluginFormatManager> formatManager,
                                std::unique_ptr<juce::AudioPluginInstance> instance)
     : descriptor_(std::move(desc))
+    , formatManager_(std::move(formatManager))
     , instance_(std::move(instance))
 {
 }
@@ -53,7 +55,11 @@ JucePluginNode::JucePluginNode(PluginDescriptor desc,
 JucePluginNode::~JucePluginNode()
 {
     if (instance_ != nullptr)
-        instance_->releaseResources();
+    {
+        if (prepared_)
+            instance_->releaseResources();
+        instance_.reset();
+    }
 }
 
 const PluginDescriptor& JucePluginNode::descriptor() const noexcept
@@ -63,7 +69,15 @@ const PluginDescriptor& JucePluginNode::descriptor() const noexcept
 
 void JucePluginNode::prepare(double sampleRate, int maxBlockSize)
 {
-    maxBlockSize_ = std::max(1, maxBlockSize);
+    const double sr = (sampleRate > 0.0) ? sampleRate : 48000.0;
+    const int bs = std::max(1, maxBlockSize);
+
+    if (prepared_ && sr == preparedSampleRate_ && bs == maxBlockSize_)
+        return;
+
+    maxBlockSize_ = bs;
+    preparedSampleRate_ = sr;
+
     const int numChannels = (instance_ != nullptr)
         ? std::max(2, std::max(instance_->getTotalNumInputChannels(),
                                instance_->getTotalNumOutputChannels()))
@@ -74,8 +88,11 @@ void JucePluginNode::prepare(double sampleRate, int maxBlockSize)
 
     if (instance_ != nullptr)
     {
-        instance_->setPlayConfigDetails(numChannels, numChannels, sampleRate, maxBlockSize_);
-        instance_->prepareToPlay(sampleRate, maxBlockSize_);
+        if (prepared_)
+            instance_->releaseResources();
+        instance_->setRateAndBufferSizeDetails(sr, maxBlockSize_);
+        instance_->prepareToPlay(sr, maxBlockSize_);
+        prepared_ = true;
     }
 }
 
@@ -98,9 +115,12 @@ void JucePluginNode::processBlock(float* left,
 
     const int n = std::min(numSamples, audioBuffer_.getNumSamples());
     audioBuffer_.clear(0, n);
-    std::memcpy(audioBuffer_.getWritePointer(0), left, static_cast<size_t>(n) * sizeof(float));
-    if (audioBuffer_.getNumChannels() > 1)
-        std::memcpy(audioBuffer_.getWritePointer(1), right, static_cast<size_t>(n) * sizeof(float));
+    if (!descriptor_.isInstrument && instance_->getTotalNumInputChannels() > 0)
+    {
+        std::memcpy(audioBuffer_.getWritePointer(0), left, static_cast<size_t>(n) * sizeof(float));
+        if (audioBuffer_.getNumChannels() > 1)
+            std::memcpy(audioBuffer_.getWritePointer(1), right, static_cast<size_t>(n) * sizeof(float));
+    }
 
     midiBuffer_.clear();
     if (events.events != nullptr)
@@ -312,10 +332,10 @@ PluginLoadResult JucePluginHost::loadPlugin(const PluginDescriptor& desc,
         return result;
     }
 
-    juce::AudioPluginFormatManager manager;
-    juce::addDefaultFormatsToManager(manager);
+    auto manager = std::make_shared<juce::AudioPluginFormatManager>();
+    juce::addDefaultFormatsToManager(*manager);
 
-    auto* juceFmt = findFormatFor(manager, desc.format);
+    auto* juceFmt = findFormatFor(*manager, desc.format);
     if (juceFmt == nullptr)
     {
         result.error = std::string("Plugin format not supported: ") + pluginFormatName(desc.format);
@@ -342,7 +362,7 @@ PluginLoadResult JucePluginHost::loadPlugin(const PluginDescriptor& desc,
     }
 
     juce::String errMsg;
-    auto instance = manager.createPluginInstance(*chosen, sampleRate, maxBlockSize, errMsg);
+    auto instance = manager->createPluginInstance(*chosen, sampleRate, maxBlockSize, errMsg);
     if (instance == nullptr)
     {
         result.error = errMsg.isNotEmpty()
@@ -351,7 +371,7 @@ PluginLoadResult JucePluginHost::loadPlugin(const PluginDescriptor& desc,
         return result;
     }
 
-    auto node = std::make_shared<JucePluginNode>(desc, std::move(instance));
+    auto node = std::make_shared<JucePluginNode>(desc, std::move(manager), std::move(instance));
     node->prepare(sampleRate, maxBlockSize);
     result.plugin = std::move(node);
     return result;

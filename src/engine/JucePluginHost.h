@@ -22,6 +22,7 @@ class JucePluginNode final : public IPluginNode
 {
 public:
     JucePluginNode(PluginDescriptor desc,
+                   std::shared_ptr<juce::AudioPluginFormatManager> formatManager,
                    std::unique_ptr<juce::AudioPluginInstance> instance);
     ~JucePluginNode() override;
 
@@ -53,8 +54,12 @@ public:
 
 private:
     PluginDescriptor descriptor_;
+    // Declared BEFORE instance_ so formatManager_ always outlives instance_
+    std::shared_ptr<juce::AudioPluginFormatManager> formatManager_;
     std::unique_ptr<juce::AudioPluginInstance> instance_;
     std::atomic<bool> bypassed_{false};
+    bool prepared_ = false;
+    double preparedSampleRate_ = 0.0;
     int maxBlockSize_ = 512;
 
     juce::AudioBuffer<float> audioBuffer_;

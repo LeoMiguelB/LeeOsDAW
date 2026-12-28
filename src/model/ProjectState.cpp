@@ -1,4 +1,5 @@
 #include "model/ProjectState.h"
+#include "engine/Logger.h"
 
 #include <algorithm>
 #include <cctype>
@@ -587,11 +588,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             const auto res = saveToFile(c.path);
             if (res.ok)
+            {
                 lastStatusMessage_ = "Saved project: " + currentProjectPath_;
+                Logger::instance().logInfo("project", "Saved project: " + currentProjectPath_);
+            }
             else
             {
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
+                Logger::instance().logError("project", "Failed to save project '" + c.path + "': " + res.error);
             }
         },
         [this](const cmd::LoadProject& c)
@@ -599,6 +604,9 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             const auto res = loadFromFile(c.path);
             if (res.ok())
             {
+                Logger::instance().logInfo("project", "Loaded project: " + c.path);
+                for (const auto& w : res.warnings)
+                    Logger::instance().logWarn("project", w);
                 if (!res.warnings.empty())
                     lastStatusMessage_ = "Loaded with warnings: " + res.warnings.front();
                 else
@@ -608,6 +616,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
+                Logger::instance().logError("project", "Failed to load project '" + c.path + "': " + res.error);
             }
         },
         [this](const cmd::ScanPlugins& c)
@@ -637,6 +646,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastError_ = err.empty() ? ("Plugin not found: " + c.query) : err;
                 lastStatusMessage_ = lastError_;
+                Logger::instance().logError("plugin", "Instrument lookup failed for '" + c.query + "': " + lastError_);
                 return;
             }
             setChannelInstrumentPlugin(c.channel, std::move(plugin));
@@ -656,6 +666,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastError_ = err.empty() ? ("FX plugin not found: " + c.query) : err;
                 lastStatusMessage_ = lastError_;
+                Logger::instance().logError("plugin", "FX lookup failed for '" + c.query + "': " + lastError_);
                 return;
             }
             appendMixerFxPlugin(nodeId, std::move(plugin));
@@ -683,7 +694,10 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             }
             if (openEditorCallback_)
+            {
+                Logger::instance().logInfo("plugin", "Opening plugin editor: " + plugin->descriptor().name);
                 openEditorCallback_(plugin, plugin->descriptor().name);
+            }
             else
                 lastStatusMessage_ = "Plugin editor host unavailable in headless mode";
         },
@@ -921,6 +935,10 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 const auto rec = stopRecordingAndImportClip();
                 lastStatusMessage_ = "Recorded " + std::to_string(rec.framesWritten) + " frames -> " + rec.path;
+                Logger::instance().logInfo("recording",
+                    "Stopped recording: frames=" + std::to_string(rec.framesWritten)
+                    + " overruns=" + std::to_string(rec.overruns)
+                    + " path=" + rec.path);
             }
             else
             {
@@ -928,11 +946,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     ? (std::filesystem::temp_directory_path() / "leeos_take.wav").string()
                     : c.outputPath;
                 if (startRecording(path, true))
+                {
                     lastStatusMessage_ = "Recording -> " + path;
+                    Logger::instance().logInfo("recording", "Started recording -> " + path);
+                }
                 else
                 {
                     lastError_ = "Failed to start recording";
                     lastStatusMessage_ = lastError_;
+                    Logger::instance().logError("recording", "Failed to start recording -> " + path);
                 }
             }
         },
@@ -940,11 +962,18 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             const auto res = exportToWav(c.outputPath, c.format);
             if (res.ok)
+            {
                 lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + c.outputPath;
+                Logger::instance().logInfo("export",
+                    "Exported WAV: frames=" + std::to_string(res.framesWritten)
+                    + " path=" + c.outputPath);
+            }
             else
             {
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
+                Logger::instance().logError("export",
+                    "Export failed for '" + c.outputPath + "': " + res.error);
             }
         }
     }, cmd);
@@ -969,9 +998,14 @@ bool ProjectState::setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNod
         model.instrumentPluginFormat = pluginFormatToString(plugin->descriptor().format);
         livePlugins_.push_back(std::move(plugin));
         lastStatusMessage_ = "Loaded instrument: " + model.instrumentPluginName;
+        Logger::instance().logInfo("plugin",
+            "Loaded instrument ch=" + std::to_string(ch)
+            + " name='" + model.instrumentPluginName
+            + "' format=" + model.instrumentPluginFormat);
     }
     else
     {
+        Logger::instance().logInfo("plugin", "Unloaded instrument ch=" + std::to_string(ch));
         model.instrumentPlugin = nullptr;
         model.instrumentPluginId.clear();
         model.instrumentPluginName.clear();
@@ -1013,6 +1047,10 @@ bool ProjectState::appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> 
     slots.push_back(std::move(slot));
     syncMixerNodeFxSpecs(nodeId);
     lastStatusMessage_ = "Added FX: " + slots.back().pluginName;
+    Logger::instance().logInfo("plugin",
+        "Added FX node=" + std::to_string(nodeId)
+        + " slot=" + std::to_string(slots.size() - 1)
+        + " name='" + slots.back().pluginName + "'");
     return rebuildAndPushPlan();
 }
 
@@ -1034,6 +1072,11 @@ bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
         fx.plugin->setBypassed(fx.bypassed);
 
     lastStatusMessage_ = fx.pluginName + (fx.bypassed ? " bypassed" : " active");
+    Logger::instance().logInfo("plugin",
+        "Toggled FX bypass node=" + std::to_string(nodeId)
+        + " slot=" + std::to_string(slot)
+        + " name='" + fx.pluginName
+        + "' bypassed=" + (fx.bypassed ? "true" : "false"));
     return rebuildAndPushPlan();
 }
 
@@ -1053,6 +1096,10 @@ bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
     slots.erase(slots.begin() + slot);
     syncMixerNodeFxSpecs(nodeId);
     lastStatusMessage_ = "Removed FX: " + removedName;
+    Logger::instance().logInfo("plugin",
+        "Removed FX node=" + std::to_string(nodeId)
+        + " slot=" + std::to_string(slot)
+        + " name='" + removedName + "'");
     return rebuildAndPushPlan();
 }
 
@@ -1160,6 +1207,7 @@ void ProjectState::pollSampleLoader()
         {
             lastError_ = res.error;
             lastStatusMessage_ = res.error;
+            Logger::instance().logError("sample", "Failed to load sample '" + res.path + "': " + res.error);
         }
     }
 }
@@ -1291,6 +1339,7 @@ bool ProjectState::rebuildAndPushPlan()
     {
         lastError_ = result.error.empty() ? "DAG compilation failed" : result.error;
         lastStatusMessage_ = lastError_;
+        Logger::instance().logWarn("mixer", "DAG compilation rejected: " + lastError_);
         return false;
     }
 

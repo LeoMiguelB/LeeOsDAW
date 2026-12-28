@@ -1,6 +1,7 @@
 #include "model/PluginCatalog.h"
 #include "engine/ClapPluginHost.h"
 #include "engine/JucePluginHost.h"
+#include "engine/Logger.h"
 #include "engine/TestPluginNode.h"
 
 #include <juce_core/juce_core.h>
@@ -242,6 +243,7 @@ ScanProbeResult PluginCatalog::probeSingle(const std::string& path, PluginFormat
     ScanProbeResult res = scanner_->probe(path, format);
     if (res.crashed)
     {
+        Logger::instance().logError("plugin", "Quarantined crashed plugin '" + path + "': " + res.error);
         blacklist_.insert(path);
         saveCacheToDisk();
         return res;
@@ -272,6 +274,7 @@ int PluginCatalog::scanDirectory(const std::filesystem::path& dir)
     if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec))
         return 0;
 
+    Logger::instance().logInfo("plugin", "Scanning directory: " + dir.string());
     int addedOrKept = 0;
     for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
     {
@@ -290,6 +293,7 @@ int PluginCatalog::scanDirectory(const std::filesystem::path& dir)
         if (res.ok)
             addedOrKept += static_cast<int>(res.plugins.size());
     }
+    Logger::instance().logInfo("plugin", "Finished scanning " + dir.string() + ": " + std::to_string(addedOrKept) + " plugins");
     return addedOrKept;
 }
 
@@ -344,9 +348,17 @@ PluginLoadResult PluginCatalog::instantiate(const PluginDescriptor& desc,
     }
 
     if (desc.format == PluginFormat::Clap)
-        return ClapPluginHost::loadPlugin(desc, sampleRate, maxBlockSize);
+    {
+        auto res = ClapPluginHost::loadPlugin(desc, sampleRate, maxBlockSize);
+        if (!res.ok())
+            Logger::instance().logError("plugin", "Failed to load CLAP plugin '" + desc.name + "' (" + desc.path + "): " + res.error);
+        return res;
+    }
 
-    return JucePluginHost::loadPlugin(desc, sampleRate, maxBlockSize);
+    auto res = JucePluginHost::loadPlugin(desc, sampleRate, maxBlockSize);
+    if (!res.ok())
+        Logger::instance().logError("plugin", "Failed to load plugin '" + desc.name + "' (" + desc.path + "): " + res.error);
+    return res;
 }
 
 bool PluginCatalog::loadCacheFromDisk()

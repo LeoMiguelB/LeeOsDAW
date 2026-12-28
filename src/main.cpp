@@ -1,5 +1,6 @@
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
+#include "engine/Logger.h"
 #include "engine/SampleLoader.h"
 #include "model/PluginCatalog.h"
 #include "model/ProjectState.h"
@@ -8,6 +9,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 
 #ifndef LEEOS_SCANNER_EXECUTABLE
@@ -55,6 +58,22 @@ public:
         auto configDir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                              .getChildFile("LeeOsDAW");
         configDir.createDirectory();
+
+        std::filesystem::path logDir;
+        if (const char* xdgData = std::getenv("XDG_DATA_HOME"); xdgData != nullptr && xdgData[0] != '\0')
+            logDir = std::filesystem::path(xdgData) / "LeeOsDAW" / "logs";
+        else if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0')
+            logDir = std::filesystem::path(home) / ".local" / "share" / "LeeOsDAW" / "logs";
+        else
+            logDir = std::filesystem::path(configDir.getFullPathName().toStdString()) / "logs";
+
+        Logger::instance().init(logDir, 5);
+        Logger::instance().installCrashHandlers(logDir / "crash.log");
+        Logger::instance().logInfo("app",
+            "Starting LeeOsDAW v" + getApplicationVersion().toStdString()
+            + " | configDir=" + configDir.getFullPathName().toStdString()
+            + " | logDir=" + logDir.string()
+            + " | scanner=" + LEEOS_SCANNER_EXECUTABLE);
         pluginCatalog_ = std::make_unique<PluginCatalog>(
             std::filesystem::path(configDir.getChildFile("plugin_cache.json").getFullPathName().toStdString()),
             std::filesystem::path(configDir.getChildFile("plugin_blacklist.json").getFullPathName().toStdString()),
@@ -117,6 +136,7 @@ public:
 
     void shutdown() override
     {
+        Logger::instance().logInfo("app", "Shutting down LeeOsDAW");
         mainWindow_.reset();
         if (deviceController_)
         {
@@ -125,6 +145,9 @@ public:
         }
         engine_.clearActivePlanForTeardown();
         state_.reapTrashQueue();
+        Logger::instance().drainRtEvents();
+        Logger::instance().uninstallCrashHandlers();
+        Logger::instance().shutdown();
     }
 
     void systemRequestedQuit() override

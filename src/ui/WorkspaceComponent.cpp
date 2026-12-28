@@ -1,3 +1,4 @@
+#include "engine/Logger.h"
 #include "ui/WorkspaceComponent.h"
 #include "ui/Theme.h"
 
@@ -387,6 +388,7 @@ void WorkspaceComponent::timerCallback()
 {
     state_.reapTrashQueue();
     state_.pollSampleLoader();
+    Logger::instance().drainRtEvents();
     refreshViews();
 }
 

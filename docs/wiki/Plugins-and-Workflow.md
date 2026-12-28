@@ -119,4 +119,34 @@ LeeOsDAW saves projects as human-readable, versioned **`.leeos` JSON files** (`s
 
 ---
 
+## 6. Diagnostics, Logs & Crash Reports
+
+LeeOsDAW includes a 3-layer, real-time-safe diagnostic logging system that records session activity and crashes without ever allocating memory or locking on the audio thread:
+
+- **`~/.local/share/LeeOsDAW/logs/leeosdaw.log`** (rotated across 5 sessions: `leeosdaw.log`, `leeosdaw.1.log`..`leeosdaw.4.log`): Records app startup, audio/MIDI device status, plugin scans/blacklists/loads, project save/load, recording, export, and RT diagnostic events drained at 30 Hz from a wait-free SPSC ring buffer.
+- **`~/.local/share/LeeOsDAW/logs/crash.log`**: Written by an async-signal-safe POSIX signal handler (`SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGILL`) capturing symbolicated stack traces via `-rdynamic` without touching the heap.
+
+```mermaid
+flowchart LR
+    UI["UI / Non-RT Threads<br/>(App, Audio Device, Plugins, Project, Export)"]:::ui -->|"direct formatted write"| LogFile["leeosdaw.log<br/>(Rotated x5 sessions)"]:::ok
+    RT["RT Audio Thread<br/>(processBlock)"]:::rt -->|"pushRtEvent (wait-free, no alloc)"| Ring["Wait-Free SPSC Ring Buffer"]:::ring
+    Ring -->|"drainRtEvents (30 Hz timer)"| LogFile
+    Sig["POSIX Signal Handler<br/>(SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL)"]:::bad -->|"symbolicated backtrace (-rdynamic)"| CrashLog["crash.log"]:::bad
+
+    classDef ui fill:#1a2634,stroke:#61afef,color:#e5e9f0;
+    classDef rt fill:#2a241a,stroke:#e5c07b,color:#e5e9f0;
+    classDef ring fill:#241e30,stroke:#c678dd,color:#e5e9f0;
+    classDef ok fill:#1f2a24,stroke:#98c379,color:#e5e9f0;
+    classDef bad fill:#2c1e24,stroke:#e06c75,color:#e5e9f0;
+```
+
+### Quick Troubleshooting
+
+```bash
+tail -n 50 ~/.local/share/LeeOsDAW/logs/leeosdaw.log
+cat ~/.local/share/LeeOsDAW/logs/crash.log
+```
+
+---
+
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)

@@ -199,3 +199,49 @@ TEST_CASE("SubprocessPluginScanner quarantines crashing scanner subprocess witho
 
     std::filesystem::remove_all(tempDir);
 }
+
+TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, and opens editor without crashing", "[.host_decent]")
+{
+    const std::string path = "/usr/lib/vst3/DecentSampler.vst3";
+    if (!std::filesystem::exists(path))
+        SKIP("DecentSampler.vst3 not installed");
+
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    std::string err;
+    auto probed = JucePluginHost::probeBinary(path, PluginFormat::Vst3, err);
+    REQUIRE(err.empty());
+    REQUIRE(!probed.empty());
+
+    auto loaded = JucePluginHost::loadPlugin(probed.front(), 48000.0, 128);
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded.plugin != nullptr);
+
+    // Pump Linux VST3 IRunLoop events on MessageManager
+    auto pumpLoop = [](int ms) {
+        juce::Timer::callAfterDelay(ms, []() {
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+        });
+        juce::MessageManager::getInstance()->runDispatchLoop();
+    };
+    pumpLoop(300);
+
+    // Render audio blocks with NoteOn
+    std::vector<float> outL(128, 0.0f), outR(128, 0.0f);
+    PluginEvent noteOn{PluginEventKind::NoteOn, 0, 60, 0.8f, 0, 0.0f, 0};
+    loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{&noteOn, 1});
+    loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{});
+    leeos::test::assertBufferFinite(outL.data(), outR.data(), 128);
+
+    // Open and close native editor if available
+    if (loaded.plugin->hasEditor())
+    {
+        std::unique_ptr<juce::Component> ed(static_cast<juce::Component*>(loaded.plugin->createJuceEditorComponent()));
+        REQUIRE(ed != nullptr);
+        pumpLoop(300);
+        ed.reset();
+    }
+
+    pumpLoop(200);
+    loaded.plugin.reset();
+}

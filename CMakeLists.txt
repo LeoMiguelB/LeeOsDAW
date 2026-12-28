@@ -78,6 +78,7 @@ FetchContent_MakeAvailable(clap)
 
 # Headless real-time audio engine static library (no juce_gui_basics)
 add_library(leeos_engine STATIC
+    src/engine/Logger.cpp
     src/engine/EngineFoundation.cpp
     src/engine/TransportClock.cpp
     src/engine/SampleLoader.cpp
@@ -246,6 +247,11 @@ target_link_libraries(leeos_daw
         leeos_ui
 )
 
+target_link_options(leeos_daw
+    PRIVATE
+        $<$<PLATFORM_ID:Linux>:-rdynamic>
+)
+
 target_compile_definitions(leeos_daw
     PRIVATE
         LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
@@ -265,6 +271,7 @@ target_compile_options(leeos_daw
 add_executable(leeos_tests
     tests/TestHelpers.cpp
     tests/HeadlessSessionRunner.cpp
+    tests/test_logger.cpp
     tests/test_foundation.cpp
     tests/test_clock_and_sampler.cpp
     tests/test_mixer_dag.cpp
