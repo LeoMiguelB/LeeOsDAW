@@ -18,10 +18,19 @@
 namespace leeos
 {
 
+enum class SendTapPoint : uint8_t
+{
+    PostFader = 0,
+    PreFader = 1,
+    Sidechain = 2
+};
+
 struct MixerEdgeSpec
 {
     int fromNode = 1;
     int toNode = kMasterNodeId;
+    float sendGainLinear = 1.0f;
+    SendTapPoint tapPoint = SendTapPoint::PostFader;
 };
 
 struct MixerNodeSpec
@@ -80,6 +89,8 @@ struct CompiledEdge
 {
     int fromNode = 0;
     int toNode = 0;
+    float sendGainLinear = 1.0f;
+    SendTapPoint tapPoint = SendTapPoint::PostFader;
     int compDelaySamples = 0;
     PdcDelayLine delayLine;
 };
@@ -97,10 +108,15 @@ struct CompiledAudioPlan
     std::array<PdcDelayLine, kNumMixerNodes> nodeOwnLatencyLines;
     std::array<std::array<IPluginNode*, kMaxFxSlotsPerInsert>, kNumMixerNodes> nodeFxSlots{};
     std::array<int, kNumMixerNodes> nodeFxCounts{};
+    std::array<bool, kNumMixerNodes> hasSidechainInput{};
 
     int maxBlockSize = kDefaultMaxBlockSize;
     std::array<std::vector<float>, kNumMixerNodes> scratchL;
     std::array<std::vector<float>, kNumMixerNodes> scratchR;
+    std::array<std::vector<float>, kNumMixerNodes> preFaderL;
+    std::array<std::vector<float>, kNumMixerNodes> preFaderR;
+    std::array<std::vector<float>, kNumMixerNodes> sidechainL;
+    std::array<std::vector<float>, kNumMixerNodes> sidechainR;
 
     void clearScratchBuffers(int numSamples) noexcept;
     float* nodeInputL(int nodeId) noexcept;

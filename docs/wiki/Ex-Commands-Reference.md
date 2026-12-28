@@ -9,31 +9,53 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 - **Case-insensitive:** `:BPM`, `:bpm`, `:Route`, and `:route` all work the same.
 - **1-based numbering:** Everything you type uses human-friendly 1-based numbers:
   - **Channels:** `1` through `32` (matches the row number in the Channel Rack).
+  - **Patterns:** `1` through `64` (multi-pattern bank).
+  - **Playlist Tracks:** `1` through `16`, and **Bars:** `1` through `999`.
   - **Mixer Inserts:** `ins1` through `ins16` (or `1..16` when used as a channel routing destination).
   - **Master Bus:** `master` (or `0` when used as a channel routing destination).
   - **FX Slots:** `1` through `8` on any mixer insert or Master (`0` refers to a channel's instrument plugin in `:param`).
-- **Quotes for spaces:** Wrap file paths, plugin queries, or channel names containing spaces in `"double quotes"` or `'single quotes'`.
+- **Quotes for spaces:** Wrap file paths, plugin queries, pattern names, or channel names containing spaces in `"double quotes"` or `'single quotes'`.
 
 ---
 
 ## Quick Summary Table
 
-### Transport, Pattern & Channels
+### Transport, Patterns & Channels
 | Command | Syntax | Valid Ranges / Values |
 | :--- | :--- | :--- |
 | **Tempo** | `:bpm <value>` | `20.0` .. `999.0` (decimals allowed) |
 | **Pattern Length** | `:steps <count>` | Integer `1` .. `64` (16th-note steps) |
+| **Select Pattern** | `:pat <idx> [name]` | `idx`: `1..64`; optional pattern name |
+| **Transport Mode** | `:mode <pat\|song>` | `pat` / `pattern` or `song` / `playlist` |
 | **Add Channel** | `:add [name]` | Up to `32` total channels |
 | **Load Sample** | `:load <ch> <path>` | `ch`: `1..32`; WAV, AIFF, FLAC, OGG |
 | **Cut Self** | `:cutself <ch> [mode]` | `ch`: `1..32`; `mode`: `on`, `off`, or `toggle` (default) |
 
-### Mixer & Routing
+### Playlist, Automation & STFT Stretch
+| Command | Syntax | Valid Ranges / Values |
+| :--- | :--- | :--- |
+| **Toggle Playlist** | `:playlist` | No arguments (same as `ga`) |
+| **Place Pattern Clip** | `:clip pat <track> <bar> <patIdx> [bars]` | `track`: `1..16`; `bar`: `1..999`; `patIdx`: `1..64`; `bars`: `1..256` (default `1`) |
+| **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `ins1..ins16` or `master` (default `ins1`) |
+| **Add Automation Clip** | `:auto <track> <bar> <bars> <target> <start> <end>` | `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
+| **Configure Stretch** | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | `clipId`: `>= 1`; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
+
+### Mixer, Sends & Sidechain
 | Command | Syntax | Valid Ranges / Values |
 | :--- | :--- | :--- |
 | **Route Channel** | `:route <ch> <dest>` | `ch`: `1..32`; `dest`: `master`, `0`, `1..16`, `ins1..ins16` |
 | **Route Mixer Insert** | `:route <insU> <dest>` | `insU`: `ins1..ins16`; `dest`: `ins1..ins16` or `master` |
+| **Parallel Send** | `:send <insU> <dest> <gainDb> [pre\|post]` | `insU`: `ins1..ins16`; `dest`: `ins1..ins16` or `master`; `gainDb`: `-60.0..+6.0`; default `post` |
+| **Sidechain Route** | `:sidechain <insU> <insV>` | `insU`, `insV`: `ins1..ins16` (zero-bleed auxiliary key input) |
 | **Set Volume** | `:vol <target> <dB>` | `target`: `<ch>`, `ins1..ins16`, `master`; `dB`: `-60.0` .. `+6.0` |
 | **Set Pan** | `:pan <target> <pan>` | `target`: `<ch>`, `ins1..ins16`, `master`; `pan`: `-1.0` .. `+1.0` |
+
+### Recording & Offline Export
+| Command | Syntax | Valid Ranges / Values |
+| :--- | :--- | :--- |
+| **Arm Insert** | `:arm <ins1..ins16\|off>` | `ins1..ins16` to arm, or `off` / `0` to disarm |
+| **Toggle Recording** | `:rec [path]` | Starts/stops live recording to WAV (auto-imports onto Playlist) |
+| **Offline Export** | `:export <path> [32f\|16b]` | `32f` (32-bit IEEE float WAV, default) or `16b` (16-bit PCM + TPDF dither) |
 
 ### Plugins & FX Chains
 | Command | Syntax | Valid Ranges / Values |
@@ -50,8 +72,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Toggle Piano Roll** | `:pr` | No arguments (same as `gp`) |
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
-| **Save Project** | `:w [path]` or `:save [path]` | `.leeos` JSON file (reuses current project path if omitted) |
-| **Open Project** | `:e <path>` or `:open <path>` | Path to a `.leeos` JSON project file |
+| **Save Project** | `:w [path]` or `:save [path]` | `.leeos` JSON v2 file (reuses current project path if omitted) |
+| **Open Project** | `:e <path>` or `:open <path>` | Path to a `.leeos` JSON project file (v1 or v2) |
 | **Quit** | `:q` or `:quit` | No arguments |
 
 ---
@@ -62,7 +84,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 ```text
 :bpm <20..999>
 ```
-Changes the transport tempo in beats per minute (supports decimals).
+Changes the transport tempo in beats per minute (supports decimals). Audio clips with BPM-locked STFT Stretch (`origBpm > 0`) automatically follow tempo changes in real time.
 
 **Examples:**
 ```text
@@ -77,7 +99,7 @@ Changes the transport tempo in beats per minute (supports decimals).
 ```text
 :steps <1..64>
 ```
-Sets how many 16th-note steps are in the pattern loop (default is `16`, i.e., 1 bar of 4/4 = `3840` ticks at 960 PPQN).
+Sets how many 16th-note steps are in the active pattern loop (default is `16`, i.e., 1 bar of 4/4 = `3840` ticks at 960 PPQN).
 
 **Examples:**
 ```text
@@ -85,6 +107,106 @@ Sets how many 16th-note steps are in the pattern loop (default is `16`, i.e., 1 
 :steps 32    # 2 bars
 :steps 64    # 4 bars (maximum)
 :steps 12    # 3/4 or triplet-feel loop
+```
+
+---
+
+### `:pat` — Select or Rename a Pattern
+```text
+:pat <1..64> [name]
+```
+Switches the Channel Rack and Piano Roll to Pattern `<1..64>` (creating it if it doesn't exist yet). Provide an optional `[name]` to label the pattern.
+
+**Examples:**
+```text
+:pat 1 "Intro Drums"
+:pat 2 "Main Hook"
+:pat 3 Fill
+:pat 1
+```
+
+---
+
+### `:mode` — Switch Pattern vs. Song Transport Mode
+```text
+:mode <pat | song>
+```
+Switches playback between **Pattern** mode (`pat` / `pattern`, looping only the active pattern) and **Song** mode (`song` / `playlist`, playing the full Playlist arrangement). Equivalent to pressing `Ctrl-t`.
+
+**Examples:**
+```text
+:mode song
+:mode pat
+```
+
+---
+
+### `:playlist` — Toggle Docked Playlist Pane
+```text
+:playlist
+```
+Toggles and focuses the 16-track **Playlist** pane (equivalent to pressing `ga`).
+
+---
+
+### `:clip` — Place Pattern or Audio Clips on the Playlist
+`:clip` has two forms:
+
+#### 1. Place / Toggle a Pattern Clip
+```text
+:clip pat <track 1..16> <bar 1..999> <patIdx 1..64> [bars 1..256]
+```
+Places (or toggles off if identical) a Pattern clip referencing `<patIdx>` on `<track>` starting at `<bar>`, spanning `[bars]` bars (defaults to `1` bar).
+
+**Examples:**
+```text
+:clip pat 1 1 1 4      # Track 1, Bar 1: Pattern 1 for 4 bars
+:clip pat 1 5 2 1      # Track 1, Bar 5: Pattern 2 for 1 bar
+```
+
+#### 2. Place an Audio Clip
+```text
+:clip audio <track 1..16> <bar 1..999> <path> [ins1..ins16 | master]
+```
+Loads an audio file (WAV, AIFF, FLAC, OGG) into RAM and places it as an Audio clip on `<track>` at `<bar>`, routed to the specified mixer insert (defaults to `ins1`).
+
+**Examples:**
+```text
+:clip audio 2 1 /path/to/drum_loop.wav ins5
+:clip audio 3 9 "/home/user/vocals/chorus lead.wav" ins6
+```
+
+---
+
+### `:auto` — Add an Automation Clip
+```text
+:auto <track 1..16> <bar >=1> <bars 1..256> <ins1..ins16 | master> <startVal 0..1> <endVal 0..1>
+```
+Creates a piecewise-linear **Automation clip** on `<track>` starting at `<bar>` for `<bars>` bars, smoothly ramping the target mixer strip's gain from `<startVal>` to `<endVal>` (normalized `0.0` to `1.0`).
+
+**Examples:**
+```text
+:auto 4 1 4 ins5 0.0 1.0      # 4-bar fade-in on Insert 5
+:auto 4 17 2 master 1.0 0.0   # 2-bar master fade-out at Bar 17
+```
+
+---
+
+### `:stretch` — Configure Real-Time STFT Stretch on an Audio Clip
+```text
+:stretch <clipId> <on | off> [ratio 0.25..4.0] [semitones -24..+24] [origBpm 0..999]
+```
+Enables or disables LeeOsDAW's 0 ms RAM-read-ahead **STFT phase-vocoder** on an Audio clip:
+- **`ratio`:** Time-stretch multiplier (`0.5` = half length / double speed, `1.0` = original length, `2.0` = double length / half speed). Default `1.0`.
+- **`semitones`:** Independent pitch shift in semitones (`-24.0` to `+24.0`). Default `0.0`.
+- **`origBpm`:** Set to `0` (default) for manual `ratio`, or set to the sample's original tempo (e.g., `128`) to automatically BPM-lock the clip to the project tempo.
+
+**Examples:**
+```text
+:stretch 1 on 1.5                # Stretch clip 1 to 1.5x duration (pitch unchanged)
+:stretch 1 on 1.0 7              # Pitch-shift clip 1 up +7 semitones (length unchanged)
+:stretch 2 on 1.0 0 128          # Lock a 128 BPM loop to the current project BPM
+:stretch 1 off                   # Disable stretching on clip 1
 ```
 
 ---
@@ -109,7 +231,7 @@ Appends a new channel to the Channel Rack (up to 32 channels). If you omit the n
 ```text
 :load <ch> <path>
 ```
-Decodes and loads an audio file asynchronously in the background (without glitching live playback) and swaps it into channel `<ch>` (`1..32`). Supports JUCE basic formats: **WAV, AIFF, FLAC, and Ogg Vorbis**.
+Decodes and loads an audio file asynchronously in the background (without glitching live playback) and swaps it into channel `<ch>` (`1..32`). Supports **WAV, AIFF, FLAC, and Ogg Vorbis**.
 
 **Examples:**
 ```text
@@ -141,9 +263,7 @@ Sends channel `<ch>` (`1..32`) to the chosen mixer insert or straight to Master.
 ```text
 :route <ins1..ins16> <ins1..ins16 | master>
 ```
-Re-routes an insert's output into another insert (for example, grouping Kick + Snare + Hat into a Drum Bus on `ins5`) or back to `master`.
-
-> **Safety Check:** LeeOsDAW validates the mixer graph before applying changes. Feedback loops like `:route ins1 ins1` or `ins1 -> ins2 -> ins1` are rejected with an error in the statusline, keeping your current audio routing safe.
+Re-routes an insert's output into another insert (for example, grouping Kick + Snare + Hat into a Drum Bus on `ins5`) or back to `master`. Feedback loops are automatically rejected.
 
 **Examples:**
 ```text
@@ -151,6 +271,37 @@ Re-routes an insert's output into another insert (for example, grouping Kick + S
 :route ins2 ins5     # Snare insert -> Drum Bus (Insert 5)
 :route ins3 ins5     # Hat insert -> Drum Bus (Insert 5)
 :route ins5 master   # Drum Bus -> Master
+```
+
+---
+
+### `:send` — Add or Update a Parallel Mixer Send
+```text
+:send <ins1..ins16> <ins1..ins16 | master> <gainDb -60..+6> [pre | post]
+```
+Creates (or updates) a weighted parallel send from source insert `<insU>` to destination `<insV>` or `master`, keeping the source insert's main routing intact.
+- **`post`** (default): Post-fader send—follows the source strip's fader/pan (ideal for reverb/delay buses).
+- **`pre`**: Pre-fader send—tapped right after the source strip's FX chain, independent of the source fader (ideal for parallel compression or headphone cue mixes).
+- Parallel sends are fully covered by cycle detection and automatic multi-path PDC.
+
+**Examples:**
+```text
+:send ins2 ins10 -6.0 post     # Send Snare (ins2) to Reverb bus (ins10) at -6 dB post-fader
+:send ins1 ins11 0.0 pre       # Send Kick (ins1) to Parallel Comp (ins11) at 0 dB pre-fader
+```
+
+---
+
+### `:sidechain` — Add a Zero-Bleed Sidechain Route
+```text
+:sidechain <ins1..ins16> <ins1..ins16>
+```
+Routes audio from source insert `<insU>` into the **auxiliary sidechain input** of destination insert `<insV>` without bleeding any audible signal into `<insV>`'s main audio sum. Cycle detection and PDC alignment apply automatically.
+
+**Examples:**
+```text
+:sidechain ins1 ins4    # Key the 808 compressor on ins4 from the Kick on ins1
+:sidechain ins1 ins5    # Key a synth pad bus on ins5 from the Kick on ins1
 ```
 
 ---
@@ -199,6 +350,41 @@ Turns **Cut Self** on, off, or toggles it for channel `<ch>` (`1..32`). If you o
 :cutself 3 toggle    # Toggle Cut Self on Hat
 :cutself 3           # Same as toggle
 :cutself 1 off       # Allow Kick tails to overlap
+```
+
+---
+
+### `:arm` & `:rec` — Arm Insert & Record Live Audio
+```text
+:arm <ins1..ins16 | off>
+:rec [path]
+```
+- `:arm` arms a mixer insert (`ins1`..`ins16`) to capture live hardware audio input, or disarms recording with `off` (or `0`).
+- `:rec [path]` starts live recording if stopped, or stops recording if currently active. Captured audio streams lock-free through a pre-allocated ring buffer to a background disk writer and is automatically imported onto the Playlist as an Audio clip when you stop.
+
+**Examples:**
+```text
+:arm ins6
+:rec vocal_take1.wav     # Start recording to vocal_take1.wav
+:rec                     # Stop recording & auto-import onto Playlist
+:arm off                 # Disarm recording
+```
+
+---
+
+### `:export` — Offline WAV Bounce
+```text
+:export <path> [32f | 16b]
+```
+Renders your Song (in `SONG` mode) or active Pattern (in `PAT` mode) faster than real time on an isolated headless render pass, automatically flushing any Mixer PDC latency tail:
+- **`32f`** (default): 32-bit IEEE floating-point stereo WAV (full headroom for mastering or stem exchange).
+- **`16b`**: 16-bit signed PCM stereo WAV with deterministic **TPDF dithering** (CD / streaming-ready).
+
+**Examples:**
+```text
+:export master_32f.wav
+:export master_32f.wav 32f
+:export "release_mix_16bit.wav" 16b
 ```
 
 ---
@@ -308,14 +494,14 @@ Sets any plugin parameter to a normalized value between `0.0` and `1.0` without 
 :e <path>
 :open <path>
 ```
-- `:w` / `:save` writes the entire project (tempo, pattern length, channels, step masks, Piano Roll notes, mixer routing, faders/pans, and base64-encoded plugin states) to a versioned `.leeos` JSON file. If `[path]` is omitted, it overwrites the current project path.
-- `:e` / `:open` loads a `.leeos` JSON project file. Missing sample or plugin paths degrade gracefully with a statusline warning instead of discarding the rest of your project.
+- `:w` / `:save` writes the entire project (tempo, all patterns, channels, step masks, Piano Roll notes, Playlist clips, STFT Stretch settings, automation clips, mixer routing, sends/sidechain, faders/pans, and base64-encoded plugin states) to a `.leeos` JSON **schema v2** file. If `[path]` is omitted, it overwrites the current project path.
+- `:e` / `:open` loads a `.leeos` JSON project file. Both **v2** and legacy **v1** projects load seamlessly (v1 projects are automatically migrated into Pattern 1 with post-fader edges). Missing sample or plugin paths degrade gracefully with a statusline warning.
 
 **Examples:**
 ```text
-:w beat_01.leeos
-:w                           # Quick-save to beat_01.leeos
-:e beat_01.leeos
+:w song_01.leeos
+:w                           # Quick-save to song_01.leeos
+:e song_01.leeos
 :open "/home/user/projects/trap_140.leeos"
 ```
 
@@ -330,4 +516,4 @@ Cleanly stops audio/MIDI devices and closes LeeOsDAW.
 
 ---
 
-**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)

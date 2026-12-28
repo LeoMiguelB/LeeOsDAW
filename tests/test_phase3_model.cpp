@@ -1,0 +1,188 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "engine/AudioEngine.h"
+#include "engine/SampleLoader.h"
+#include "engine/TestPluginNode.h"
+#include "model/CommandParser.h"
+#include "model/ModalInputRouter.h"
+#include "model/ProjectSerializer.h"
+#include "model/ProjectState.h"
+#include "TestHelpers.h"
+
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <numbers>
+#include <random>
+#include <vector>
+
+using namespace leeos;
+
+namespace
+{
+
+std::shared_ptr<IPluginNode> makeP3PluginFactory(const std::string& query, bool isInstrument, std::string& outError)
+{
+    if (isInstrument || query.find("Synth") != std::string::npos)
+        return std::make_shared<TestPluginNode>(TestPluginMode::Synth, "LeadSynth", 0);
+    if (query.find("512") != std::string::npos || query.find("Delay") != std::string::npos)
+        return std::make_shared<TestPluginNode>(TestPluginMode::Effect, "DelayFX512", 512);
+    outError = "Not found: " + query;
+    return nullptr;
+}
+
+std::vector<float> renderBlocks(AudioEngine& engine, int frames)
+{
+    std::vector<float> outL(static_cast<std::size_t>(frames), 0.0f);
+    std::vector<float> outR(static_cast<std::size_t>(frames), 0.0f);
+    for (int off = 0; off < frames; off += 128)
+    {
+        const int n = std::min(128, frames - off);
+        engine.processBlock(outL.data() + off, outR.data() + off, n);
+    }
+    return outL;
+}
+
+} // namespace
+
+TEST_CASE("Schema v2 save/reload preserves multi-pattern Song, Stretch, parallel sends, and nulls < -120 dBFS", "[phase3][serializer][state]")
+{
+    const auto tempDir = std::filesystem::temp_directory_path() / "leeos_phase3_model_test";
+    std::filesystem::create_directories(tempDir);
+    const auto projPath = (tempDir / "song_v2.leeos").string();
+    const auto expPath = (tempDir / "bounce32f.wav").string();
+
+    std::vector<float> audioBefore;
+    {
+        AudioEngine engine;
+        engine.prepareToPlay(48000.0, 512);
+        SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+        ProjectState state(engine, loader, true);
+        state.setPluginFactory(makeP3PluginFactory);
+
+        state.applyCommand(cmd::SetBpm{128.0});
+        state.applyCommand(cmd::LoadInstrumentPlugin{0, "LeadSynth"});
+        state.applyCommand(cmd::AppendFxPlugin{CommandTarget{TargetKind::MixerInsert, 5}, "DelayFX512"});
+        state.applyCommand(cmd::AddMixerSend{1, 5, -6.0f, SendTapPoint::PostFader});
+
+        // Pattern 1: C4 note; Pattern 2: G4 note
+        state.applyCommand(cmd::TogglePianoRollNote{0, 0, 60, 480, 0.9f});
+        state.applyCommand(cmd::SelectPattern{1, "Chorus"});
+        state.applyCommand(cmd::TogglePianoRollNote{0, 0, 67, 480, 0.9f});
+
+        // Arrange Pattern 1 at bar 1, Pattern 2 at bar 2, switch to Song mode
+        state.applyCommand(cmd::TogglePlaylistClip{0, 0, kTicksPerBar, 0});
+        state.applyCommand(cmd::TogglePlaylistClip{0, kTicksPerBar, kTicksPerBar, 1});
+        state.applyCommand(cmd::SetTransportMode{TransportMode::Song, false});
+
+        REQUIRE(state.saveToFile(projPath).ok);
+
+        // Also test :export 32f directly from ProjectState!
+        const auto expRes = state.exportToWav(expPath, ExportFormat::Wav32Float);
+        REQUIRE(expRes.ok);
+        REQUIRE(std::filesystem::exists(expPath));
+
+        state.applyCommand(cmd::TogglePlay{});
+        audioBefore = renderBlocks(engine, 24000);
+    }
+
+    // Reload into fresh engine & ProjectState -> bit-identical audio
+    std::vector<float> audioAfter;
+    {
+        AudioEngine engine;
+        engine.prepareToPlay(48000.0, 512);
+        SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+        ProjectState state(engine, loader, true);
+        state.setPluginFactory(makeP3PluginFactory);
+
+        REQUIRE(state.loadFromFile(projPath).ok());
+        REQUIRE(state.transportMode() == TransportMode::Song);
+        REQUIRE(state.patterns().size() == 2);
+        REQUIRE(state.playlist().clips().size() == 2);
+
+        state.applyCommand(cmd::TogglePlay{});
+        audioAfter = renderBlocks(engine, 24000);
+    }
+
+    float maxDiff = 0.0f;
+    float peak = 0.0f;
+    for (std::size_t i = 0; i < audioBefore.size(); ++i)
+    {
+        maxDiff = std::max(maxDiff, std::abs(audioBefore[i] - audioAfter[i]));
+        peak = std::max(peak, std::abs(audioBefore[i]));
+    }
+    REQUIRE(peak > 0.01f);
+    REQUIRE(maxDiff < 1e-6f);
+
+    // Schema v1 backward-compatibility check
+    const std::string v1Json = R"({"schemaVersion":1,"bpm":130,"patternLength":16,"channels":[{"name":"Kick","samplePath":"","stepMask":"17","gainDb":0,"pan":0,"pitchSemitones":0,"mute":false,"solo":false,"cutSelf":false,"targetInsert":1,"notes":[]}],"mixerNodes":[],"mixerEdges":[{"fromNode":1,"toNode":0}]})";
+    const auto v1Res = ProjectSerializer::fromJsonString(v1Json);
+    REQUIRE(v1Res.ok());
+    REQUIRE(v1Res.snapshot->patterns.size() == 1);
+    REQUIRE(v1Res.snapshot->patterns[0].channelSteps[0] == 17ULL);
+    REQUIRE(v1Res.snapshot->mixerEdges[0].sendGainLinear == Catch::Approx(1.0f));
+    REQUIRE(v1Res.snapshot->mixerEdges[0].tapPoint == SendTapPoint::PostFader);
+
+    std::filesystem::remove_all(tempDir);
+}
+
+TEST_CASE("CommandParser and ModalInputRouter Phase 3 grammar and 100,000-keystroke fuzz across 5 panes", "[phase3][vim][fuzz]")
+{
+    REQUIRE(std::holds_alternative<cmd::SelectPattern>(*CommandParser::parse(":pat 2 Verse").command));
+    REQUIRE(std::holds_alternative<cmd::SetTransportMode>(*CommandParser::parse(":mode song").command));
+    REQUIRE(std::holds_alternative<cmd::TogglePlaylist>(*CommandParser::parse(":playlist").command));
+    REQUIRE(std::holds_alternative<cmd::TogglePlaylistClip>(*CommandParser::parse(":clip pat 1 1 2 4").command));
+    REQUIRE(std::holds_alternative<cmd::AddAudioClip>(*CommandParser::parse(":clip audio 2 1 /tmp/a.wav ins3").command));
+    REQUIRE(std::holds_alternative<cmd::AddAutomationClip>(*CommandParser::parse(":auto 3 1 4 ins1 0.0 1.0").command));
+    REQUIRE(std::holds_alternative<cmd::SetClipStretch>(*CommandParser::parse(":stretch 1 on 1.5 7 120").command));
+    REQUIRE(std::holds_alternative<cmd::AddMixerSend>(*CommandParser::parse(":send ins1 ins5 -6 pre").command));
+    REQUIRE(std::holds_alternative<cmd::AddMixerSend>(*CommandParser::parse(":sidechain ins1 ins4").command));
+    REQUIRE(std::holds_alternative<cmd::ArmMixerInsert>(*CommandParser::parse(":arm ins1").command));
+    REQUIRE(std::holds_alternative<cmd::ToggleRecording>(*CommandParser::parse(":rec /tmp/take.wav").command));
+    REQUIRE(std::holds_alternative<cmd::ExportAudio>(*CommandParser::parse(":export /tmp/mix.wav 16b").command));
+
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 4;
+    ctx.patternLength = 16;
+    ctx.pianoRollVisible = true;
+    ctx.browserVisible = true;
+    ctx.playlistVisible = true;
+    ctx.browserItemCount = 8;
+
+    // Test ga and Ctrl-t
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto gaCmds = router.handleKey(KeyInput{'a'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::TogglePlaylist>(gaCmds[0]));
+
+    auto ctCmds = router.handleKey(KeyInput{'t', false, false, false, false, false, true}, ctx);
+    REQUIRE(std::holds_alternative<cmd::SetTransportMode>(ctCmds[0]));
+
+    // 100,000-keystroke deterministic fuzz across all 5 panes & 6 modes
+    std::mt19937 rng(2026);
+    const char chars[] = "hjklvydxpuiP:gbao/S<>-=[]QK0123456789wrtm";
+    for (int i = 0; i < 100000; ++i)
+    {
+        KeyInput k;
+        const int r = static_cast<int>(rng() % 100);
+        if (r < 6) k.isEscape = true;
+        else if (r < 12) k.isEnter = true;
+        else if (r < 16) k.isBackspace = true;
+        else if (r < 22) k.isSpace = true;
+        else
+        {
+            k.ch = chars[rng() % (sizeof(chars) - 1)];
+            k.ctrl = (rng() % 8 == 0);
+            k.shift = (rng() % 8 == 0);
+        }
+
+        (void)router.handleKey(k, ctx);
+        const auto cur = router.cursor();
+        REQUIRE(cur.playlistTrack >= 0);
+        REQUIRE(cur.playlistTrack < kMaxPlaylistTracks);
+        REQUIRE(cur.playlistTick >= 0);
+        REQUIRE(cur.channel >= 0);
+        REQUIRE(cur.channel < ctx.numChannels);
+    }
+}

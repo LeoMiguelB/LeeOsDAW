@@ -85,11 +85,15 @@ add_library(leeos_engine STATIC
     src/engine/PatternEvaluator.cpp
     src/engine/MixerDag.cpp
     src/engine/AudioEngine.cpp
+    src/engine/StftStretcher.cpp
+    src/engine/AudioRecorder.cpp
+    src/engine/OfflineExporter.cpp
     src/engine/TestPluginNode.cpp
     src/model/CommandParser.cpp
     src/model/ModalInputRouter.cpp
     src/model/ProjectState.cpp
     src/model/PianoRoll.cpp
+    src/model/Playlist.cpp
     src/model/FuzzyPalette.cpp
     src/model/UndoStack.cpp
     src/model/ProjectSerializer.cpp
@@ -198,6 +202,7 @@ add_library(leeos_ui STATIC
     src/ui/ChannelRackPane.cpp
     src/ui/MixerPane.cpp
     src/ui/PianoRollPane.cpp
+    src/ui/PlaylistPane.cpp
     src/ui/BrowserPane.cpp
     src/ui/FuzzyPaletteOverlay.cpp
     src/ui/PluginEditorWindow.cpp
@@ -276,6 +281,14 @@ add_executable(leeos_tests
     tests/test_phase2_model.cpp
     tests/test_phase2_soak.cpp
     tests/test_phase2_golden.cpp
+    tests/test_stft_stretch.cpp
+    tests/test_mixer_sends_and_sidechain.cpp
+    tests/test_playlist.cpp
+    tests/test_playlist_engine.cpp
+    tests/test_recording_and_export.cpp
+    tests/test_phase3_model.cpp
+    tests/test_phase3_soak.cpp
+    tests/test_phase3_golden.cpp
 )
 
 target_link_libraries(leeos_tests

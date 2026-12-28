@@ -18,6 +18,9 @@ TransportBar::TransportBar(std::function<void(const ProjectCommand&)> dispatchCo
 void TransportBar::updateFromState(const ProjectState& state, const EngineTelemetry& telemetry)
 {
     isPlaying_ = state.isPlaying();
+    isRecording_ = state.isRecording();
+    transportMode_ = state.transportMode();
+    activePatternIndex_ = state.activePatternIndex();
     bpm_ = state.bpm();
     currentBar_ = telemetry.currentBar.load(std::memory_order_relaxed);
     currentBeat_ = telemetry.currentBeat.load(std::memory_order_relaxed);
@@ -44,6 +47,11 @@ juce::Rectangle<int> TransportBar::bpmValueBounds() const noexcept
 juce::Rectangle<int> TransportBar::bpmPlusBounds() const noexcept
 {
     return {218, 6, 24, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::modeButtonBounds() const noexcept
+{
+    return {372, 6, 62, getHeight() - 12};
 }
 
 void TransportBar::paint(juce::Graphics& g)
@@ -94,6 +102,33 @@ void TransportBar::paint(juce::Graphics& g)
     }
 
     {
+        const auto mRect = modeButtonBounds().toFloat();
+        const bool isSong = (transportMode_ == TransportMode::Song);
+        g.setColour(isSong ? theme::kModePalette : theme::kModeNormal);
+        g.fillRoundedRectangle(mRect, 4.0f);
+        g.setColour(theme::kBgWindow);
+        g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
+        g.drawText(isSong ? "SONG" : "PAT", mRect, juce::Justification::centred);
+
+        const juce::Rectangle<int> patRect(442, 6, 70, getHeight() - 12);
+        g.setColour(theme::kBgPane);
+        g.fillRoundedRectangle(patRect.toFloat(), 3.0f);
+        g.setColour(theme::kTextPrimary);
+        g.setFont(juce::FontOptions(12.0f));
+        g.drawText("Pat " + juce::String(activePatternIndex_ + 1), patRect, juce::Justification::centred);
+
+        if (isRecording_)
+        {
+            const juce::Rectangle<int> recRect(520, 6, 48, getHeight() - 12);
+            g.setColour(theme::kError);
+            g.fillRoundedRectangle(recRect.toFloat(), 3.0f);
+            g.setColour(theme::kBgWindow);
+            g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+            g.drawText("REC", recRect, juce::Justification::centred);
+        }
+    }
+
+    {
         std::ostringstream oss;
         oss << "CPU " << std::fixed << std::setprecision(1) << (cpuLoad_ * 100.0f) << "%";
         const juce::Rectangle<int> cpuRect(getWidth() - 110, 6, 98, getHeight() - 12);
@@ -112,6 +147,13 @@ void TransportBar::mouseDown(const juce::MouseEvent& event)
     {
         if (dispatchCommand_)
             dispatchCommand_(cmd::TogglePlay{});
+        return;
+    }
+
+    if (modeButtonBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetTransportMode{TransportMode::Pattern, true});
         return;
     }
 

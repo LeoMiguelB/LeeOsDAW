@@ -289,6 +289,17 @@ void TestPluginNode::processBlock(float* left,
             l *= gain;
             r *= gain;
 
+            if (events.sidechainL != nullptr && events.sidechainR != nullptr)
+            {
+                const float scPeak = std::max(std::abs(events.sidechainL[i]), std::abs(events.sidechainR[i]));
+                if (scPeak > 0.05f)
+                {
+                    const float duck = 1.0f / (1.0f + 8.0f * (scPeak - 0.05f));
+                    l *= duck;
+                    r *= duck;
+                }
+            }
+
             if (drive > 0.0f)
             {
                 const float k = 1.0f + drive * 4.0f;

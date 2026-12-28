@@ -68,6 +68,8 @@ void StatuslineBar::paint(juce::Graphics& g)
         coordOss << "CH " << (cursor_.channel + 1) << " : ST " << (cursor_.step + 1);
     else if (focusedPane_ == FocusedPane::PianoRoll)
         coordOss << "PR T" << cursor_.noteTick << " N" << cursor_.midiNote;
+    else if (focusedPane_ == FocusedPane::Playlist)
+        coordOss << "PL T" << (cursor_.playlistTrack + 1) << " B" << (cursor_.playlistTick / kTicksPerBar + 1);
     else if (focusedPane_ == FocusedPane::Browser)
         coordOss << "BR #" << (cursor_.browserIndex + 1);
     else if (cursor_.mixerStrip == 0)

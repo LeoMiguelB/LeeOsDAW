@@ -1,0 +1,164 @@
+#pragma once
+
+#include "engine/EngineConstants.h"
+#include "engine/PluginNode.h"
+#include "engine/SampleData.h"
+#include "engine/StftStretcher.h"
+#include "model/PianoRoll.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace leeos
+{
+
+struct PatternData
+{
+    std::string name = "Pattern 1";
+    int lengthSteps = kDefaultPatternSteps;
+    std::array<uint64_t, kMaxChannels> channelSteps{};
+    std::array<PianoRollClip, kMaxChannels> channelPianoRolls{};
+};
+
+enum class PlaylistClipKind : uint8_t
+{
+    Pattern = 0,
+    Audio = 1,
+    Automation = 2
+};
+
+enum class AutomationTargetKind : uint8_t
+{
+    MixerGainDb = 0,
+    MixerPan = 1,
+    PluginParam = 2
+};
+
+struct AutomationPoint
+{
+    int64_t tickOffset = 0; // relative to clip startTick
+    float value = 0.0f;     // normalized [0.0, 1.0]
+};
+
+struct PlaylistClip
+{
+    uint32_t id = 0;
+    PlaylistClipKind kind = PlaylistClipKind::Pattern;
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    int64_t durationTicks = kTicksPerBar;
+    bool muted = false;
+    std::string label;
+
+    // Pattern clip fields
+    int patternIndex = 0;
+    int64_t patternOffsetTicks = 0;
+
+    // Audio clip fields
+    std::string samplePath;
+    const SampleData* sample = nullptr;
+    int64_t sourceOffsetSamples = 0;
+    float gainDb = 0.0f;
+    int targetInsert = 1;
+    bool stretchEnabled = false;
+    float stretchRatio = 1.0f;
+    float pitchSemitones = 0.0f;
+    double originalBpm = 0.0; // >0 enables live BPM-locked stretching
+
+    // Automation clip fields
+    AutomationTargetKind autoTargetKind = AutomationTargetKind::MixerGainDb;
+    int autoTargetNodeId = 1; // mixer nodeId or channel index for instrument plugin
+    int autoTargetSlot = 0;
+    bool autoTargetIsChannel = false;
+    uint32_t autoParamId = 0;
+    std::string autoParamQuery;
+    IPluginNode* autoTargetPlugin = nullptr;
+    std::vector<AutomationPoint> autoPoints;
+};
+
+struct PlaylistYankBuffer
+{
+    int baseTrack = 0;
+    int64_t baseTick = 0;
+    std::vector<PlaylistClip> clips;
+};
+
+class PlaylistModel
+{
+public:
+    uint32_t addClip(PlaylistClip clip);
+    bool removeClipById(uint32_t id);
+    PlaylistClip* findClipById(uint32_t id) noexcept;
+    const PlaylistClip* findClipById(uint32_t id) const noexcept;
+    PlaylistClip* findClipAt(int trackIndex, int64_t tick) noexcept;
+    const PlaylistClip* findClipAt(int trackIndex, int64_t tick) const noexcept;
+
+    bool toggleMuteAt(int trackIndex, int64_t tick);
+    bool resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTicks);
+    bool sliceClipAt(int trackIndex, int64_t sliceTick);
+
+    PlaylistYankBuffer yankRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick) const;
+    int deleteRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick);
+    int paste(const PlaylistYankBuffer& buf, int targetTrack, int64_t targetTick, int repeatCount = 1, int64_t repeatStrideTicks = 0);
+
+    int64_t songEndTick() const noexcept;
+    const std::vector<PlaylistClip>& clips() const noexcept { return clips_; }
+    std::vector<PlaylistClip>& clipsMutable() noexcept { return clips_; }
+    void setClips(std::vector<PlaylistClip> clips);
+    void clear() { clips_.clear(); }
+
+private:
+    std::vector<PlaylistClip> clips_;
+    uint32_t nextId_ = 1;
+};
+
+struct CompiledAudioClipRuntime
+{
+    uint32_t clipId = 0;
+    int64_t startTick = 0;
+    int64_t endTick = 0;
+    const SampleData* sample = nullptr;
+    int64_t sourceOffsetSamples = 0;
+    float gainLinear = 1.0f;
+    int targetInsert = 1;
+    bool stretchEnabled = false;
+    float stretchRatio = 1.0f;
+    float pitchSemitones = 0.0f;
+    double originalBpm = 0.0;
+
+    // Pre-allocated RT playback state
+    std::unique_ptr<StftStretcher> stretcher;
+    double readPos = 0.0;
+    bool wasPlaying = false;
+};
+
+struct CompiledAutomationLane
+{
+    AutomationTargetKind targetKind = AutomationTargetKind::MixerGainDb;
+    int targetNodeId = 1;
+    IPluginNode* targetPlugin = nullptr;
+    uint32_t paramId = 0;
+    int64_t startTick = 0;
+    int64_t endTick = 0;
+    std::vector<AutomationPoint> points;
+
+    float evaluateAt(int64_t songTick) const noexcept;
+};
+
+struct CompiledPlaylistPlan
+{
+    std::vector<ScheduledNoteEvent> songNoteEvents;
+    std::vector<CompiledAudioClipRuntime> audioClips;
+    std::vector<CompiledAutomationLane> automationLanes;
+    int64_t songLengthTicks = kTicksPerBar;
+};
+
+std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
+    const PlaylistModel& playlist,
+    const std::vector<PatternData>& patterns,
+    int numActiveChannels);
+
+} // namespace leeos

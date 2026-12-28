@@ -132,9 +132,84 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
         auto* eObj = new juce::DynamicObject();
         eObj->setProperty("fromNode", e.fromNode);
         eObj->setProperty("toNode", e.toNode);
+        eObj->setProperty("sendGainLinear", static_cast<double>(e.sendGainLinear));
+        eObj->setProperty("tapPoint", static_cast<int>(e.tapPoint));
         edgesArr.add(juce::var(eObj));
     }
     root->setProperty("mixerEdges", edgesArr);
+
+    // Phase 3: transportMode, patterns, playlistClips
+    root->setProperty("transportMode", static_cast<int>(snapshot.transportMode));
+    root->setProperty("activePatternIndex", snapshot.activePatternIndex);
+
+    juce::Array<juce::var> patternsArr;
+    for (const auto& pat : snapshot.patterns)
+    {
+        auto* pObj = new juce::DynamicObject();
+        pObj->setProperty("name", juce::String(pat.name));
+        pObj->setProperty("lengthSteps", pat.lengthSteps);
+
+        juce::Array<juce::var> chArr;
+        for (int c = 0; c < static_cast<int>(snapshot.channels.size()) && c < kMaxChannels; ++c)
+        {
+            auto* pcObj = new juce::DynamicObject();
+            pcObj->setProperty("stepMask", juce::String(static_cast<juce::uint64>(pat.channelSteps[static_cast<std::size_t>(c)])));
+            juce::Array<juce::var> prArr;
+            for (const auto& n : pat.channelPianoRolls[static_cast<std::size_t>(c)].notes())
+            {
+                auto* nObj = new juce::DynamicObject();
+                nObj->setProperty("id", static_cast<int>(n.id));
+                nObj->setProperty("startTick", static_cast<juce::int64>(n.startTick));
+                nObj->setProperty("durationTicks", static_cast<juce::int64>(n.durationTicks));
+                nObj->setProperty("midiNote", n.midiNote);
+                nObj->setProperty("velocity", static_cast<double>(n.velocity));
+                nObj->setProperty("isSlide", n.isSlide);
+                prArr.add(juce::var(nObj));
+            }
+            pcObj->setProperty("notes", prArr);
+            chArr.add(juce::var(pcObj));
+        }
+        pObj->setProperty("channels", chArr);
+        patternsArr.add(juce::var(pObj));
+    }
+    root->setProperty("patterns", patternsArr);
+
+    juce::Array<juce::var> clipsArr;
+    for (const auto& cl : snapshot.playlistClips)
+    {
+        auto* cObj = new juce::DynamicObject();
+        cObj->setProperty("id", static_cast<int>(cl.id));
+        cObj->setProperty("kind", static_cast<int>(cl.kind));
+        cObj->setProperty("trackIndex", cl.trackIndex);
+        cObj->setProperty("startTick", static_cast<juce::int64>(cl.startTick));
+        cObj->setProperty("durationTicks", static_cast<juce::int64>(cl.durationTicks));
+        cObj->setProperty("muted", cl.muted);
+        cObj->setProperty("label", juce::String(cl.label));
+        cObj->setProperty("patternIndex", cl.patternIndex);
+        cObj->setProperty("patternOffsetTicks", static_cast<juce::int64>(cl.patternOffsetTicks));
+        cObj->setProperty("samplePath", juce::String(cl.samplePath));
+        cObj->setProperty("sourceOffsetSamples", static_cast<juce::int64>(cl.sourceOffsetSamples));
+        cObj->setProperty("gainDb", static_cast<double>(cl.gainDb));
+        cObj->setProperty("targetInsert", cl.targetInsert);
+        cObj->setProperty("stretchEnabled", cl.stretchEnabled);
+        cObj->setProperty("stretchRatio", static_cast<double>(cl.stretchRatio));
+        cObj->setProperty("pitchSemitones", static_cast<double>(cl.pitchSemitones));
+        cObj->setProperty("originalBpm", cl.originalBpm);
+        cObj->setProperty("autoTargetKind", static_cast<int>(cl.autoTargetKind));
+        cObj->setProperty("autoTargetNodeId", cl.autoTargetNodeId);
+        cObj->setProperty("autoParamId", static_cast<int>(cl.autoParamId));
+        juce::Array<juce::var> ptsArr;
+        for (const auto& pt : cl.autoPoints)
+        {
+            auto* ptObj = new juce::DynamicObject();
+            ptObj->setProperty("tickOffset", static_cast<juce::int64>(pt.tickOffset));
+            ptObj->setProperty("value", static_cast<double>(pt.value));
+            ptsArr.add(juce::var(ptObj));
+        }
+        cObj->setProperty("autoPoints", ptsArr);
+        clipsArr.add(juce::var(cObj));
+    }
+    root->setProperty("playlistClips", clipsArr);
 
     return juce::JSON::toString(juce::var(root), false).toStdString();
 }
@@ -298,15 +373,143 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
                 continue;
             const int from = static_cast<int>(eObj->getProperty("fromNode"));
             const int to = static_cast<int>(eObj->getProperty("toNode"));
+            float gainLin = 1.0f;
+            if (eObj->hasProperty("sendGainLinear"))
+                gainLin = std::clamp(static_cast<float>(static_cast<double>(eObj->getProperty("sendGainLinear"))), 0.0f, 4.0f);
+            SendTapPoint tap = SendTapPoint::PostFader;
+            if (eObj->hasProperty("tapPoint"))
+            {
+                const int tp = static_cast<int>(eObj->getProperty("tapPoint"));
+                if (tp == 1) tap = SendTapPoint::PreFader;
+                else if (tp == 2) tap = SendTapPoint::Sidechain;
+            }
             if (from >= 1 && from <= kNumMixerInserts && to >= 0 && to <= kNumMixerInserts)
-                snap.mixerEdges.push_back(MixerEdgeSpec{from, to});
+                snap.mixerEdges.push_back(MixerEdgeSpec{from, to, gainLin, tap});
         }
     }
 
     if (snap.mixerEdges.empty())
     {
         for (int ins = 1; ins <= kNumMixerInserts; ++ins)
-            snap.mixerEdges.push_back(MixerEdgeSpec{ins, kMasterNodeId});
+            snap.mixerEdges.push_back(MixerEdgeSpec{ins, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+    }
+
+    // Phase 3 fields (with automatic schemaVersion 1 migration)
+    if (root->hasProperty("transportMode"))
+        snap.transportMode = (static_cast<int>(root->getProperty("transportMode")) != 0) ? TransportMode::Song : TransportMode::Pattern;
+    if (root->hasProperty("activePatternIndex"))
+        snap.activePatternIndex = std::max(0, static_cast<int>(root->getProperty("activePatternIndex")));
+
+    const juce::var patternsVar = root->getProperty("patterns");
+    if (auto* pArr = patternsVar.getArray(); pArr != nullptr && !pArr->isEmpty())
+    {
+        for (int pIdx = 0; pIdx < pArr->size() && pIdx < kMaxPatterns; ++pIdx)
+        {
+            auto* pObj = (*pArr)[pIdx].getDynamicObject();
+            if (pObj == nullptr)
+                continue;
+            PatternData pd;
+            pd.name = pObj->getProperty("name").toString().toStdString();
+            if (pd.name.empty())
+                pd.name = "Pattern " + std::to_string(pIdx + 1);
+            pd.lengthSteps = std::clamp(static_cast<int>(pObj->getProperty("lengthSteps")), 1, kMaxSteps);
+            if (auto* chArr = pObj->getProperty("channels").getArray())
+            {
+                for (int c = 0; c < chArr->size() && c < kMaxChannels; ++c)
+                {
+                    auto* pcObj = (*chArr)[c].getDynamicObject();
+                    if (pcObj == nullptr)
+                        continue;
+                    const juce::var mVar = pcObj->getProperty("stepMask");
+                    pd.channelSteps[static_cast<std::size_t>(c)] = mVar.isString()
+                        ? static_cast<uint64_t>(mVar.toString().getLargeIntValue())
+                        : static_cast<uint64_t>(static_cast<juce::int64>(mVar));
+                    std::vector<PianoRollNote> notes;
+                    if (auto* nArr = pcObj->getProperty("notes").getArray())
+                    {
+                        for (const auto& nv : *nArr)
+                        {
+                            auto* nObj = nv.getDynamicObject();
+                            if (nObj == nullptr) continue;
+                            PianoRollNote n;
+                            n.id = static_cast<uint32_t>(static_cast<int>(nObj->getProperty("id")));
+                            n.startTick = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(nObj->getProperty("startTick"))));
+                            n.durationTicks = std::max<int64_t>(1, static_cast<int64_t>(static_cast<juce::int64>(nObj->getProperty("durationTicks"))));
+                            n.midiNote = std::clamp(static_cast<int>(nObj->getProperty("midiNote")), 0, 127);
+                            n.velocity = std::clamp(static_cast<float>(static_cast<double>(nObj->getProperty("velocity"))), 0.0f, 1.0f);
+                            n.isSlide = static_cast<bool>(nObj->getProperty("isSlide"));
+                            notes.push_back(n);
+                        }
+                    }
+                    pd.channelPianoRolls[static_cast<std::size_t>(c)].setNotes(std::move(notes));
+                }
+            }
+            snap.patterns.push_back(std::move(pd));
+        }
+    }
+    else
+    {
+        // Migrate schemaVersion 1 single pattern into Pattern 1
+        PatternData p1;
+        p1.name = "Pattern 1";
+        p1.lengthSteps = snap.patternLength;
+        for (std::size_t c = 0; c < snap.channels.size() && c < kMaxChannels; ++c)
+        {
+            p1.channelSteps[c] = snap.channels[c].stepMask;
+            p1.channelPianoRolls[c].setNotes(snap.channels[c].notes);
+        }
+        snap.patterns.push_back(std::move(p1));
+        snap.activePatternIndex = 0;
+    }
+
+    const juce::var clipsVar = root->getProperty("playlistClips");
+    if (auto* cArr = clipsVar.getArray())
+    {
+        for (const auto& cv : *cArr)
+        {
+            auto* cObj = cv.getDynamicObject();
+            if (cObj == nullptr) continue;
+            PlaylistClip cl;
+            cl.id = static_cast<uint32_t>(static_cast<int>(cObj->getProperty("id")));
+            const int kindInt = static_cast<int>(cObj->getProperty("kind"));
+            cl.kind = (kindInt == 1) ? PlaylistClipKind::Audio
+                    : (kindInt == 2) ? PlaylistClipKind::Automation
+                                     : PlaylistClipKind::Pattern;
+            cl.trackIndex = std::clamp(static_cast<int>(cObj->getProperty("trackIndex")), 0, kMaxPlaylistTracks - 1);
+            cl.startTick = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(cObj->getProperty("startTick"))));
+            cl.durationTicks = std::max<int64_t>(240, static_cast<int64_t>(static_cast<juce::int64>(cObj->getProperty("durationTicks"))));
+            cl.muted = static_cast<bool>(cObj->getProperty("muted"));
+            cl.label = cObj->getProperty("label").toString().toStdString();
+            cl.patternIndex = std::max(0, static_cast<int>(cObj->getProperty("patternIndex")));
+            cl.patternOffsetTicks = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(cObj->getProperty("patternOffsetTicks"))));
+            cl.samplePath = cObj->getProperty("samplePath").toString().toStdString();
+            cl.sourceOffsetSamples = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(cObj->getProperty("sourceOffsetSamples"))));
+            cl.gainDb = std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("gainDb"))), -60.0f, 6.0f);
+            cl.targetInsert = std::clamp(static_cast<int>(cObj->getProperty("targetInsert")), 0, kNumMixerInserts);
+            cl.stretchEnabled = static_cast<bool>(cObj->getProperty("stretchEnabled"));
+            cl.stretchRatio = std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("stretchRatio"))), 0.25f, 4.0f);
+            cl.pitchSemitones = std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("pitchSemitones"))), -24.0f, 24.0f);
+            cl.originalBpm = std::max(0.0, static_cast<double>(cObj->getProperty("originalBpm")));
+            const int atk = static_cast<int>(cObj->getProperty("autoTargetKind"));
+            cl.autoTargetKind = (atk == 1) ? AutomationTargetKind::MixerPan
+                              : (atk == 2) ? AutomationTargetKind::PluginParam
+                                           : AutomationTargetKind::MixerGainDb;
+            cl.autoTargetNodeId = std::clamp(static_cast<int>(cObj->getProperty("autoTargetNodeId")), 0, kNumMixerInserts);
+            cl.autoParamId = static_cast<uint32_t>(static_cast<int>(cObj->getProperty("autoParamId")));
+            if (auto* ptsArr = cObj->getProperty("autoPoints").getArray())
+            {
+                for (const auto& pv : *ptsArr)
+                {
+                    auto* ptObj = pv.getDynamicObject();
+                    if (ptObj == nullptr) continue;
+                    AutomationPoint pt;
+                    pt.tickOffset = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(ptObj->getProperty("tickOffset"))));
+                    pt.value = std::clamp(static_cast<float>(static_cast<double>(ptObj->getProperty("value"))), 0.0f, 1.0f);
+                    cl.autoPoints.push_back(pt);
+                }
+            }
+            snap.playlistClips.push_back(std::move(cl));
+        }
     }
 
     res.snapshot = std::move(snap);

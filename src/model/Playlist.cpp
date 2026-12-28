@@ -1,0 +1,376 @@
+#include "model/Playlist.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace leeos
+{
+
+namespace
+{
+
+float clipDbToLinear(float db) noexcept
+{
+    return (db <= -60.0f) ? 0.0f : std::pow(10.0f, db / 20.0f);
+}
+
+int eventKindOrder(ScheduledEventKind k) noexcept
+{
+    switch (k)
+    {
+    case ScheduledEventKind::NoteOff:     return 0;
+    case ScheduledEventKind::NoteOn:      return 1;
+    case ScheduledEventKind::SlideTarget: return 2;
+    }
+    return 1;
+}
+
+} // namespace
+
+uint32_t PlaylistModel::addClip(PlaylistClip clip)
+{
+    clip.id = nextId_++;
+    clip.trackIndex = std::clamp(clip.trackIndex, 0, kMaxPlaylistTracks - 1);
+    clip.startTick = std::max<int64_t>(0, clip.startTick);
+    clip.durationTicks = std::max<int64_t>(240, clip.durationTicks);
+    clip.stretchRatio = std::clamp(clip.stretchRatio, 0.25f, 4.0f);
+    clip.pitchSemitones = std::clamp(clip.pitchSemitones, -24.0f, 24.0f);
+    if (!clip.autoPoints.empty())
+    {
+        std::sort(clip.autoPoints.begin(), clip.autoPoints.end(),
+                  [](const AutomationPoint& a, const AutomationPoint& b) { return a.tickOffset < b.tickOffset; });
+    }
+    clips_.push_back(std::move(clip));
+    return clips_.back().id;
+}
+
+bool PlaylistModel::removeClipById(uint32_t id)
+{
+    const auto before = clips_.size();
+    std::erase_if(clips_, [id](const PlaylistClip& c) { return c.id == id; });
+    return clips_.size() != before;
+}
+
+PlaylistClip* PlaylistModel::findClipById(uint32_t id) noexcept
+{
+    for (auto& c : clips_)
+    {
+        if (c.id == id)
+            return &c;
+    }
+    return nullptr;
+}
+
+const PlaylistClip* PlaylistModel::findClipById(uint32_t id) const noexcept
+{
+    for (const auto& c : clips_)
+    {
+        if (c.id == id)
+            return &c;
+    }
+    return nullptr;
+}
+
+PlaylistClip* PlaylistModel::findClipAt(int trackIndex, int64_t tick) noexcept
+{
+    for (auto& c : clips_)
+    {
+        if (c.trackIndex == trackIndex && tick >= c.startTick && tick < c.startTick + c.durationTicks)
+            return &c;
+    }
+    return nullptr;
+}
+
+const PlaylistClip* PlaylistModel::findClipAt(int trackIndex, int64_t tick) const noexcept
+{
+    for (const auto& c : clips_)
+    {
+        if (c.trackIndex == trackIndex && tick >= c.startTick && tick < c.startTick + c.durationTicks)
+            return &c;
+    }
+    return nullptr;
+}
+
+bool PlaylistModel::toggleMuteAt(int trackIndex, int64_t tick)
+{
+    auto* c = findClipAt(trackIndex, tick);
+    if (c == nullptr)
+        return false;
+    c->muted = !c->muted;
+    return true;
+}
+
+bool PlaylistModel::resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTicks)
+{
+    auto* c = findClipAt(trackIndex, tick);
+    if (c == nullptr)
+        return false;
+    c->durationTicks = std::max<int64_t>(240, c->durationTicks + deltaTicks);
+    return true;
+}
+
+bool PlaylistModel::sliceClipAt(int trackIndex, int64_t sliceTick)
+{
+    auto* c = findClipAt(trackIndex, sliceTick);
+    if (c == nullptr)
+        return false;
+    if (sliceTick <= c->startTick || sliceTick >= c->startTick + c->durationTicks)
+        return false;
+
+    const int64_t leftDur = sliceTick - c->startTick;
+    const int64_t rightDur = (c->startTick + c->durationTicks) - sliceTick;
+    if (leftDur < 1 || rightDur < 1)
+        return false;
+
+    PlaylistClip rightClip = *c;
+    c->durationTicks = leftDur;
+
+    rightClip.startTick = sliceTick;
+    rightClip.durationTicks = rightDur;
+    if (rightClip.kind == PlaylistClipKind::Pattern)
+        rightClip.patternOffsetTicks += leftDur;
+
+    addClip(std::move(rightClip));
+    return true;
+}
+
+PlaylistYankBuffer PlaylistModel::yankRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick) const
+{
+    const int loT = std::min(minTrack, maxTrack);
+    const int hiT = std::max(minTrack, maxTrack);
+    const int64_t loTick = std::min(minTick, maxTick);
+    const int64_t hiTick = std::max(minTick, maxTick);
+
+    PlaylistYankBuffer buf;
+    buf.baseTrack = loT;
+    buf.baseTick = loTick;
+    for (const auto& c : clips_)
+    {
+        if (c.trackIndex >= loT && c.trackIndex <= hiT && c.startTick >= loTick && c.startTick <= hiTick)
+            buf.clips.push_back(c);
+    }
+    return buf;
+}
+
+int PlaylistModel::deleteRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick)
+{
+    const int loT = std::min(minTrack, maxTrack);
+    const int hiT = std::max(minTrack, maxTrack);
+    const int64_t loTick = std::min(minTick, maxTick);
+    const int64_t hiTick = std::max(minTick, maxTick);
+
+    const auto before = clips_.size();
+    std::erase_if(clips_, [=](const PlaylistClip& c) {
+        return c.trackIndex >= loT && c.trackIndex <= hiT && c.startTick >= loTick && c.startTick <= hiTick;
+    });
+    return static_cast<int>(before - clips_.size());
+}
+
+int PlaylistModel::paste(const PlaylistYankBuffer& buf, int targetTrack, int64_t targetTick, int repeatCount, int64_t repeatStrideTicks)
+{
+    if (buf.clips.empty())
+        return 0;
+
+    int64_t stride = repeatStrideTicks;
+    if (stride <= 0)
+    {
+        int64_t maxEnd = 0;
+        for (const auto& c : buf.clips)
+            maxEnd = std::max(maxEnd, (c.startTick - buf.baseTick) + c.durationTicks);
+        stride = std::max<int64_t>(kTicksPerBar, maxEnd);
+    }
+
+    const int reps = std::max(1, repeatCount);
+    int inserted = 0;
+    for (int r = 0; r < reps; ++r)
+    {
+        for (const auto& src : buf.clips)
+        {
+            PlaylistClip copy = src;
+            copy.trackIndex = std::clamp(targetTrack + (src.trackIndex - buf.baseTrack), 0, kMaxPlaylistTracks - 1);
+            copy.startTick = std::max<int64_t>(0, targetTick + (src.startTick - buf.baseTick) + static_cast<int64_t>(r) * stride);
+            addClip(std::move(copy));
+            ++inserted;
+        }
+    }
+    return inserted;
+}
+
+int64_t PlaylistModel::songEndTick() const noexcept
+{
+    int64_t endTick = 0;
+    for (const auto& c : clips_)
+    {
+        if (!c.muted)
+            endTick = std::max(endTick, c.startTick + c.durationTicks);
+    }
+    return std::max<int64_t>(kTicksPerBar, endTick);
+}
+
+void PlaylistModel::setClips(std::vector<PlaylistClip> clips)
+{
+    clips_ = std::move(clips);
+    uint32_t maxId = 0;
+    for (auto& c : clips_)
+    {
+        if (c.id == 0)
+            c.id = ++maxId;
+        else
+            maxId = std::max(maxId, c.id);
+    }
+    nextId_ = maxId + 1;
+}
+
+float CompiledAutomationLane::evaluateAt(int64_t songTick) const noexcept
+{
+    if (points.empty())
+        return 0.0f;
+    const int64_t localTick = std::clamp(songTick - startTick, int64_t{0}, std::max<int64_t>(0, endTick - startTick));
+    if (localTick <= points.front().tickOffset)
+        return std::clamp(points.front().value, 0.0f, 1.0f);
+    if (localTick >= points.back().tickOffset)
+        return std::clamp(points.back().value, 0.0f, 1.0f);
+
+    for (std::size_t i = 1; i < points.size(); ++i)
+    {
+        if (localTick <= points[i].tickOffset)
+        {
+            const auto& p0 = points[i - 1];
+            const auto& p1 = points[i];
+            const int64_t span = p1.tickOffset - p0.tickOffset;
+            if (span <= 0)
+                return std::clamp(p1.value, 0.0f, 1.0f);
+            const float t = static_cast<float>(localTick - p0.tickOffset) / static_cast<float>(span);
+            return std::clamp(p0.value + t * (p1.value - p0.value), 0.0f, 1.0f);
+        }
+    }
+    return std::clamp(points.back().value, 0.0f, 1.0f);
+}
+
+std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
+    const PlaylistModel& playlist,
+    const std::vector<PatternData>& patterns,
+    int numActiveChannels)
+{
+    auto plan = std::make_unique<CompiledPlaylistPlan>();
+    plan->songLengthTicks = playlist.songEndTick();
+
+    const int chCount = std::clamp(numActiveChannels, 0, kMaxChannels);
+
+    for (const auto& clip : playlist.clips())
+    {
+        if (clip.muted)
+            continue;
+
+        if (clip.kind == PlaylistClipKind::Pattern)
+        {
+            if (clip.patternIndex < 0 || clip.patternIndex >= static_cast<int>(patterns.size()))
+                continue;
+
+            const auto& pat = patterns[static_cast<std::size_t>(clip.patternIndex)];
+            const int patSteps = std::clamp(pat.lengthSteps, 1, kMaxSteps);
+            const int64_t patLenTicks = static_cast<int64_t>(patSteps) * static_cast<int64_t>(kTicksPerSixteenth);
+            const int64_t clipEnd = clip.startTick + clip.durationTicks;
+
+            for (int ch = 0; ch < chCount; ++ch)
+            {
+                const auto chIdx = static_cast<std::size_t>(ch);
+                const auto& pr = pat.channelPianoRolls[chIdx];
+
+                if (!pr.empty())
+                {
+                    for (int64_t loopOrigin = 0; loopOrigin < clip.durationTicks + clip.patternOffsetTicks; loopOrigin += patLenTicks)
+                    {
+                        for (const auto& n : pr.notes())
+                        {
+                            const int64_t localStart = loopOrigin + n.startTick - clip.patternOffsetTicks;
+                            if (localStart < 0 || localStart >= clip.durationTicks)
+                                continue;
+                            const int64_t songOn = clip.startTick + localStart;
+                            const int64_t songOff = std::min(clipEnd, songOn + std::max<int64_t>(1, n.durationTicks));
+
+                            if (n.isSlide)
+                            {
+                                plan->songNoteEvents.push_back(ScheduledNoteEvent{
+                                    songOn, ch, n.midiNote, n.velocity,
+                                    ScheduledEventKind::SlideTarget,
+                                    std::max<int64_t>(1, songOff - songOn)});
+                            }
+                            else
+                            {
+                                plan->songNoteEvents.push_back(ScheduledNoteEvent{
+                                    songOn, ch, n.midiNote, n.velocity, ScheduledEventKind::NoteOn, 0});
+                                plan->songNoteEvents.push_back(ScheduledNoteEvent{
+                                    songOff, ch, n.midiNote, 0.0f, ScheduledEventKind::NoteOff, 0});
+                            }
+                        }
+                    }
+                }
+                else if (pat.channelSteps[chIdx] != 0ULL)
+                {
+                    const uint64_t mask = pat.channelSteps[chIdx];
+                    for (int64_t loopOrigin = 0; loopOrigin < clip.durationTicks + clip.patternOffsetTicks; loopOrigin += patLenTicks)
+                    {
+                        for (int s = 0; s < patSteps; ++s)
+                        {
+                            if ((mask & (uint64_t{1} << s)) == 0ULL)
+                                continue;
+                            const int64_t localStart = loopOrigin + static_cast<int64_t>(s) * static_cast<int64_t>(kTicksPerSixteenth) - clip.patternOffsetTicks;
+                            if (localStart < 0 || localStart >= clip.durationTicks)
+                                continue;
+                            plan->songNoteEvents.push_back(ScheduledNoteEvent{
+                                clip.startTick + localStart, ch, 60, 1.0f, ScheduledEventKind::NoteOn, 0});
+                        }
+                    }
+                }
+            }
+        }
+        else if (clip.kind == PlaylistClipKind::Audio && clip.sample != nullptr && clip.sample->numFrames > 0)
+        {
+            CompiledAudioClipRuntime rt;
+            rt.clipId = clip.id;
+            rt.startTick = clip.startTick;
+            rt.endTick = clip.startTick + clip.durationTicks;
+            rt.sample = clip.sample;
+            rt.sourceOffsetSamples = std::max<int64_t>(0, clip.sourceOffsetSamples);
+            rt.gainLinear = clipDbToLinear(clip.gainDb);
+            rt.targetInsert = std::clamp(clip.targetInsert, 0, kNumMixerInserts);
+            rt.stretchEnabled = clip.stretchEnabled;
+            rt.stretchRatio = std::clamp(clip.stretchRatio, 0.25f, 4.0f);
+            rt.pitchSemitones = std::clamp(clip.pitchSemitones, -24.0f, 24.0f);
+            rt.originalBpm = std::max(0.0, clip.originalBpm);
+            if (rt.stretchEnabled)
+                rt.stretcher = std::make_unique<StftStretcher>();
+            plan->audioClips.push_back(std::move(rt));
+        }
+        else if (clip.kind == PlaylistClipKind::Automation && !clip.autoPoints.empty())
+        {
+            CompiledAutomationLane lane;
+            lane.targetKind = clip.autoTargetKind;
+            lane.targetNodeId = clip.autoTargetNodeId;
+            lane.targetPlugin = clip.autoTargetPlugin;
+            lane.paramId = clip.autoParamId;
+            lane.startTick = clip.startTick;
+            lane.endTick = clip.startTick + clip.durationTicks;
+            lane.points = clip.autoPoints;
+            std::sort(lane.points.begin(), lane.points.end(),
+                      [](const AutomationPoint& a, const AutomationPoint& b) { return a.tickOffset < b.tickOffset; });
+            plan->automationLanes.push_back(std::move(lane));
+        }
+    }
+
+    std::sort(plan->songNoteEvents.begin(), plan->songNoteEvents.end(),
+              [](const ScheduledNoteEvent& a, const ScheduledNoteEvent& b) {
+                  if (a.tick != b.tick)
+                      return a.tick < b.tick;
+                  if (eventKindOrder(a.kind) != eventKindOrder(b.kind))
+                      return eventKindOrder(a.kind) < eventKindOrder(b.kind);
+                  if (a.channelIndex != b.channelIndex)
+                      return a.channelIndex < b.channelIndex;
+                  return a.midiNote < b.midiNote;
+              });
+
+    return plan;
+}
+
+} // namespace leeos

@@ -1,8 +1,8 @@
 # LeeOsDAW
 
-**LeeOsDAW** is a fast, keyboard-first Digital Audio Workstation built in C++20 and JUCE 8. It combines an **FL Studio–style Channel Rack, 960 PPQN Piano Roll, and flexible DAG Mixer** with **Vim-style modal editing**, **CLAP / VST3 / LV2 plugin hosting**, **always-live MIDI**, and **full mouse parity**—so you can program beats, melodies, and mixes at typing speed or click and drag whenever you like.
+**LeeOsDAW** is a fast, keyboard-first Digital Audio Workstation built in C++20 and JUCE 8. It combines an **FL Studio–style Channel Rack, 960 PPQN Piano Roll, Multi-Pattern Song Playlist, and flexible DAG Mixer** with **Vim-style modal editing**, **CLAP / VST3 / LV2 plugin hosting**, **real-time STFT time-stretching**, **parallel sends & sidechain**, **live audio recording**, **offline WAV export**, and **full mouse parity**—so you can program beats, melodies, full arrangements, and mixes at typing speed or click and drag whenever you like.
 
-> **Current Stage:** Phase 2 — *Plugins, Piano Roll & Workflow* (CLAP/VST3/LV2 instruments & FX chains with crash-isolated out-of-process scanning, 960 PPQN Piano Roll with FL-style Slide notes, `/` Fuzzy Palette, docked Sample/Plugin Browser, Undo/Redo, and `.leeos` JSON project Save/Load).
+> **Current Stage:** Phase 3 — *Playlist, Stretch, Recording & Export* (64-pattern bank, 16-track Song Playlist with Pattern/Audio/Automation clips, 0 ms RAM-read-ahead STFT time-stretch & pitch-shift, pre/post parallel Mixer sends & zero-bleed sidechain with full PDC, lock-free armed audio recording, 32-bit float & 16-bit TPDF-dithered offline WAV bounce, and `.leeos` v2 JSON save/load with v1 migration).
 
 ---
 
@@ -28,15 +28,17 @@ ctest --preset default
 
 ## Documentation Wiki
 
-New to LeeOsDAW? Start at the **Wiki Home** or jump straight into the 60-second beat & melody tutorial:
+New to LeeOsDAW? Start at the **Wiki Home** or jump straight into the 60-second beat, arrangement & export tutorial:
 
-- **[Wiki Home](docs/wiki/Home.md)** — Core mental model, Phase 2 docked workspace layout, and roadmap.
-- **[Getting Started](docs/wiki/Getting-Started.md)** — Prerequisites, build presets, and *"Your First Beat & Melody in 60 Seconds"*.
-- **[Modes & Keybindings](docs/wiki/Modes-and-Keybindings.md)** — Complete guide & cheat sheets for all 6 modes (`NORMAL`, `INSERT`, `PLAY`, `VISUAL`, `COMMAND`, `PALETTE`), `Ctrl-w` / `g` navigation, and the 2-row QWERTY piano map.
+- **[Wiki Home](docs/wiki/Home.md)** — Core mental model, Phase 3 docked workspace layout, and roadmap.
+- **[Getting Started](docs/wiki/Getting-Started.md)** — Prerequisites, build presets, and *"Your First Beat, Arrangement & WAV Bounce in 60 Seconds"*.
+- **[Modes & Keybindings](docs/wiki/Modes-and-Keybindings.md)** — Complete guide & cheat sheets for all 6 modes (`NORMAL`, `INSERT`, `PLAY`, `VISUAL`, `COMMAND`, `PALETTE`), `Ctrl-w` / `g` / `Ctrl-t` navigation, Playlist operators, and the 2-row QWERTY piano map.
 - **[Piano Roll](docs/wiki/Piano-Roll.md)** — 960 PPQN melodic editing, Vim operators, transpose & quantize, and FL-style Slide portamento notes.
+- **[Playlist & Stretch](docs/wiki/Playlist-and-Stretch.md)** — Multi-pattern bank (`:pat`), Song vs. Pattern mode (`Ctrl-t`), Pattern/Audio/Automation clips, Vim Playlist editing, and real-time 0 ms STFT time-stretching & pitch-shifting (`:stretch`).
 - **[Plugins & Workflow](docs/wiki/Plugins-and-Workflow.md)** — Crash-isolated `:scan`, loading CLAP/VST3/LV2 instruments & FX, headless `:param`, `/` Fuzzy Palette, Browser, Undo/Redo, and `.leeos` Save/Load.
-- **[Ex Commands Reference](docs/wiki/Ex-Commands-Reference.md)** — Every `:` command (`:bpm`, `:steps`, `:add`, `:load`, `:route`, `:vol`, `:pan`, `:cutself`, `:w`, `:e`, `:scan`, `:plugin`, `:fx`, `:bypass`, `:rmfx`, `:param`, `:pr`, `:browser`, `:q`) with copy-pasteable examples.
-- **[Mixer & Signal Flow](docs/wiki/Mixer-and-Signal-Flow.md)** — Plain-English guide to Channel Rack -> Insert FX Chains -> Master routing, `Cut Self`, panning, solo propagation, cycle rejection, and automatic PDC.
+- **[Recording & Export](docs/wiki/Recording-and-Export.md)** — Arming mixer inserts (`:arm`), lock-free live recording (`:rec`) with automatic Playlist take import, and offline 32-bit float / 16-bit TPDF-dithered WAV bounce (`:export`).
+- **[Ex Commands Reference](docs/wiki/Ex-Commands-Reference.md)** — Every `:` command (`:bpm`, `:steps`, `:add`, `:load`, `:route`, `:send`, `:sidechain`, `:vol`, `:pan`, `:cutself`, `:pat`, `:mode`, `:playlist`, `:clip`, `:auto`, `:stretch`, `:arm`, `:rec`, `:export`, `:w`, `:e`, `:scan`, `:plugin`, `:fx`, `:bypass`, `:rmfx`, `:param`, `:pr`, `:browser`, `:q`) with copy-pasteable examples.
+- **[Mixer & Signal Flow](docs/wiki/Mixer-and-Signal-Flow.md)** — Plain-English guide to Channel Rack -> Insert FX Chains -> Pre/Post Parallel Sends -> Zero-Bleed Sidechain -> Master routing, `Cut Self`, panning, solo propagation, cycle rejection, and automatic multi-path PDC.
 
 ---
 
@@ -44,5 +46,5 @@ New to LeeOsDAW? Start at the **Wiki Home** or jump straight into the 60-second 
 
 LeeOsDAW is built in focused phases:
 - **Phase 1 (Complete):** Playable Beat Core — Channel Rack step sequencer, polyphonic sampler, 16-insert DAG mixer + PDC engine, modal Vim workflow, Ex commands, live QWERTY & MIDI input.
-- **Phase 2 (Today):** Plugins, Piano Roll & Workflow — Native CLAP + VST3/LV2 hosting (instruments & 8-slot insert FX chains), crash-isolated `leeos_plugin_scanner`, 960 PPQN Piano Roll with FL-style Slide notes, `/` Fuzzy Palette, docked Browser, Undo/Redo (`u` / `Ctrl-r`), and `.leeos` JSON Save/Load (`:w` / `:e`).
-- **Phase 3 (Planned):** Playlist/Arrangement timeline, live audio recording, real-time audio time-stretching, and offline WAV bounce.
+- **Phase 2 (Complete):** Plugins, Piano Roll & Workflow — Native CLAP + VST3/LV2 hosting (instruments & 8-slot insert FX chains), crash-isolated `leeos_plugin_scanner`, 960 PPQN Piano Roll with FL-style Slide notes, `/` Fuzzy Palette, docked Browser, Undo/Redo (`u` / `Ctrl-r`), and `.leeos` JSON Save/Load (`:w` / `:e`).
+- **Phase 3 (Today):** Playlist, Stretch, Recording & Export — 64-pattern bank, 16-track Song Playlist (Pattern, Audio, and Automation clips), real-time 0 ms RAM-read-ahead STFT `Stretch` (time-stretch + pitch-shift + BPM lock), parallel pre/post Mixer sends & zero-bleed sidechain with full PDC, lock-free armed audio recording with auto-import, and offline 32-bit float / 16-bit TPDF-dithered WAV export.

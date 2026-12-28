@@ -28,7 +28,7 @@ struct DeserializeResult
 class ProjectSerializer
 {
 public:
-    static constexpr int kCurrentSchemaVersion = 1;
+    static constexpr int kCurrentSchemaVersion = 2;
 
     static std::string toJsonString(const ProjectSnapshot& snapshot);
     static DeserializeResult fromJsonString(const std::string& jsonText);

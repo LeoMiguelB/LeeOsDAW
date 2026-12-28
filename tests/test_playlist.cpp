@@ -1,0 +1,96 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "model/Playlist.h"
+
+using namespace leeos;
+
+TEST_CASE("PlaylistModel clip add, slice, mute, resize, and Visual yank/paste", "[phase3][playlist]")
+{
+    PlaylistModel pl;
+
+    PlaylistClip p1;
+    p1.kind = PlaylistClipKind::Pattern;
+    p1.trackIndex = 0;
+    p1.startTick = 0;
+    p1.durationTicks = kTicksPerBar * 2;
+    p1.patternIndex = 0;
+    const uint32_t id1 = pl.addClip(p1);
+    REQUIRE(id1 == 1);
+    REQUIRE(pl.songEndTick() == kTicksPerBar * 2);
+
+    // Slice at bar 1
+    REQUIRE(pl.sliceClipAt(0, kTicksPerBar));
+    REQUIRE(pl.clips().size() == 2);
+    REQUIRE(pl.findClipAt(0, 0)->durationTicks == kTicksPerBar);
+    REQUIRE(pl.findClipAt(0, kTicksPerBar)->patternOffsetTicks == kTicksPerBar);
+
+    // Mute second half
+    REQUIRE(pl.toggleMuteAt(0, kTicksPerBar));
+    REQUIRE(pl.findClipAt(0, kTicksPerBar)->muted);
+
+    // Yank track 0 bar 0..0 and paste 2x at track 1 bar 2
+    auto yanked = pl.yankRange(0, 0, 0, 0);
+    REQUIRE(yanked.clips.size() == 1);
+    const int pasted = pl.paste(yanked, 1, kTicksPerBar * 2, 2);
+    REQUIRE(pasted == 2);
+    REQUIRE(pl.findClipAt(1, kTicksPerBar * 2) != nullptr);
+    REQUIRE(pl.findClipAt(1, kTicksPerBar * 3) != nullptr);
+}
+
+TEST_CASE("compilePlaylistPlan flattens multi-pattern clips and evaluates automation breakpoints", "[phase3][playlist]")
+{
+    std::vector<PatternData> patterns(2);
+    patterns[0].name = "Drums";
+    patterns[0].lengthSteps = 16;
+    patterns[0].channelSteps[0] = (1ULL << 0) | (1ULL << 4); // Kick on beat 1 & 2
+
+    patterns[1].name = "Melody";
+    patterns[1].lengthSteps = 16;
+    patterns[1].channelPianoRolls[1].addNote(0, 480, 64, 0.9f, false);
+
+    PlaylistModel pl;
+    PlaylistClip c0;
+    c0.kind = PlaylistClipKind::Pattern;
+    c0.trackIndex = 0;
+    c0.startTick = 0;
+    c0.durationTicks = kTicksPerBar;
+    c0.patternIndex = 0;
+    pl.addClip(c0);
+
+    PlaylistClip c1;
+    c1.kind = PlaylistClipKind::Pattern;
+    c1.trackIndex = 0;
+    c1.startTick = kTicksPerBar;
+    c1.durationTicks = kTicksPerBar;
+    c1.patternIndex = 1;
+    pl.addClip(c1);
+
+    PlaylistClip autoClip;
+    autoClip.kind = PlaylistClipKind::Automation;
+    autoClip.trackIndex = 1;
+    autoClip.startTick = 0;
+    autoClip.durationTicks = kTicksPerBar * 2;
+    autoClip.autoTargetKind = AutomationTargetKind::MixerGainDb;
+    autoClip.autoTargetNodeId = 1;
+    autoClip.autoPoints = {{0, 0.0f}, {kTicksPerBar * 2, 1.0f}};
+    pl.addClip(autoClip);
+
+    auto compiled = compilePlaylistPlan(pl, patterns, 4);
+    REQUIRE(compiled != nullptr);
+    REQUIRE(compiled->songLengthTicks == kTicksPerBar * 2);
+    // Pattern 0 has 2 kick hits; Pattern 1 has 1 NoteOn + 1 NoteOff = 4 events total
+    REQUIRE(compiled->songNoteEvents.size() == 4);
+    REQUIRE(compiled->songNoteEvents[0].tick == 0);
+    REQUIRE(compiled->songNoteEvents[1].tick == 960);
+    REQUIRE(compiled->songNoteEvents[2].tick == kTicksPerBar);
+    REQUIRE(compiled->songNoteEvents[2].kind == ScheduledEventKind::NoteOn);
+    REQUIRE(compiled->songNoteEvents[3].tick == kTicksPerBar + 480);
+    REQUIRE(compiled->songNoteEvents[3].kind == ScheduledEventKind::NoteOff);
+
+    // Automation lane linear interpolation
+    REQUIRE(compiled->automationLanes.size() == 1);
+    REQUIRE(compiled->automationLanes[0].evaluateAt(0) == Catch::Approx(0.0f));
+    REQUIRE(compiled->automationLanes[0].evaluateAt(kTicksPerBar) == Catch::Approx(0.5f));
+    REQUIRE(compiled->automationLanes[0].evaluateAt(kTicksPerBar * 2) == Catch::Approx(1.0f));
+}

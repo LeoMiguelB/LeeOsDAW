@@ -7,6 +7,7 @@
 #include "engine/SampleData.h"
 #include "engine/SampleLoader.h"
 #include "model/PianoRoll.h"
+#include "model/Playlist.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectSerializer.h"
 #include "model/UndoStack.h"
@@ -86,8 +87,17 @@ public:
 
     bool rebuildAndPushPlan();
     void rebuildAndPushNoteSchedule();
+    void rebuildAndPushPlaylistPlan();
     bool setNodeLatencyForTest(int nodeId, int latencySamples);
     bool addMixerEdge(int fromNode, int toNode);
+    bool addMixerSend(int fromNode, int toNode, float gainDb, SendTapPoint tapPoint);
+
+    // Phase 3: Multi-pattern, Playlist, Recording & Export
+    void selectPattern(int patternIndex, const std::string& name = {});
+    void setTransportMode(TransportMode mode);
+    ExportResult exportToWav(const std::string& path, ExportFormat format);
+    bool startRecording(const std::string& outputPath, bool spawnWriterThread = true);
+    CompletedRecording stopRecordingAndImportClip();
 
     // Direct Phase 2 plugin / Piano Roll helpers (also used by commands & tests)
     bool setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNode> plugin);
@@ -126,6 +136,16 @@ public:
     size_t liveSampleCount() const noexcept { return liveSamples_.size(); }
     size_t livePluginCount() const noexcept { return livePlugins_.size(); }
     size_t liveScheduleCount() const noexcept { return liveSchedules_.size(); }
+    size_t livePlaylistPlanCount() const noexcept { return livePlaylistPlans_.size(); }
+
+    TransportMode transportMode() const noexcept { return transportMode_; }
+    int activePatternIndex() const noexcept { return activePatternIndex_; }
+    const std::vector<PatternData>& patterns() const noexcept { return patterns_; }
+    const PlaylistModel& playlist() const noexcept { return playlist_; }
+    PlaylistModel& playlistMutable() noexcept { return playlist_; }
+    bool playlistVisible() const noexcept { return playlistVisible_; }
+    int armedInsert() const noexcept { return engine_.recorder().armedInsert(); }
+    bool isRecording() const noexcept { return engine_.recorder().isRecording(); }
 
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const std::string& lastError() const noexcept { return lastError_; }
@@ -142,6 +162,8 @@ private:
     void pushChannelParams(int ch);
     void pushChannelSteps(int ch);
     void syncMixerNodeFxSpecs(int nodeId);
+    void syncActivePatternFromChannels();
+    void syncChannelsFromActivePattern();
     void pruneUnusedRetiredPlugins();
     bool isUndoableCommand(const ProjectCommand& cmd) const noexcept;
 
@@ -155,9 +177,16 @@ private:
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
     bool pianoRollVisible_ = false;
     bool browserVisible_ = false;
+    bool playlistVisible_ = false;
     std::string browserDirectory_;
     bool fuzzyPaletteRequested_ = false;
     bool quitRequested_ = false;
+
+    TransportMode transportMode_ = TransportMode::Pattern;
+    int activePatternIndex_ = 0;
+    std::vector<PatternData> patterns_;
+    PlaylistModel playlist_;
+    std::vector<std::unique_ptr<CompiledPlaylistPlan>> livePlaylistPlans_;
 
     std::array<MixerNodeSpec, kNumMixerNodes> mixerNodes_{};
     std::array<std::vector<FxSlotModel>, kNumMixerNodes> mixerFxSlots_{};

@@ -64,15 +64,36 @@ public:
 
     void processBlockAdd(const float* inL, const float* inR, float* dstL, float* dstR, int numSamples) noexcept
     {
+        processBlockAddScaled(inL, inR, dstL, dstR, numSamples, 1.0f);
+    }
+
+    void processBlockAddScaled(const float* inL,
+                               const float* inR,
+                               float* dstL,
+                               float* dstR,
+                               int numSamples,
+                               float gainLinear) noexcept
+    {
         if (numSamples <= 0 || inL == nullptr || inR == nullptr || dstL == nullptr || dstR == nullptr)
             return;
 
         if (delaySamples_ == 0)
         {
-            for (int i = 0; i < numSamples; ++i)
+            if (gainLinear == 1.0f)
             {
-                dstL[i] += inL[i];
-                dstR[i] += inR[i];
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    dstL[i] += inL[i];
+                    dstR[i] += inR[i];
+                }
+            }
+            else
+            {
+                for (int i = 0; i < numSamples; ++i)
+                {
+                    dstL[i] += inL[i] * gainLinear;
+                    dstR[i] += inR[i] * gainLinear;
+                }
             }
             return;
         }
@@ -82,8 +103,8 @@ public:
             float l = inL[i];
             float r = inR[i];
             processSample(l, r);
-            dstL[i] += l;
-            dstR[i] += r;
+            dstL[i] += l * gainLinear;
+            dstR[i] += r * gainLinear;
         }
     }
 

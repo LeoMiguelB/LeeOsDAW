@@ -13,8 +13,16 @@ void CompiledAudioPlan::clearScratchBuffers(int numSamples) noexcept
     const int n = std::clamp(numSamples, 0, maxBlockSize);
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
-        std::fill_n(scratchL[i].data(), n, 0.0f);
-        std::fill_n(scratchR[i].data(), n, 0.0f);
+        const auto idx = static_cast<std::size_t>(i);
+        std::fill_n(scratchL[idx].data(), n, 0.0f);
+        std::fill_n(scratchR[idx].data(), n, 0.0f);
+        std::fill_n(preFaderL[idx].data(), n, 0.0f);
+        std::fill_n(preFaderR[idx].data(), n, 0.0f);
+        if (hasSidechainInput[idx])
+        {
+            std::fill_n(sidechainL[idx].data(), n, 0.0f);
+            std::fill_n(sidechainR[idx].data(), n, 0.0f);
+        }
     }
 }
 
@@ -67,16 +75,46 @@ void CompiledAudioPlan::execute(std::array<StripRuntimeControls, kNumMixerNodes>
         {
             auto& edge = edges[static_cast<std::size_t>(eIdx)];
             const auto fromIdx = static_cast<std::size_t>(edge.fromNode);
-            edge.delayLine.processBlockAdd(scratchL[fromIdx].data(),
-                                           scratchR[fromIdx].data(),
-                                           scratchL[uIdx].data(),
-                                           scratchR[uIdx].data(),
-                                           n);
-            if (carriesSolo[fromIdx])
-                carriesSolo[uIdx] = true;
+            if (edge.tapPoint == SendTapPoint::Sidechain)
+            {
+                edge.delayLine.processBlockAddScaled(scratchL[fromIdx].data(),
+                                                     scratchR[fromIdx].data(),
+                                                     sidechainL[uIdx].data(),
+                                                     sidechainR[uIdx].data(),
+                                                     n,
+                                                     edge.sendGainLinear);
+            }
+            else if (edge.tapPoint == SendTapPoint::PreFader)
+            {
+                edge.delayLine.processBlockAddScaled(preFaderL[fromIdx].data(),
+                                                     preFaderR[fromIdx].data(),
+                                                     scratchL[uIdx].data(),
+                                                     scratchR[uIdx].data(),
+                                                     n,
+                                                     edge.sendGainLinear);
+                if (carriesSolo[fromIdx])
+                    carriesSolo[uIdx] = true;
+            }
+            else
+            {
+                edge.delayLine.processBlockAddScaled(scratchL[fromIdx].data(),
+                                                     scratchR[fromIdx].data(),
+                                                     scratchL[uIdx].data(),
+                                                     scratchR[uIdx].data(),
+                                                     n,
+                                                     edge.sendGainLinear);
+                if (carriesSolo[fromIdx])
+                    carriesSolo[uIdx] = true;
+            }
         }
 
         nodeOwnLatencyLines[uIdx].processBlockInPlace(scratchL[uIdx].data(), scratchR[uIdx].data(), n);
+
+        const PluginEventSlice fxSlice{
+            nullptr,
+            0,
+            hasSidechainInput[uIdx] ? sidechainL[uIdx].data() : nullptr,
+            hasSidechainInput[uIdx] ? sidechainR[uIdx].data() : nullptr};
 
         const int fxCount = std::clamp(nodeFxCounts[uIdx], 0, kMaxFxSlotsPerInsert);
         for (int slot = 0; slot < fxCount; ++slot)
@@ -84,9 +122,13 @@ void CompiledAudioPlan::execute(std::array<StripRuntimeControls, kNumMixerNodes>
             if (IPluginNode* fx = nodeFxSlots[uIdx][static_cast<std::size_t>(slot)];
                 fx != nullptr && !fx->isBypassed())
             {
-                fx->processBlock(scratchL[uIdx].data(), scratchR[uIdx].data(), n, PluginEventSlice{});
+                fx->processBlock(scratchL[uIdx].data(), scratchR[uIdx].data(), n, fxSlice);
             }
         }
+
+        // Capture pre-fader tap right after FX chain and before strip fader/pan/mute
+        std::copy_n(scratchL[uIdx].data(), n, preFaderL[uIdx].data());
+        std::copy_n(scratchR[uIdx].data(), n, preFaderR[uIdx].data());
 
         auto& ctrl = controls[uIdx];
         ctrl.gainSmoother.setTarget(ctrl.targetGainLinear.load(std::memory_order_relaxed));
@@ -168,7 +210,9 @@ DagCompileResult MixerDag::compile(const std::array<MixerNodeSpec, kNumMixerNode
         }
 
         const bool duplicate = std::any_of(uniqueEdges.begin(), uniqueEdges.end(), [&](const MixerEdgeSpec& existing) {
-            return existing.fromNode == e.fromNode && existing.toNode == e.toNode;
+            return existing.fromNode == e.fromNode
+                && existing.toNode == e.toNode
+                && existing.tapPoint == e.tapPoint;
         });
         if (!duplicate)
             uniqueEdges.push_back(e);
@@ -237,6 +281,11 @@ DagCompileResult MixerDag::compile(const std::array<MixerNodeSpec, kNumMixerNode
         plan->nodeOwnLatencyLines[idx].allocate(mockLat);
         plan->scratchL[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
         plan->scratchR[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->preFaderL[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->preFaderR[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->sidechainL[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->sidechainR[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->hasSidechainInput[idx] = false;
     }
 
     // Forward longest-path PDC pass in topological order
@@ -273,10 +322,14 @@ DagCompileResult MixerDag::compile(const std::array<MixerNodeSpec, kNumMixerNode
         auto& ce = plan->edges[i];
         ce.fromNode = spec.fromNode;
         ce.toNode = spec.toNode;
+        ce.sendGainLinear = std::max(0.0f, spec.sendGainLinear);
+        ce.tapPoint = spec.tapPoint;
         ce.compDelaySamples = std::max(0, compDelay);
         ce.delayLine.allocate(ce.compDelaySamples);
 
         const auto toIdx = static_cast<std::size_t>(spec.toNode);
+        if (spec.tapPoint == SendTapPoint::Sidechain)
+            plan->hasSidechainInput[toIdx] = true;
         if (plan->incomingCount[toIdx] == 0)
             plan->incomingStart[toIdx] = static_cast<int>(i);
         ++plan->incomingCount[toIdx];

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "engine/AudioTypes.h"
 #include "engine/EngineConstants.h"
 #include "engine/MixerDag.h"
 #include "model/PianoRoll.h"
+#include "model/Playlist.h"
 
 #include <array>
 #include <cstddef>
@@ -54,12 +56,18 @@ struct MixerNodeSnapshot
 
 struct ProjectSnapshot
 {
-    int schemaVersion = 1;
+    int schemaVersion = 2;
     double bpm = 120.0;
     int patternLength = kDefaultPatternSteps;
     std::vector<ChannelSnapshot> channels;
     std::array<MixerNodeSnapshot, kNumMixerNodes> mixerNodes{};
     std::vector<MixerEdgeSpec> mixerEdges;
+
+    // Phase 3
+    TransportMode transportMode = TransportMode::Pattern;
+    int activePatternIndex = 0;
+    std::vector<PatternData> patterns;
+    std::vector<PlaylistClip> playlistClips;
 };
 
 class UndoStack

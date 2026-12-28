@@ -27,10 +27,14 @@ private:
     juce::Rectangle<int> bpmMinusBounds() const noexcept;
     juce::Rectangle<int> bpmPlusBounds() const noexcept;
     juce::Rectangle<int> bpmValueBounds() const noexcept;
+    juce::Rectangle<int> modeButtonBounds() const noexcept;
 
     std::function<void(const ProjectCommand&)> dispatchCommand_;
 
     bool isPlaying_ = false;
+    bool isRecording_ = false;
+    TransportMode transportMode_ = TransportMode::Pattern;
+    int activePatternIndex_ = 0;
     double bpm_ = 120.0;
     int currentBar_ = 1;
     int currentBeat_ = 1;

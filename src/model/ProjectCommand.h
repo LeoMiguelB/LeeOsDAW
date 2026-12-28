@@ -1,6 +1,10 @@
 #pragma once
 
+#include "engine/AudioTypes.h"
+#include "engine/MixerDag.h"
+#include "engine/OfflineExporter.h"
 #include "model/PianoRoll.h"
+#include "model/Playlist.h"
 
 #include <cstdint>
 #include <string>
@@ -39,7 +43,8 @@ enum class FocusedPane : uint8_t
     ChannelRack,
     Mixer,
     PianoRoll,
-    Browser
+    Browser,
+    Playlist
 };
 
 inline const char* focusedPaneName(FocusedPane pane) noexcept
@@ -50,6 +55,7 @@ inline const char* focusedPaneName(FocusedPane pane) noexcept
     case FocusedPane::Mixer:       return "MIXER";
     case FocusedPane::PianoRoll:   return "PIANO ROLL";
     case FocusedPane::Browser:     return "BROWSER";
+    case FocusedPane::Playlist:    return "PLAYLIST";
     }
     return "CHANNEL RACK";
 }
@@ -63,6 +69,8 @@ struct CursorPos
     int midiNote = 60;       // Piano Roll cursor pitch (0..127, C4 = 60)
     int browserIndex = 0;    // Browser list selection index
     int fxSlot = 0;          // 0-based selected FX slot on focused mixer strip
+    int playlistTrack = 0;   // 0-based [0, kMaxPlaylistTracks - 1]
+    int64_t playlistTick = 0; // Playlist cursor tick (bar-snapped by default)
 };
 
 struct VisualSelection
@@ -76,6 +84,10 @@ struct VisualSelection
     int64_t endTick = 0;
     int anchorMidiNote = 60;
     int endMidiNote = 60;
+    int anchorPlaylistTrack = 0;
+    int endPlaylistTrack = 0;
+    int64_t anchorPlaylistTick = 0;
+    int64_t endPlaylistTick = 0;
 };
 
 struct YankBuffer
@@ -419,6 +431,118 @@ struct QuantizePianoRollRange
     int64_t gridTicks = 240;
 };
 
+// Phase 3: Multi-Pattern, Playlist, Stretch, Sends, Sidechain, Recording & Export
+struct SelectPattern
+{
+    int patternIndex = 0; // 0-based
+    std::string name;
+};
+
+struct SetTransportMode
+{
+    TransportMode mode = TransportMode::Pattern;
+    bool toggle = false;
+};
+
+struct TogglePlaylist
+{
+};
+
+struct TogglePlaylistClip
+{
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    int64_t durationTicks = kTicksPerBar;
+    int patternIndex = -1; // -1 = active pattern
+};
+
+struct AddAudioClip
+{
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    std::string samplePath;
+    int targetInsert = 1;
+};
+
+struct AddAutomationClip
+{
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    int64_t durationTicks = kTicksPerBar;
+    AutomationTargetKind targetKind = AutomationTargetKind::MixerGainDb;
+    int targetNodeId = 1;
+    float startValue = 0.0f;
+    float endValue = 1.0f;
+};
+
+struct SetClipStretch
+{
+    uint32_t clipId = 1;
+    bool enabled = true;
+    float stretchRatio = 1.0f;
+    float pitchSemitones = 0.0f;
+    double originalBpm = 0.0;
+};
+
+struct MutePlaylistClip
+{
+    int trackIndex = 0;
+    int64_t tick = 0;
+};
+
+struct SlicePlaylistClip
+{
+    int trackIndex = 0;
+    int64_t sliceTick = 0;
+};
+
+struct ResizePlaylistClip
+{
+    int trackIndex = 0;
+    int64_t tick = 0;
+    int64_t deltaTicks = kTicksPerBar;
+};
+
+struct DeletePlaylistRange
+{
+    int minTrack = 0;
+    int maxTrack = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+};
+
+struct PastePlaylistClips
+{
+    int targetTrack = 0;
+    int64_t targetTick = 0;
+    int repeatCount = 1;
+    PlaylistYankBuffer buffer;
+};
+
+struct AddMixerSend
+{
+    int fromNode = 1;
+    int toNode = 0;
+    float gainDb = 0.0f;
+    SendTapPoint tapPoint = SendTapPoint::PostFader;
+};
+
+struct ArmMixerInsert
+{
+    int insertNodeId = 0; // 1..16, or 0 = disarm
+};
+
+struct ToggleRecording
+{
+    std::string outputPath;
+};
+
+struct ExportAudio
+{
+    std::string outputPath;
+    ExportFormat format = ExportFormat::Wav32Float;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -468,6 +592,22 @@ using ProjectCommand = std::variant<
     cmd::DeletePianoRollRange,
     cmd::PastePianoRollNotes,
     cmd::TransposePianoRollRange,
-    cmd::QuantizePianoRollRange>;
+    cmd::QuantizePianoRollRange,
+    cmd::SelectPattern,
+    cmd::SetTransportMode,
+    cmd::TogglePlaylist,
+    cmd::TogglePlaylistClip,
+    cmd::AddAudioClip,
+    cmd::AddAutomationClip,
+    cmd::SetClipStretch,
+    cmd::MutePlaylistClip,
+    cmd::SlicePlaylistClip,
+    cmd::ResizePlaylistClip,
+    cmd::DeletePlaylistRange,
+    cmd::PastePlaylistClips,
+    cmd::AddMixerSend,
+    cmd::ArmMixerInsert,
+    cmd::ToggleRecording,
+    cmd::ExportAudio>;
 
 } // namespace leeos

@@ -25,6 +25,9 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     , pianoRollPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
           [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
+    , playlistPane_(
+          [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
+          [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
     , mixerPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
           [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
@@ -36,6 +39,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(browserPane_);
     addAndMakeVisible(channelRackPane_);
     addChildComponent(pianoRollPane_);
+    addChildComponent(playlistPane_);
     addAndMakeVisible(mixerPane_);
     addAndMakeVisible(statuslineBar_);
     addChildComponent(fuzzyPalette_);
@@ -76,16 +80,32 @@ void WorkspaceComponent::resized()
     auto leftArea = area.removeFromLeft(leftWidth);
     mixerPane_.setBounds(area);
 
-    if (state_.pianoRollVisible())
+    const bool showPr = state_.pianoRollVisible();
+    const bool showPl = state_.playlistVisible();
+    pianoRollPane_.setVisible(showPr);
+    playlistPane_.setVisible(showPl);
+
+    if (showPr && showPl)
     {
-        pianoRollPane_.setVisible(true);
-        const int rackH = leftArea.getHeight() / 2;
-        channelRackPane_.setBounds(leftArea.removeFromTop(rackH));
+        const int h = leftArea.getHeight() / 3;
+        channelRackPane_.setBounds(leftArea.removeFromTop(h));
+        pianoRollPane_.setBounds(leftArea.removeFromTop(h));
+        playlistPane_.setBounds(leftArea);
+    }
+    else if (showPr)
+    {
+        const int h = leftArea.getHeight() / 2;
+        channelRackPane_.setBounds(leftArea.removeFromTop(h));
         pianoRollPane_.setBounds(leftArea);
+    }
+    else if (showPl)
+    {
+        const int h = leftArea.getHeight() / 2;
+        channelRackPane_.setBounds(leftArea.removeFromTop(h));
+        playlistPane_.setBounds(leftArea);
     }
     else
     {
-        pianoRollPane_.setVisible(false);
         channelRackPane_.setBounds(leftArea);
     }
 
@@ -210,10 +230,11 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 {
     const bool prevPr = state_.pianoRollVisible();
     const bool prevBr = state_.browserVisible();
+    const bool prevPl = state_.playlistVisible();
 
     state_.applyCommand(cmd);
 
-    if (state_.pianoRollVisible() != prevPr || state_.browserVisible() != prevBr)
+    if (state_.pianoRollVisible() != prevPr || state_.browserVisible() != prevBr || state_.playlistVisible() != prevPl)
         resized();
 
     if (std::holds_alternative<cmd::Quit>(cmd))
@@ -240,6 +261,11 @@ void WorkspaceComponent::simulateMixerFaderDrag(int stripIndex, float gainDb)
 void WorkspaceComponent::simulatePianoRollClick(int64_t tick, int midiNote)
 {
     pianoRollPane_.simulateNoteClick(tick, midiNote);
+}
+
+void WorkspaceComponent::simulatePlaylistClick(int trackIndex, int64_t startTick)
+{
+    playlistPane_.simulateClipClick(trackIndex, startTick);
 }
 
 bool WorkspaceComponent::activateFuzzyPaletteSelection()
@@ -346,6 +372,8 @@ void WorkspaceComponent::refreshViews()
     channelRackPane_.updateViewState(state_, router_, engine_.telemetry());
     if (state_.pianoRollVisible())
         pianoRollPane_.updateViewState(state_, router_, engine_.telemetry());
+    if (state_.playlistVisible())
+        playlistPane_.updateViewState(state_, router_, engine_.telemetry());
     mixerPane_.updateViewState(state_, router_, engine_.telemetry());
     statuslineBar_.updateViewState(router_, state_, devStatus);
 }
@@ -370,12 +398,17 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.readStep = [this](int ch, int step) { return state_.stepAt(ch, step); };
     ctx.pianoRollVisible = state_.pianoRollVisible();
     ctx.browserVisible = state_.browserVisible();
+    ctx.playlistVisible = state_.playlistVisible();
     ctx.gridSnapTicks = kTicksPerSixteenth;
+    ctx.playlistSnapTicks = kTicksPerBar;
     ctx.browserItemCount = browserPane_.itemCount();
     ctx.yankPianoRollNotes = [this](int ch, int64_t minT, int64_t maxT, int minN, int maxN) -> PianoRollYankBuffer {
         if (ch < 0 || ch >= state_.channelCount())
             return {};
         return state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.yankRange(minT, maxT, minN, maxN);
+    };
+    ctx.yankPlaylistClips = [this](int minTr, int maxTr, int64_t minT, int64_t maxT) -> PlaylistYankBuffer {
+        return state_.playlist().yankRange(minTr, maxTr, minT, maxT);
     };
     return ctx;
 }

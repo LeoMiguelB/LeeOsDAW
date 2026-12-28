@@ -1,0 +1,158 @@
+# Playlist & Stretch
+
+Once you have a beat or melody you love, the **Multi-Pattern Bank**, **16-Track Song Playlist**, and **Real-Time STFT Stretch** engine let you arrange a full track—combining Pattern clips, time-stretched Audio clips, and Automation ramps without ever leaving the keyboard.
+
+---
+
+## 1. Multi-Pattern Bank (`:pat`) & Pattern vs. Song Mode (`Ctrl-t`)
+
+LeeOsDAW supports up to **64 independent Patterns** (`Pattern 1` .. `Pattern 64`). Each pattern stores its own length (`1..64` steps), Channel Rack step grid, and 960 PPQN Piano Roll notes for every channel.
+
+- **Switch or create patterns:**
+  ```text
+  :pat 1 "Main Groove"
+  :pat 2 "Drum Fill"
+  :pat 3 "Chorus Melody"
+  ```
+- **Switch between Pattern and Song playback:**
+  - Press **`Ctrl-t`** in `NORMAL` mode (or run `:mode song` / `:mode pat`).
+  - **`PAT` mode:** Loops only the currently selected pattern—great for writing a new section.
+  - **`SONG` mode:** Plays your entire **Playlist** timeline from Bar 1 across all 16 tracks.
+
+```mermaid
+flowchart LR
+    subgraph Bank["64-Pattern Bank (:pat 1..64)"]
+        P1["Pattern 1<br/>Main Groove"]:::pat
+        P2["Pattern 2<br/>Drum Fill"]:::pat
+        P3["Pattern 3<br/>Chorus"]:::pat
+    end
+
+    subgraph Timeline["16-Track Song Playlist (ga / :playlist)"]
+        T1["Track 1: Pattern Clips<br/>Pat 1 (Bars 1-3) • Pat 2 (Bar 4) • Pat 3 (Bars 5-8)"]:::pl
+        T2["Track 2: Audio Clips<br/>Loop / Vocal (Optional 0 ms STFT Stretch)"]:::audio
+        T3["Track 3: Automation Clips<br/>Mixer Gain Ramps (:auto)"]:::auto
+    end
+
+    Mode{"Transport Mode<br/>(Ctrl-t / :mode)"}:::mode
+    Engine["AudioEngine (960 PPQN)<br/>Lock-Free CompiledPlaylistPlan"]:::eng
+
+    P1 --> T1
+    P2 --> T1
+    P3 --> T1
+    Bank -->|"PAT Mode"| Mode
+    Timeline -->|"SONG Mode"| Mode
+    Mode --> Engine
+
+    classDef pat fill:#ddf4ff,stroke:#0969da,color:#0550ae;
+    classDef pl fill:#e0f7fa,stroke:#00838f,color:#006064;
+    classDef audio fill:#e6ffec,stroke:#1a7f37,color:#116329;
+    classDef auto fill:#fff8c5,stroke:#d4a72c,color:#24292f;
+    classDef mode fill:#fbefff,stroke:#8250df,color:#512a97;
+    classDef eng fill:#ffebe9,stroke:#cf222e,color:#a40e26;
+```
+
+---
+
+## 2. Opening & Navigating the Playlist (`ga`)
+
+Press **`ga`** in `NORMAL` mode (or run `:playlist`) to toggle and focus the docked **Playlist** pane. You can also jump to or from it with `Ctrl-w h/l/w` or by clicking inside the pane.
+
+### Playlist `NORMAL` Mode Operators
+
+| Key | Action | Count? |
+| :--- | :--- | :---: |
+| `h` / `l` | Move timeline cursor left / right by 1 Playlist snap (`1 bar` = `3840` ticks default) | Yes |
+| `j` / `k` | Move track cursor down / up across Tracks `1..16` | Yes |
+| `Enter` | Place (or remove) a **Pattern clip** of the active pattern at the cursor | No |
+| `x` | Delete clip at cursor | No |
+| `m` | Toggle **Mute** on the clip at cursor | No |
+| `S` (`Shift+s`) | **Slice** the clip under the cursor into two clips at the cursor tick | No |
+| `<` / `>` | Shrink / extend clip duration by 1 Playlist snap | Yes |
+| `p` | Paste yanked Playlist clips at the cursor | Yes |
+| `v` | Enter **`VISUAL`** mode to select a block of clips across tracks & bars | No |
+
+### Playlist `VISUAL` Mode Operators
+
+Press `v` in the Playlist to anchor a selection, expand it with `[count]h/l/j/k`, then:
+- **`y`** — **Yank (copy)** all clips in the selected track/bar region -> returns to `NORMAL` mode.
+- **`d` or `x`** — **Delete** all clips in the selected region -> returns to `NORMAL` mode.
+- Move to a new bar/track and press **`p`** (or **`3p`**) to paste!
+
+---
+
+## 3. The Three Clip Types
+
+### A. Pattern Clips (`:clip pat`)
+Triggers any pattern from your 64-pattern bank on the timeline.
+```text
+:clip pat <track 1..16> <bar 1..999> <patIdx 1..64> [bars 1..256]
+```
+Example:
+```text
+:clip pat 1 1 1 4     # Place Pattern 1 on Track 1, Bars 1–4
+:clip pat 1 5 2 1     # Place Pattern 2 on Track 1, Bar 5
+```
+
+### B. Audio Clips (`:clip audio`)
+Places a decoded audio file (WAV, AIFF, FLAC, OGG) directly onto a Playlist track and routes it to any mixer insert (`ins1..ins16` or `master`, default `ins1`).
+```text
+:clip audio <track 1..16> <bar 1..999> <path> [ins1..ins16 | master]
+```
+Example:
+```text
+:clip audio 2 1 /path/to/breakbeat_128.wav ins5
+:clip audio 3 5 "/home/user/vocals/hook.wav" ins6
+```
+
+### C. Automation Clips (`:auto`)
+Creates a smooth piecewise-linear ramp over a bar range to automate mixer strip gain (`0.0` to `1.0` normalized).
+```text
+:auto <track 1..16> <bar >=1> <bars 1..256> <ins1..ins16 | master> <startVal 0..1> <endVal 0..1>
+```
+Example:
+```text
+:auto 4 1 2 ins5 0.0 1.0      # 2-bar fade-in on Insert 5 at Bar 1
+:auto 4 17 4 master 1.0 0.0   # 4-bar Master fade-out starting at Bar 17
+```
+
+---
+
+## 4. Real-Time 0 ms STFT Stretch (`:stretch`)
+
+Need to slow down a drum loop without lowering its pitch, shift a vocal up a fifth without speeding it up, or lock a 128 BPM sample to a 140 BPM project?
+
+LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretcher`)** that reads ahead in RAM so stretched Audio clips start with **0 ms effective latency** right on the beat!
+
+```text
+:stretch <clipId> <on | off> [ratio 0.25..4.0] [semitones -24..+24] [origBpm 0..999]
+```
+
+### Parameters Explained
+- **`clipId`:** The 1-based ID of the Audio clip on your Playlist (the first clip created is `1`, second is `2`, etc.).
+- **`on` / `off`:** Enables or bypasses STFT processing on that clip.
+- **`ratio` (`0.25` .. `4.0`, default `1.0`):** Time-stretch factor.
+  - `1.5` stretches the clip to 1.5x its original length (slower) while preserving pitch.
+  - `0.5` compresses it to half its length (twice as fast) while preserving pitch.
+- **`semitones` (`-24.0` .. `+24.0`, default `0.0`):** Independent pitch shift in semitones (`+12` = up 1 octave, `-5` = down a fourth).
+- **`origBpm` (`0` .. `999`, default `0`):**
+  - Set `0` to use your manual `ratio`.
+  - Set a positive number (e.g., `128`) to **BPM-lock** the clip: LeeOsDAW automatically calculates the exact stretch ratio whenever you change `:bpm`!
+
+### Practical Examples
+```text
+# 1. Half-time a vocal chop without changing its pitch
+:stretch 2 on 2.0 0
+
+# 2. Pitch a sample up +7 semitones (a perfect fifth) at original speed
+:stretch 2 on 1.0 7
+
+# 3. Lock a 128 BPM drum loop to whatever project tempo you set
+:stretch 1 on 1.0 0 128
+:bpm 140
+```
+
+> **Under the Hood:** Whenever you edit the Playlist, LeeOsDAW compiles an immutable `CompiledPlaylistPlan` off the audio thread—pre-allocating every clip's `StftStretcher` buffers—and swaps it lock-free into `AudioEngine`. Live playback stays 100% glitch-free.
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)

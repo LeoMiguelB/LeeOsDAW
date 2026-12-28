@@ -185,3 +185,37 @@ TEST_CASE("Phase 2 UI: PianoRollPane, BrowserPane, FuzzyPaletteOverlay offscreen
     REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
     REQUIRE(state.isPlaying());
 }
+
+TEST_CASE("Phase 3 UI: PlaylistPane offscreen render, ga/Ctrl-t routing, and mouse-to-Vim parity", "[ui][phase3][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Open Playlist via ga and toggle Song mode via Ctrl-t
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a', juce::ModifierKeys{}, 'a')));
+    REQUIRE(state.playlistVisible());
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::Playlist);
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(state.transportMode() == leeos::TransportMode::Song);
+
+    // Mouse-to-Vim parity on Playlist: click track 0, bar 1 (tick 0)
+    workspace.simulatePlaylistClick(0, 0);
+    REQUIRE(state.playlist().findClipAt(0, 0) != nullptr);
+
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+}

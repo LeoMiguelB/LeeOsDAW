@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/AudioTypes.h"
+#include "engine/AudioRecorder.h"
 #include "engine/EngineConstants.h"
 #include "engine/EngineTelemetry.h"
 #include "engine/MixerDag.h"
@@ -10,6 +11,7 @@
 #include "engine/SpscQueue.h"
 #include "engine/TransportClock.h"
 #include "model/PianoRoll.h"
+#include "model/Playlist.h"
 
 #include <array>
 #include <atomic>
@@ -39,6 +41,10 @@ public:
     void prepareToPlay(double sampleRate, int maxBlockSize);
 
     void processBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING;
+    void processBlockWithInput(const float* inL, const float* inR, float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING;
+
+    AudioRecorder& recorder() noexcept { return recorder_; }
+    const AudioRecorder& recorder() const noexcept { return recorder_; }
 
     SpscQueue<AudioCommand, kCommandQueueCapacity>& commandQueue() noexcept { return commandQueue_; }
     SpscQueue<MidiNoteEvent, kMidiQueueCapacity>& midiQueue() noexcept { return midiQueue_; }
@@ -54,6 +60,8 @@ public:
     int maxBlockSize() const noexcept { return maxBlockSize_; }
     CompiledAudioPlan* activePlan() const noexcept { return activePlan_.load(std::memory_order_acquire); }
     const CompiledNoteSchedule* activeNoteSchedule() const noexcept { return activeNoteSchedule_.load(std::memory_order_acquire); }
+    CompiledPlaylistPlan* activePlaylistPlan() const noexcept { return activePlaylistPlan_.load(std::memory_order_acquire); }
+    TransportMode transportMode() const noexcept { return transportMode_.load(std::memory_order_relaxed); }
     int activeChannelCount() const noexcept { return numActiveChannels_; }
     int armedChannel() const noexcept { return armedChannel_; }
     const TransportClock& transportClock() const noexcept { return clock_; }
@@ -62,6 +70,7 @@ public:
     {
         activePlan_.store(nullptr, std::memory_order_release);
         activeNoteSchedule_.store(nullptr, std::memory_order_release);
+        activePlaylistPlan_.store(nullptr, std::memory_order_release);
     }
 
 private:
@@ -74,9 +83,12 @@ private:
     TransportClock clock_;
     SamplerVoicePool voicePool_;
     EngineTelemetry telemetry_;
+    AudioRecorder recorder_;
 
     std::atomic<CompiledAudioPlan*> activePlan_{nullptr};
     std::atomic<const CompiledNoteSchedule*> activeNoteSchedule_{nullptr};
+    std::atomic<CompiledPlaylistPlan*> activePlaylistPlan_{nullptr};
+    std::atomic<TransportMode> transportMode_{TransportMode::Pattern};
     std::array<StripRuntimeControls, kNumMixerNodes> stripControls_{};
 
     int numActiveChannels_ = 0;

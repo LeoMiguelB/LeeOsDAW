@@ -83,6 +83,11 @@ ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool creat
         }
     }
 
+    patterns_.resize(1);
+    patterns_[0].name = "Pattern 1";
+    patterns_[0].lengthSteps = patternLength_;
+    syncActivePatternFromChannels();
+
     rebuildAndPushPlan();
 }
 
@@ -120,6 +125,45 @@ void ProjectState::pushChannelSteps(int ch)
     cmd.channelIndex = ch;
     cmd.stepMask = channels_[static_cast<std::size_t>(ch)].stepMask;
     engine_.commandQueue().tryPush(cmd);
+
+    if (activePatternIndex_ >= 0 && activePatternIndex_ < static_cast<int>(patterns_.size()))
+        patterns_[static_cast<std::size_t>(activePatternIndex_)].channelSteps[static_cast<std::size_t>(ch)] = cmd.stepMask;
+}
+
+void ProjectState::syncActivePatternFromChannels()
+{
+    if (patterns_.empty())
+        patterns_.resize(1);
+    activePatternIndex_ = std::clamp(activePatternIndex_, 0, static_cast<int>(patterns_.size()) - 1);
+    auto& pat = patterns_[static_cast<std::size_t>(activePatternIndex_)];
+    pat.lengthSteps = patternLength_;
+    for (std::size_t i = 0; i < channels_.size() && i < kMaxChannels; ++i)
+    {
+        pat.channelSteps[i] = channels_[i].stepMask;
+        pat.channelPianoRolls[i].setNotes(channels_[i].pianoRoll.notes());
+    }
+}
+
+void ProjectState::syncChannelsFromActivePattern()
+{
+    if (patterns_.empty())
+        return;
+    activePatternIndex_ = std::clamp(activePatternIndex_, 0, static_cast<int>(patterns_.size()) - 1);
+    const auto& pat = patterns_[static_cast<std::size_t>(activePatternIndex_)];
+    patternLength_ = std::clamp(pat.lengthSteps, 1, kMaxSteps);
+
+    AudioCommand acLen;
+    acLen.type = AudioCommandType::SetPatternLength;
+    acLen.intValue = patternLength_;
+    engine_.commandQueue().tryPush(acLen);
+
+    for (std::size_t i = 0; i < channels_.size() && i < kMaxChannels; ++i)
+    {
+        channels_[i].stepMask = pat.channelSteps[i];
+        channels_[i].pianoRoll.setNotes(pat.channelPianoRolls[i].notes());
+        pushChannelSteps(static_cast<int>(i));
+    }
+    rebuildAndPushNoteSchedule();
 }
 
 void ProjectState::syncMixerNodeFxSpecs(int nodeId)
@@ -164,6 +208,11 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::OpenPluginEditor>(cmd)
         && !std::holds_alternative<cmd::TogglePianoRoll>(cmd)
         && !std::holds_alternative<cmd::ToggleBrowser>(cmd)
+        && !std::holds_alternative<cmd::TogglePlaylist>(cmd)
+        && !std::holds_alternative<cmd::SetTransportMode>(cmd)
+        && !std::holds_alternative<cmd::ArmMixerInsert>(cmd)
+        && !std::holds_alternative<cmd::ToggleRecording>(cmd)
+        && !std::holds_alternative<cmd::ExportAudio>(cmd)
         && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd);
 }
 
@@ -731,6 +780,172 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             channels_[static_cast<std::size_t>(c.channel)].pianoRoll.quantizeRange(
                 c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote, c.gridTicks);
             rebuildAndPushNoteSchedule();
+        },
+        // Phase 3 Commands
+        [this](const cmd::SelectPattern& c)
+        {
+            selectPattern(c.patternIndex, c.name);
+        },
+        [this](const cmd::SetTransportMode& c)
+        {
+            const TransportMode next = c.toggle
+                ? (transportMode_ == TransportMode::Pattern ? TransportMode::Song : TransportMode::Pattern)
+                : c.mode;
+            setTransportMode(next);
+        },
+        [this](const cmd::TogglePlaylist&)
+        {
+            playlistVisible_ = !playlistVisible_;
+            if (playlistVisible_)
+                focusedPane_ = FocusedPane::Playlist;
+            else if (focusedPane_ == FocusedPane::Playlist)
+                focusedPane_ = FocusedPane::ChannelRack;
+        },
+        [this](const cmd::TogglePlaylistClip& c)
+        {
+            if (auto* existing = playlist_.findClipAt(c.trackIndex, c.startTick))
+            {
+                playlist_.removeClipById(existing->id);
+            }
+            else
+            {
+                PlaylistClip clip;
+                clip.kind = PlaylistClipKind::Pattern;
+                clip.trackIndex = c.trackIndex;
+                clip.startTick = c.startTick;
+                clip.durationTicks = c.durationTicks;
+                clip.patternIndex = (c.patternIndex >= 0) ? c.patternIndex : activePatternIndex_;
+                if (clip.patternIndex >= static_cast<int>(patterns_.size()))
+                    selectPattern(clip.patternIndex);
+                clip.label = patterns_[static_cast<std::size_t>(clip.patternIndex)].name;
+                playlist_.addClip(std::move(clip));
+            }
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::AddAudioClip& c)
+        {
+            auto decoded = loader_.decodeFileSync(c.samplePath);
+            if (!decoded.ok())
+            {
+                lastError_ = decoded.error;
+                lastStatusMessage_ = decoded.error;
+                return;
+            }
+            const SampleData* rawPtr = decoded.data.get();
+            sampleCacheByPath_[c.samplePath] = decoded.data;
+            liveSamples_.push_back(std::move(decoded.data));
+
+            PlaylistClip clip;
+            clip.kind = PlaylistClipKind::Audio;
+            clip.trackIndex = c.trackIndex;
+            clip.startTick = c.startTick;
+            const double sec = static_cast<double>(rawPtr->numFrames) / std::max(1.0, rawPtr->sampleRate);
+            const int64_t ticks = std::max<int64_t>(240, static_cast<int64_t>(std::round(sec * (bpm_ / 60.0) * kPpqn)));
+            clip.durationTicks = ticks;
+            clip.samplePath = c.samplePath;
+            clip.sample = rawPtr;
+            clip.targetInsert = std::clamp(c.targetInsert, 0, kNumMixerInserts);
+            clip.label = std::filesystem::path(c.samplePath).filename().string();
+            playlist_.addClip(std::move(clip));
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::AddAutomationClip& c)
+        {
+            PlaylistClip clip;
+            clip.kind = PlaylistClipKind::Automation;
+            clip.trackIndex = c.trackIndex;
+            clip.startTick = c.startTick;
+            clip.durationTicks = c.durationTicks;
+            clip.autoTargetKind = c.targetKind;
+            clip.autoTargetNodeId = c.targetNodeId;
+            clip.autoPoints = {{0, c.startValue}, {c.durationTicks, c.endValue}};
+            clip.label = "Auto INS" + std::to_string(c.targetNodeId);
+            playlist_.addClip(std::move(clip));
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::SetClipStretch& c)
+        {
+            auto* clip = playlist_.findClipById(c.clipId);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
+            {
+                lastError_ = "Audio clip not found: " + std::to_string(c.clipId);
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            clip->stretchEnabled = c.enabled;
+            clip->stretchRatio = std::clamp(c.stretchRatio, 0.25f, 4.0f);
+            clip->pitchSemitones = std::clamp(c.pitchSemitones, -24.0f, 24.0f);
+            clip->originalBpm = std::max(0.0, c.originalBpm);
+            lastStatusMessage_ = "Updated stretch on clip #" + std::to_string(c.clipId);
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::MutePlaylistClip& c)
+        {
+            if (playlist_.toggleMuteAt(c.trackIndex, c.tick))
+                rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::SlicePlaylistClip& c)
+        {
+            if (playlist_.sliceClipAt(c.trackIndex, c.sliceTick))
+                rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::ResizePlaylistClip& c)
+        {
+            if (playlist_.resizeClipAt(c.trackIndex, c.tick, c.deltaTicks))
+                rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::DeletePlaylistRange& c)
+        {
+            if (playlist_.deleteRange(c.minTrack, c.maxTrack, c.minTick, c.maxTick) > 0)
+                rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::PastePlaylistClips& c)
+        {
+            if (playlist_.paste(c.buffer, c.targetTrack, c.targetTick, c.repeatCount) > 0)
+                rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::AddMixerSend& c)
+        {
+            addMixerSend(c.fromNode, c.toNode, c.gainDb, c.tapPoint);
+        },
+        [this](const cmd::ArmMixerInsert& c)
+        {
+            engine_.recorder().armInsert(c.insertNodeId);
+            lastStatusMessage_ = (c.insertNodeId > 0)
+                ? ("Armed INS " + std::to_string(c.insertNodeId) + " for recording")
+                : "Disarmed recording";
+        },
+        [this](const cmd::ToggleRecording& c)
+        {
+            if (engine_.recorder().isRecording())
+            {
+                const auto rec = stopRecordingAndImportClip();
+                lastStatusMessage_ = "Recorded " + std::to_string(rec.framesWritten) + " frames -> " + rec.path;
+            }
+            else
+            {
+                const std::string path = c.outputPath.empty()
+                    ? (std::filesystem::temp_directory_path() / "leeos_take.wav").string()
+                    : c.outputPath;
+                if (startRecording(path, true))
+                    lastStatusMessage_ = "Recording -> " + path;
+                else
+                {
+                    lastError_ = "Failed to start recording";
+                    lastStatusMessage_ = lastError_;
+                }
+            }
+        },
+        [this](const cmd::ExportAudio& c)
+        {
+            const auto res = exportToWav(c.outputPath, c.format);
+            if (res.ok)
+                lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + c.outputPath;
+            else
+            {
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+            }
         }
     }, cmd);
 }
@@ -1031,6 +1246,17 @@ size_t ProjectState::reapTrashQueue()
                 ++reaped;
             }
         }
+        else if (retired.kind == RetiredKind::PlaylistPlan)
+        {
+            const auto it = std::find_if(livePlaylistPlans_.begin(), livePlaylistPlans_.end(), [&](const auto& p) {
+                return p.get() == retired.ptr;
+            });
+            if (it != livePlaylistPlans_.end())
+            {
+                livePlaylistPlans_.erase(it);
+                ++reaped;
+            }
+        }
         else if (retired.kind == RetiredKind::PluginNodePtr)
         {
             const auto it = std::find_if(livePlugins_.begin(), livePlugins_.end(), [&](const auto& p) {
@@ -1080,6 +1306,8 @@ bool ProjectState::rebuildAndPushPlan()
 
 void ProjectState::rebuildAndPushNoteSchedule()
 {
+    syncActivePatternFromChannels();
+
     std::vector<PianoRollClip> clips;
     clips.reserve(channels_.size());
     for (const auto& ch : channels_)
@@ -1093,6 +1321,161 @@ void ProjectState::rebuildAndPushNoteSchedule()
     ac.type = AudioCommandType::SwapNoteSchedule;
     ac.ptrValue = rawPtr;
     engine_.commandQueue().tryPush(ac);
+
+    if (!playlist_.clips().empty())
+        rebuildAndPushPlaylistPlan();
+}
+
+void ProjectState::rebuildAndPushPlaylistPlan()
+{
+    syncActivePatternFromChannels();
+    auto plan = compilePlaylistPlan(playlist_, patterns_, channelCount());
+    CompiledPlaylistPlan* rawPtr = plan.get();
+    livePlaylistPlans_.push_back(std::move(plan));
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::SwapPlaylistPlan;
+    ac.ptrValue = rawPtr;
+    engine_.commandQueue().tryPush(ac);
+}
+
+bool ProjectState::addMixerSend(int fromNode, int toNode, float gainDb, SendTapPoint tapPoint)
+{
+    if (fromNode < 1 || fromNode > kNumMixerInserts || toNode < 0 || toNode > kNumMixerInserts)
+    {
+        lastError_ = "Invalid send node index";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    auto backupEdges = mixerEdges_;
+    std::erase_if(mixerEdges_, [=](const MixerEdgeSpec& e) {
+        return e.fromNode == fromNode && e.toNode == toNode && e.tapPoint == tapPoint;
+    });
+    const float gainLin = (tapPoint == SendTapPoint::Sidechain) ? 1.0f : dbToLinear(std::clamp(gainDb, -60.0f, 6.0f));
+    mixerEdges_.push_back(MixerEdgeSpec{fromNode, toNode, gainLin, tapPoint});
+
+    if (!rebuildAndPushPlan())
+    {
+        mixerEdges_ = std::move(backupEdges);
+        return false;
+    }
+    return true;
+}
+
+void ProjectState::selectPattern(int patternIndex, const std::string& name)
+{
+    const int idx = std::clamp(patternIndex, 0, kMaxPatterns - 1);
+    syncActivePatternFromChannels();
+    while (static_cast<int>(patterns_.size()) <= idx)
+    {
+        PatternData pd;
+        pd.name = "Pattern " + std::to_string(patterns_.size() + 1);
+        pd.lengthSteps = patternLength_;
+        patterns_.push_back(std::move(pd));
+    }
+    activePatternIndex_ = idx;
+    if (!name.empty())
+        patterns_[static_cast<std::size_t>(idx)].name = name;
+    syncChannelsFromActivePattern();
+    lastStatusMessage_ = "Selected " + patterns_[static_cast<std::size_t>(idx)].name;
+}
+
+void ProjectState::setTransportMode(TransportMode mode)
+{
+    transportMode_ = mode;
+    if (mode == TransportMode::Song)
+        rebuildAndPushPlaylistPlan();
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::SetTransportMode;
+    ac.intValue = (mode == TransportMode::Song) ? 1 : 0;
+    engine_.commandQueue().tryPush(ac);
+    lastStatusMessage_ = (mode == TransportMode::Song) ? "Transport: SONG" : "Transport: PATTERN";
+}
+
+bool ProjectState::startRecording(const std::string& outputPath, bool spawnWriterThread)
+{
+    if (engine_.recorder().armedInsert() <= 0)
+        engine_.recorder().armInsert(1);
+    const int64_t startTick = static_cast<int64_t>(engine_.telemetry().playheadTick.load(std::memory_order_relaxed));
+    return engine_.recorder().startRecording(outputPath, engine_.sampleRate(), startTick, spawnWriterThread);
+}
+
+CompletedRecording ProjectState::stopRecordingAndImportClip()
+{
+    auto rec = engine_.recorder().stopRecording();
+    if (rec.framesWritten > 0 && !rec.path.empty())
+    {
+        auto decoded = loader_.decodeFileSync(rec.path);
+        if (decoded.ok())
+        {
+            const SampleData* rawPtr = decoded.data.get();
+            sampleCacheByPath_[rec.path] = decoded.data;
+            liveSamples_.push_back(std::move(decoded.data));
+
+            PlaylistClip clip;
+            clip.kind = PlaylistClipKind::Audio;
+            clip.trackIndex = std::clamp(rec.armedInsert - 1, 0, kMaxPlaylistTracks - 1);
+            clip.startTick = rec.startTick;
+            const double sec = static_cast<double>(rawPtr->numFrames) / std::max(1.0, rawPtr->sampleRate);
+            clip.durationTicks = std::max<int64_t>(240, static_cast<int64_t>(std::round(sec * (bpm_ / 60.0) * kPpqn)));
+            clip.samplePath = rec.path;
+            clip.sample = rawPtr;
+            clip.targetInsert = std::clamp(rec.armedInsert, 1, kNumMixerInserts);
+            clip.label = std::filesystem::path(rec.path).filename().string();
+            playlist_.addClip(std::move(clip));
+            rebuildAndPushPlaylistPlan();
+        }
+    }
+    return rec;
+}
+
+ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat format)
+{
+    // Clone current snapshot into an isolated offline AudioEngine + ProjectState
+    // so live playback is never disturbed and the bounce is 100% deterministic.
+    AudioEngine offlineEngine;
+    offlineEngine.prepareToPlay(engine_.sampleRate(), 512);
+    SampleLoader offlineLoader(std::make_unique<ManualSampleExecutor>());
+    ProjectState offlineState(offlineEngine, offlineLoader, false);
+    offlineState.setPluginFactory(pluginFactory_);
+    offlineState.sampleCacheByPath_ = sampleCacheByPath_;
+    for (const auto& kv : sampleCacheByPath_)
+        offlineState.liveSamples_.push_back(kv.second);
+
+    const auto snap = captureSnapshot();
+    offlineState.restoreSnapshot(snap);
+    offlineLoader.pumpExecutor();
+    offlineState.pollSampleLoader();
+
+    const int64_t renderTicks = (transportMode_ == TransportMode::Song)
+        ? playlist_.songEndTick()
+        : static_cast<int64_t>(patternLength_) * static_cast<int64_t>(kTicksPerSixteenth);
+
+    const double seconds = (static_cast<double>(renderTicks) / kPpqn) * (60.0 / std::max(20.0, bpm_));
+    const int totalFrames = std::max(1, static_cast<int>(std::ceil(seconds * offlineEngine.sampleRate())));
+
+    // Start offline transport
+    AudioCommand playCmd;
+    playCmd.type = AudioCommandType::SetTransportPlaying;
+    playCmd.boolValue1 = true;
+    playCmd.boolValue2 = true;
+    offlineEngine.commandQueue().tryPush(playCmd);
+
+    // Compute PDC tail from latest compiled plan
+    int pdcTail = 0;
+    if (!offlineState.livePlans_.empty() && offlineState.livePlans_.back() != nullptr)
+        pdcTail = offlineState.livePlans_.back()->totalMasterLatencySamples;
+
+    ExportOptions opts;
+    opts.outputPath = path;
+    opts.format = format;
+    opts.sampleRate = offlineEngine.sampleRate();
+    opts.blockSize = 512;
+    opts.totalFrames = totalFrames;
+    opts.tailFrames = pdcTail;
+    return OfflineExporter::bounceEngine(offlineEngine, opts);
 }
 
 bool ProjectState::setNodeLatencyForTest(int nodeId, int latencySamples)
@@ -1125,6 +1508,20 @@ ProjectSnapshot ProjectState::captureSnapshot() const
     snap.bpm = bpm_;
     snap.patternLength = patternLength_;
     snap.mixerEdges = mixerEdges_;
+    snap.transportMode = transportMode_;
+    snap.activePatternIndex = activePatternIndex_;
+    snap.patterns = patterns_;
+    if (activePatternIndex_ >= 0 && activePatternIndex_ < static_cast<int>(snap.patterns.size()))
+    {
+        auto& activePat = snap.patterns[static_cast<std::size_t>(activePatternIndex_)];
+        activePat.lengthSteps = patternLength_;
+        for (std::size_t i = 0; i < channels_.size() && i < kMaxChannels; ++i)
+        {
+            activePat.channelSteps[i] = channels_[i].stepMask;
+            activePat.channelPianoRolls[i].setNotes(channels_[i].pianoRoll.notes());
+        }
+    }
+    snap.playlistClips = playlist_.clips();
 
     snap.channels.reserve(channels_.size());
     for (const auto& ch : channels_)
@@ -1368,7 +1765,52 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         mixerFxSlots_[idx] = std::move(newSlots);
     }
 
+    // Restore Phase 3 multi-pattern bank, Playlist clips, and transport mode
+    patterns_ = snapshot.patterns;
+    if (patterns_.empty())
+    {
+        PatternData p1;
+        p1.name = "Pattern 1";
+        p1.lengthSteps = patternLength_;
+        patterns_.push_back(std::move(p1));
+        syncActivePatternFromChannels();
+    }
+    activePatternIndex_ = std::clamp(snapshot.activePatternIndex, 0, static_cast<int>(patterns_.size()) - 1);
+
+    std::vector<PlaylistClip> restoredClips = snapshot.playlistClips;
+    for (auto& cl : restoredClips)
+    {
+        if (cl.kind == PlaylistClipKind::Audio && !cl.samplePath.empty())
+        {
+            auto it = sampleCacheByPath_.find(cl.samplePath);
+            if (it != sampleCacheByPath_.end() && it->second != nullptr)
+            {
+                cl.sample = it->second.get();
+            }
+            else if (std::filesystem::exists(cl.samplePath))
+            {
+                auto decoded = loader_.decodeFileSync(cl.samplePath);
+                if (decoded.ok())
+                {
+                    cl.sample = decoded.data.get();
+                    sampleCacheByPath_[cl.samplePath] = decoded.data;
+                    liveSamples_.push_back(std::move(decoded.data));
+                }
+            }
+        }
+    }
+    playlist_.setClips(std::move(restoredClips));
+
+    transportMode_ = snapshot.transportMode;
+    {
+        AudioCommand acMode;
+        acMode.type = AudioCommandType::SetTransportMode;
+        acMode.intValue = (transportMode_ == TransportMode::Song) ? 1 : 0;
+        engine_.commandQueue().tryPush(acMode);
+    }
+
     rebuildAndPushNoteSchedule();
+    rebuildAndPushPlaylistPlan();
     return rebuildAndPushPlan();
 }
 

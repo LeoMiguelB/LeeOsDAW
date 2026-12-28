@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide walks you through building LeeOsDAW and making your first beat, 808 slide line, and saved project in about 60 seconds.
+This guide walks you through building LeeOsDAW and making your first beat, 808 slide line, Song arrangement, and WAV bounce in about 60 seconds.
 
 ---
 
@@ -36,13 +36,13 @@ cmake --build build -j
 ctest --preset default
 ```
 
-> **Tip — Audio Startup:** LeeOsDAW opens your default audio output at **48 kHz / 128 samples** and automatically connects available MIDI inputs. If no audio device is available (e.g., headless server), it opens cleanly in **Offline** mode—check the bottom-right corner of the Statusline.
+> **Tip — Audio Startup:** LeeOsDAW opens your default audio output (and input when available) at **48 kHz / 128 samples** and automatically connects available MIDI inputs. If no audio device is available (e.g., headless server), it opens cleanly in **Offline** mode—check the bottom-right corner of the Statusline.
 
 ---
 
-## 3. Your First Beat & Melody in 60 Seconds
+## 3. Your First Beat, Arrangement & WAV Bounce in 60 Seconds
 
-When LeeOsDAW opens, you start in **`NORMAL`** mode with 4 pre-wired channels:
+When LeeOsDAW opens, you start in **`NORMAL`** mode, **`Pattern`** transport mode, on **Pattern 1**, with 4 pre-wired channels:
 
 | Channel | Name | Default Mixer Insert | Cut Self |
 | :---: | :--- | :---: | :---: |
@@ -94,13 +94,39 @@ Want to duplicate a 4-step rhythm across the whole bar?
 
 > **Made a mistake?** Press **`u`** to undo at any time, or **`Ctrl-r`** to redo!
 
-### Step 6: Load Plugins & Mix Levels
-Want to add a synth or effects? Scan your system plugins once (safely out-of-process):
+### Step 6: Arrange a Song on the Playlist (`ga` & `Ctrl-t`)
+Ready to turn your loop into a real track?
+1. Create a second pattern for a variation or fill:
+   ```text
+   :pat 2 "Drum Fill"
+   ```
+   Program a quick snare fill on Pattern 2, then switch back with `:pat 1`.
+2. Press **`ga`** (or run `:playlist`) to open and focus the **16-track Playlist**.
+3. Place Pattern 1 across bars 1–3 by pressing `Enter`, `l`, `Enter`, `l`, `Enter`, or place clips directly via Ex commands:
+   ```text
+   :clip pat 1 1 1 3
+   :clip pat 1 4 2 1
+   ```
+4. Want to drop in a vocal chop or drum loop and lock it to your tempo? Place an Audio clip and turn on real-time **STFT Stretch**:
+   ```text
+   :clip audio 2 1 /path/to/loop.wav ins5
+   :stretch 3 on 1.0 0 128
+   ```
+5. Add a smooth volume fade-in on Insert 5 across Bars 1–2:
+   ```text
+   :auto 3 1 2 ins5 0.0 1.0
+   ```
+6. Press **`Ctrl-t`** (or run `:mode song`) to switch from **Pattern** mode to **Song** mode, then hit **`Space`** to play your full arrangement!
+
+### Step 7: Load Plugins, Sends & Mix Levels
+Want to add a synth, reverb send, or sidechain ducking? Scan your system plugins once (safely out-of-process):
 ```text
 :scan
 :add Lead
 :plugin 5 Surge
-:fx ins1 Compressor
+:fx ins10 Reverb
+:send ins2 ins10 -6.0 post
+:sidechain ins1 ins4
 ```
 To open a plugin's native GUI window, highlight its channel or mixer strip and press **`go`**. Or press **`/`** to open the **Fuzzy Palette** and jump straight to any plugin, parameter, sample, or action!
 
@@ -111,19 +137,24 @@ To mix levels:
 4. Use `[` and `]` to pan left and right.
 5. Press `m` to mute or `s` to solo the selected strip.
 
-### Step 7: Jam Live on Your Keyboard (`P`) or MIDI Controller
-1. Focus any channel (sampler or CLAP/VST3/LV2 synth) and press **`P`** (`Shift+p`) to enter **`PLAY`** mode.
-2. Play notes on your QWERTY keyboard (`z`–`,` for C4–C5, `q`–`i` for C5–C6) right over your looping beat!
-3. Press **`Esc`** when finished to return to `NORMAL` mode.
-
-> **Have a MIDI keyboard?** Just play it! Hardware MIDI is always live in every mode and triggers whichever channel your cursor is currently on.
-
-### Step 8: Save Your Project & Quit Cleanly
-Save your entire session (samples, Piano Roll notes, mixer routing, and plugin states) to a `.leeos` JSON file:
-```text
-:w my_first_beat.leeos
-```
-Next time you open LeeOsDAW, reload it with `:e my_first_beat.leeos`. When you're done, type `:q` (or `:quit`) and hit `Enter`.
+### Step 8: Jam Live, Record a Take & Bounce to WAV
+- **Jam Live (`P` or MIDI):** Focus any channel and press **`P`** (`Shift+p`) to play notes on your QWERTY keyboard (`z`–`,` for C4–C5, `q`–`i` for C5–C6). Press **`Esc`** when done. Hardware MIDI keyboards work live in every mode!
+- **Record Live Audio (`:arm` & `:rec`):** Arm an insert and record a take straight into your Playlist:
+  ```text
+  :arm ins6
+  :rec vocal_take1.wav
+  ```
+  Run `:rec` again to stop—your recorded WAV is automatically added as an Audio clip on the Playlist.
+- **Export Your Finished Track (`:export`):** Bounce your entire Song (or active Pattern) offline:
+  ```text
+  :export my_song_master.wav 32f
+  :export my_song_cd.wav 16b
+  ```
+- **Save & Quit (`:w` / `:q`):** Save your entire session (all 64 patterns, Playlist clips, Stretch settings, sends/sidechain, and plugin states) to a `.leeos` JSON file:
+  ```text
+  :w my_first_song.leeos
+  :q
+  ```
 
 ---
 
@@ -138,8 +169,8 @@ Prefer clicking? Everything you just did has a direct mouse action:
 | Toggle Step | Click any step cell in the Channel Rack |
 | Mute / Solo / Cut Self | Click **M**, **S**, or **C** on a Channel row (or **M** / **S** on a Mixer strip) |
 | Adjust Volume | Click & drag any Mixer fader vertically |
-| Switch Pane Focus | Click anywhere inside the Channel Rack, Piano Roll, Browser, or Mixer pane |
+| Switch Pane Focus | Click anywhere inside the Channel Rack, Piano Roll, Playlist, Browser, or Mixer pane |
 
 ---
 
-**Next up:** [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Wiki Home](Home.md)
+**Next up:** [Modes & Keybindings](Modes-and-Keybindings.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Recording & Export](Recording-and-Export.md) | [Wiki Home](Home.md)

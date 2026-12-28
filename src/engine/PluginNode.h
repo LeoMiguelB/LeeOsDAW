@@ -73,6 +73,8 @@ struct PluginEventSlice
 {
     const PluginEvent* events = nullptr;
     int count = 0;
+    const float* sidechainL = nullptr;
+    const float* sidechainR = nullptr;
 };
 
 class IPluginNode

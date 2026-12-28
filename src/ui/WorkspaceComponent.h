@@ -11,6 +11,7 @@
 #include "ui/FuzzyPaletteOverlay.h"
 #include "ui/MixerPane.h"
 #include "ui/PianoRollPane.h"
+#include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
 #include "ui/StatuslineBar.h"
 #include "ui/TransportBar.h"
@@ -43,6 +44,7 @@ public:
     void simulateStepClick(int channel, int step);
     void simulateMixerFaderDrag(int stripIndex, float gainDb);
     void simulatePianoRollClick(int64_t tick, int midiNote);
+    void simulatePlaylistClick(int trackIndex, int64_t startTick);
     bool activateFuzzyPaletteSelection();
 
     void refreshViews();
@@ -72,6 +74,7 @@ private:
     BrowserPane browserPane_;
     ChannelRackPane channelRackPane_;
     PianoRollPane pianoRollPane_;
+    PlaylistPane playlistPane_;
     MixerPane mixerPane_;
     StatuslineBar statuslineBar_;
     FuzzyPaletteOverlay fuzzyPalette_;

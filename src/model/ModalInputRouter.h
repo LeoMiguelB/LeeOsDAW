@@ -16,12 +16,15 @@ struct GridContext
     int patternLength = 16;
     std::function<bool(int ch, int step)> readStep;
 
-    // Phase 2 optional context (defaults preserve Phase 1 behavior identically)
+    // Phase 2/3 optional context (defaults preserve Phase 1/2 behavior identically)
     bool pianoRollVisible = false;
     bool browserVisible = false;
+    bool playlistVisible = false;
     int64_t gridSnapTicks = 240; // 1/16th note at 960 PPQN
+    int64_t playlistSnapTicks = kTicksPerBar;
     int browserItemCount = 0;
     std::function<PianoRollYankBuffer(int ch, int64_t minTick, int64_t maxTick, int minNote, int maxNote)> yankPianoRollNotes;
+    std::function<PlaylistYankBuffer(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick)> yankPlaylistClips;
 };
 
 class ModalInputRouter
@@ -41,6 +44,7 @@ public:
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const YankBuffer& yankBuffer() const noexcept { return yankBuffer_; }
     const PianoRollYankBuffer& pianoRollYankBuffer() const noexcept { return prYankBuffer_; }
+    const PlaylistYankBuffer& playlistYankBuffer() const noexcept { return plYankBuffer_; }
     bool ctrlWPending() const noexcept { return ctrlWPending_; }
     bool gPrefixPending() const noexcept { return gPrefixPending_; }
 
@@ -73,6 +77,7 @@ private:
     VisualSelection visual_;
     YankBuffer yankBuffer_;
     PianoRollYankBuffer prYankBuffer_;
+    PlaylistYankBuffer plYankBuffer_;
     std::string pendingCountStr_;
     int pendingCount_ = 0;
     bool ctrlWPending_ = false;

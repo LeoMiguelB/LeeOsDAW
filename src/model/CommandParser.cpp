@@ -533,6 +533,193 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::ToggleBrowser{std::move(dir)}, {}};
     }
 
+    // Phase 3 Ex-commands
+    if (cmdName == "pat")
+    {
+        if (tokens.size() < 2)
+            return {std::nullopt, "Usage: :pat <1..64> [name]"};
+        int pat1Based = 0;
+        if (!parseInt(tokens[1], pat1Based) || pat1Based < 1 || pat1Based > kMaxPatterns)
+            return {std::nullopt, "Pattern index must be in [1, 64]"};
+        std::string name;
+        for (size_t i = 2; i < tokens.size(); ++i)
+        {
+            if (i > 2) name.push_back(' ');
+            name += tokens[i];
+        }
+        return {cmd::SelectPattern{pat1Based - 1, std::move(name)}, {}};
+    }
+
+    if (cmdName == "mode")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :mode <pat|song>"};
+        const std::string arg = toLowerAscii(tokens[1]);
+        if (arg == "pat" || arg == "pattern")
+            return {cmd::SetTransportMode{TransportMode::Pattern, false}, {}};
+        if (arg == "song" || arg == "playlist")
+            return {cmd::SetTransportMode{TransportMode::Song, false}, {}};
+        return {std::nullopt, "Mode must be pat or song"};
+    }
+
+    if (cmdName == "playlist")
+    {
+        if (tokens.size() != 1)
+            return {std::nullopt, "Usage: :playlist"};
+        return {cmd::TogglePlaylist{}, {}};
+    }
+
+    if (cmdName == "clip")
+    {
+        if (tokens.size() < 5)
+            return {std::nullopt, "Usage: :clip pat <track> <bar> <patIdx> [bars] | :clip audio <track> <bar> <path> [ins]"};
+        const std::string kind = toLowerAscii(tokens[1]);
+        int track1 = 0, bar1 = 0;
+        if (!parseInt(tokens[2], track1) || track1 < 1 || track1 > kMaxPlaylistTracks)
+            return {std::nullopt, "Track must be in [1, 16]"};
+        if (!parseInt(tokens[3], bar1) || bar1 < 1 || bar1 > 999)
+            return {std::nullopt, "Bar must be >= 1"};
+        const int64_t startTick = static_cast<int64_t>(bar1 - 1) * kTicksPerBar;
+
+        if (kind == "pat")
+        {
+            int pat1 = 0;
+            if (!parseInt(tokens[4], pat1) || pat1 < 1 || pat1 > kMaxPatterns)
+                return {std::nullopt, "Pattern index must be in [1, 64]"};
+            int bars = 1;
+            if (tokens.size() >= 6 && (!parseInt(tokens[5], bars) || bars < 1 || bars > 256))
+                return {std::nullopt, "Bars must be in [1, 256]"};
+            return {cmd::TogglePlaylistClip{track1 - 1, startTick, static_cast<int64_t>(bars) * kTicksPerBar, pat1 - 1}, {}};
+        }
+        if (kind == "audio")
+        {
+            int ins = 1;
+            if (tokens.size() >= 6 && !parseInsertOrMaster(tokens[5], ins, true))
+                return {std::nullopt, "Target insert must be master or ins1..ins16"};
+            return {cmd::AddAudioClip{track1 - 1, startTick, tokens[4], ins}, {}};
+        }
+        return {std::nullopt, "Clip kind must be pat or audio"};
+    }
+
+    if (cmdName == "auto")
+    {
+        if (tokens.size() != 7)
+            return {std::nullopt, "Usage: :auto <track> <bar> <bars> <insN|master> <startVal> <endVal>"};
+        int track1 = 0, bar1 = 0, bars = 0, nodeId = 0;
+        double v0 = 0.0, v1 = 0.0;
+        if (!parseInt(tokens[1], track1) || track1 < 1 || track1 > kMaxPlaylistTracks)
+            return {std::nullopt, "Track must be in [1, 16]"};
+        if (!parseInt(tokens[2], bar1) || bar1 < 1)
+            return {std::nullopt, "Bar must be >= 1"};
+        if (!parseInt(tokens[3], bars) || bars < 1 || bars > 256)
+            return {std::nullopt, "Bars must be in [1, 256]"};
+        if (!parseInsertOrMaster(tokens[4], nodeId, true))
+            return {std::nullopt, "Target must be ins1..ins16 or master"};
+        if (!parseDouble(tokens[5], v0) || !parseDouble(tokens[6], v1) || v0 < 0.0 || v0 > 1.0 || v1 < 0.0 || v1 > 1.0)
+            return {std::nullopt, "Automation values must be in [0.0, 1.0]"};
+        return {cmd::AddAutomationClip{
+            track1 - 1,
+            static_cast<int64_t>(bar1 - 1) * kTicksPerBar,
+            static_cast<int64_t>(bars) * kTicksPerBar,
+            AutomationTargetKind::MixerGainDb,
+            nodeId,
+            static_cast<float>(v0),
+            static_cast<float>(v1)}, {}};
+    }
+
+    if (cmdName == "stretch")
+    {
+        if (tokens.size() < 3 || tokens.size() > 6)
+            return {std::nullopt, "Usage: :stretch <clipId> <on|off> [ratio] [semitones] [origBpm]"};
+        int clipId = 0;
+        if (!parseInt(tokens[1], clipId) || clipId < 1)
+            return {std::nullopt, "Clip ID must be >= 1"};
+        const std::string enStr = toLowerAscii(tokens[2]);
+        if (enStr != "on" && enStr != "off")
+            return {std::nullopt, "Stretch mode must be on or off"};
+        double ratio = 1.0, semi = 0.0, origBpm = 0.0;
+        if (tokens.size() >= 4 && (!parseDouble(tokens[3], ratio) || ratio < 0.25 || ratio > 4.0))
+            return {std::nullopt, "Stretch ratio must be in [0.25, 4.0]"};
+        if (tokens.size() >= 5 && (!parseDouble(tokens[4], semi) || semi < -24.0 || semi > 24.0))
+            return {std::nullopt, "Pitch semitones must be in [-24, +24]"};
+        if (tokens.size() >= 6 && (!parseDouble(tokens[5], origBpm) || origBpm < 0.0 || origBpm > 999.0))
+            return {std::nullopt, "Original BPM must be in [0, 999]"};
+        return {cmd::SetClipStretch{
+            static_cast<uint32_t>(clipId),
+            enStr == "on",
+            static_cast<float>(ratio),
+            static_cast<float>(semi),
+            origBpm}, {}};
+    }
+
+    if (cmdName == "send")
+    {
+        if (tokens.size() < 4 || tokens.size() > 5)
+            return {std::nullopt, "Usage: :send <insU> <insV|master> <gainDb> [pre|post]"};
+        int fromNode = 0, toNode = 0;
+        double gainDb = 0.0;
+        if (!parseInsertOrMaster(tokens[1], fromNode, false))
+            return {std::nullopt, "Source must be ins1..ins16"};
+        if (!parseInsertOrMaster(tokens[2], toNode, true))
+            return {std::nullopt, "Destination must be ins1..ins16 or master"};
+        if (!parseDouble(tokens[3], gainDb) || gainDb < -60.0 || gainDb > 6.0)
+            return {std::nullopt, "Send gain must be in [-60.0, +6.0] dB"};
+        SendTapPoint tap = SendTapPoint::PostFader;
+        if (tokens.size() == 5)
+        {
+            const std::string t = toLowerAscii(tokens[4]);
+            if (t == "pre") tap = SendTapPoint::PreFader;
+            else if (t == "post") tap = SendTapPoint::PostFader;
+            else return {std::nullopt, "Send tap must be pre or post"};
+        }
+        return {cmd::AddMixerSend{fromNode, toNode, static_cast<float>(gainDb), tap}, {}};
+    }
+
+    if (cmdName == "sidechain")
+    {
+        if (tokens.size() != 3)
+            return {std::nullopt, "Usage: :sidechain <insU> <insV>"};
+        int fromNode = 0, toNode = 0;
+        if (!parseInsertOrMaster(tokens[1], fromNode, false) || !parseInsertOrMaster(tokens[2], toNode, false))
+            return {std::nullopt, "Sidechain source and destination must be ins1..ins16"};
+        return {cmd::AddMixerSend{fromNode, toNode, 0.0f, SendTapPoint::Sidechain}, {}};
+    }
+
+    if (cmdName == "arm")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :arm <ins1..ins16|off>"};
+        const std::string arg = toLowerAscii(tokens[1]);
+        if (arg == "off" || arg == "0")
+            return {cmd::ArmMixerInsert{0}, {}};
+        int ins = 0;
+        if (!parseInsertOrMaster(arg, ins, false))
+            return {std::nullopt, "Arm target must be ins1..ins16 or off"};
+        return {cmd::ArmMixerInsert{ins}, {}};
+    }
+
+    if (cmdName == "rec")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :rec [path]"};
+        return {cmd::ToggleRecording{tokens.size() == 2 ? tokens[1] : std::string{}}, {}};
+    }
+
+    if (cmdName == "export")
+    {
+        if (tokens.size() < 2 || tokens.size() > 3)
+            return {std::nullopt, "Usage: :export <path> [32f|16b]"};
+        ExportFormat fmt = ExportFormat::Wav32Float;
+        if (tokens.size() == 3)
+        {
+            const std::string f = toLowerAscii(tokens[2]);
+            if (f == "32f") fmt = ExportFormat::Wav32Float;
+            else if (f == "16b") fmt = ExportFormat::Wav16PcmTpdf;
+            else return {std::nullopt, "Export format must be 32f or 16b"};
+        }
+        return {cmd::ExportAudio{tokens[1], fmt}, {}};
+    }
+
     return {std::nullopt, "Unknown command: " + tokens[0]};
 }
 

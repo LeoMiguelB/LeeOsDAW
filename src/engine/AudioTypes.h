@@ -15,12 +15,19 @@ struct MidiNoteEvent
     int sampleOffset = 0;
 };
 
+enum class TransportMode : uint8_t
+{
+    Pattern = 0,
+    Song = 1
+};
+
 enum class RetiredKind : uint8_t
 {
     CompiledPlan,
     SampleDataPtr,
     NoteSchedule,
-    PluginNodePtr
+    PluginNodePtr,
+    PlaylistPlan
 };
 
 struct RetiredPtr
@@ -33,6 +40,8 @@ enum class AudioCommandType : uint8_t
 {
     SwapPlan,
     SwapNoteSchedule,
+    SwapPlaylistPlan,
+    SetTransportMode,
     SetChannelSteps,
     SetPatternLength,
     SetChannelSample,
