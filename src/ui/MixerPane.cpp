@@ -55,6 +55,15 @@ void MixerPane::updateViewState(const ProjectState& state,
         s.peakL = telemetry.peakLeft[static_cast<size_t>(i)].load(std::memory_order_relaxed);
         s.peakR = telemetry.peakRight[static_cast<size_t>(i)].load(std::memory_order_relaxed);
         s.fxCount = static_cast<int>(fxSlots[static_cast<size_t>(i)].size());
+        s.hasCrashedFx = false;
+        for (const auto& fx : fxSlots[static_cast<size_t>(i)])
+        {
+            if (fx.plugin != nullptr && fx.plugin->healthState() == PluginHealthState::Crashed)
+            {
+                s.hasCrashedFx = true;
+                break;
+            }
+        }
     }
 
     isFocused_ = (router.focusedPane() == FocusedPane::Mixer);
@@ -135,8 +144,9 @@ void MixerPane::paint(juce::Graphics& g)
         std::string info = (activeStrip == 0 ? "MASTER" : ("INS " + std::to_string(activeStrip)))
                          + " | Vol: " + formatDb(as.gainDb)
                          + " | Pan: " + formatPan(as.pan)
-                         + " | FX: " + std::to_string(as.fxCount);
-        g.setColour((draggingStrip_ >= 0 || isFocused_) ? theme::kAccent : theme::kTextMuted);
+                         + " | FX: " + std::to_string(as.fxCount)
+                         + (as.hasCrashedFx ? " [CRASHED - press gr to reload]" : "");
+        g.setColour(as.hasCrashedFx ? theme::kError : ((draggingStrip_ >= 0 || isFocused_) ? theme::kAccent : theme::kTextMuted));
         g.setFont(juce::FontOptions(11.5f));
         g.drawText(info, 80, 0, std::max(40, getWidth() - 90), kHeaderHeight,
                    juce::Justification::centredRight, true);
@@ -150,8 +160,10 @@ void MixerPane::paint(juce::Graphics& g)
         g.setColour(theme::kBgHeader);
         g.fillRoundedRectangle(r.toFloat(), 4.0f);
 
-        const std::string label = (i == 0) ? "M" : std::to_string(i);
-        g.setColour(i == 0 ? theme::kAccent : theme::kTextPrimary);
+        const std::string label = s.hasCrashedFx
+            ? ((i == 0 ? "M" : std::to_string(i)) + "!")
+            : (i == 0 ? "M" : std::to_string(i));
+        g.setColour(s.hasCrashedFx ? theme::kError : (i == 0 ? theme::kAccent : theme::kTextPrimary));
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.drawText(label, r.getX(), r.getY() + 4, r.getWidth(), 18, juce::Justification::centred);
 
@@ -201,7 +213,12 @@ void MixerPane::paint(juce::Graphics& g)
         g.setColour(theme::kAccent);
         g.fillRect(panX, panY - 2, 4, 8);
 
-        if (isFocused_ && i == selectedStrip_)
+        if (s.hasCrashedFx)
+        {
+            g.setColour(theme::kError);
+            g.drawRoundedRectangle(r.toFloat(), 4.0f, 2.0f);
+        }
+        else if (isFocused_ && i == selectedStrip_)
         {
             g.setColour(theme::kCursorBorder);
             g.drawRoundedRectangle(r.toFloat(), 4.0f, 2.0f);

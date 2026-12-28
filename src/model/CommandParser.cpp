@@ -720,6 +720,40 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::ExportAudio{tokens[1], fmt}, {}};
     }
 
+    if (cmdName == "sandbox")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :sandbox <per-plugin|shared|off>"};
+        const std::string modeStr = toLowerAscii(tokens[1]);
+        if (modeStr == "per-plugin" || modeStr == "per_plugin")
+            return {cmd::SetSandboxMode{SandboxMode::PerPlugin}, {}};
+        if (modeStr == "shared")
+            return {cmd::SetSandboxMode{SandboxMode::Shared}, {}};
+        if (modeStr == "off")
+            return {cmd::SetSandboxMode{SandboxMode::Off}, {}};
+        return {std::nullopt, "Sandbox mode must be per-plugin, shared, or off"};
+    }
+
+    if (cmdName == "reload")
+    {
+        if (tokens.size() == 1)
+            return {cmd::ReloadPlugin{{}, 0, true}, {}};
+        if (tokens.size() > 3)
+            return {std::nullopt, "Usage: :reload [ch|insN|master [slot]]"};
+        CommandTarget target;
+        if (!parseCommandTarget(tokens[1], target))
+            return {std::nullopt, "Invalid target (expected <ch>, ins<1..16>, or master)"};
+        int zeroBasedSlot = 0;
+        if (tokens.size() == 3)
+        {
+            int slot1Based = 0;
+            if (!parseInt(tokens[2], slot1Based) || slot1Based < 0 || slot1Based > kMaxFxSlotsPerInsert)
+                return {std::nullopt, "Slot must be 0 (instrument) or 1..8 (FX slot)"};
+            zeroBasedSlot = (slot1Based > 0) ? (slot1Based - 1) : 0;
+        }
+        return {cmd::ReloadPlugin{target, zeroBasedSlot, false}, {}};
+    }
+
     return {std::nullopt, "Unknown command: " + tokens[0]};
 }
 

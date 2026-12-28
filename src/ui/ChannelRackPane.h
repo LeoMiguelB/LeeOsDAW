@@ -40,6 +40,7 @@ private:
         bool solo = false;
         bool cutSelf = false;
         int targetInsert = 0;
+        bool instrumentCrashed = false;
     };
 
     static constexpr int kHeaderHeight = 28;

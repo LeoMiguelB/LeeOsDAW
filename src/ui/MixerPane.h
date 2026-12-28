@@ -41,6 +41,7 @@ private:
         float peakL = 0.0f;
         float peakR = 0.0f;
         int fxCount = 0;
+        bool hasCrashedFx = false;
     };
 
     static constexpr int kHeaderHeight = 28;

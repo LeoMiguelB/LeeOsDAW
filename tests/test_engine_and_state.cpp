@@ -1,6 +1,9 @@
 #include "TestHelpers.h"
 #include "engine/AudioEngine.h"
 #include "engine/SampleLoader.h"
+#include "engine/IPluginHostTransport.h"
+#include "engine/OutOfProcessPluginNode.h"
+#include "engine/TestPluginNode.h"
 #include "model/ProjectState.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -263,4 +266,58 @@ TEST_CASE("ProjectState dispatches commands, rejects DAG cycles, and reaps trash
     std::error_code ec;
     std::filesystem::remove(tmpWav1, ec);
     std::filesystem::remove(tmpWav2, ec);
+}
+
+TEST_CASE("ProjectState sandbox policy, crash health polling, and state-cached reload", "[model][state][plugin_sandbox]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::PerPlugin);
+    state.applyCommand(leeos::cmd::SetSandboxMode{leeos::SandboxMode::Shared});
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::Shared);
+    state.applyCommand(leeos::cmd::SetSandboxMode{leeos::SandboxMode::Off});
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::Off);
+    state.applyCommand(leeos::cmd::SetSandboxMode{leeos::SandboxMode::PerPlugin});
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::PerPlugin);
+
+    std::vector<std::shared_ptr<leeos::MockPluginHostTransport>> mocks;
+    state.sandboxManager().setTransportFactory([&mocks]() -> std::shared_ptr<leeos::IPluginHostTransport> {
+        auto m = std::make_shared<leeos::MockPluginHostTransport>();
+        mocks.push_back(m);
+        return m;
+    });
+    state.sandboxManager().setSandboxTestPlugins(true);
+
+    leeos::PluginDescriptor desc{};
+    desc.id = "test:sandbox_inst";
+    desc.name = "SandboxedSynth";
+    desc.vendor = "Test";
+    desc.path = "builtin";
+    desc.format = leeos::PluginFormat::Test;
+    desc.isInstrument = true;
+    desc.numInputs = 0;
+    desc.numOutputs = 2;
+
+    auto loaded = state.sandboxManager().loadPlugin(desc, 48000.0, 128);
+    REQUIRE(loaded.ok());
+    REQUIRE(state.setChannelInstrumentPlugin(0, loaded.plugin));
+    REQUIRE(mocks.size() == 1u);
+
+    auto* oop = dynamic_cast<leeos::OutOfProcessPluginNode*>(state.channels()[0].instrumentPlugin);
+    REQUIRE(oop != nullptr);
+    REQUIRE(oop->loadStateBytes({11u, 22u, 33u}));
+
+    mocks[0]->injectCrashNow(11);
+    auto summary = state.pollPluginHealth();
+    REQUIRE(summary.crashedNodes.size() == 1u);
+    REQUIRE(state.lastError().find("CRASHED") != std::string::npos);
+
+    REQUIRE(state.reloadPlugin(leeos::CommandTarget{leeos::TargetKind::Channel, 0}, 0, false));
+    REQUIRE(state.lastError().empty());
+    REQUIRE(oop->healthState() == leeos::PluginHealthState::Healthy);
+    REQUIRE(mocks.size() == 2u);
+    REQUIRE(mocks[1]->storedState(0u) == std::vector<uint8_t>({11u, 22u, 33u}));
 }

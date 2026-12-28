@@ -66,6 +66,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Toggle FX Bypass** | `:bypass <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` |
 | **Remove FX** | `:rmfx <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` |
 | **Set Plugin Param** | `:param <target> <slot> <param> <val>` | `slot`: `0` (instrument) or `1..8` (FX); `val`: `0.0` .. `1.0` |
+| **Plugin Sandbox Mode** | `:sandbox <per-plugin\|shared\|off>` | Default `per-plugin` (applies to newly loaded plugins) |
+| **Reload Plugin** | `:reload [target [slot]]` | Focused target if omitted, or `<ch>`, `ins1..ins16`, `master` |
 
 ### Panes, Project Files & App
 | Command | Syntax | Valid Ranges / Values |
@@ -466,6 +468,39 @@ Sets any plugin parameter to a normalized value between `0.0` and `1.0` without 
 :param 5 0 Cutoff 0.65            # Channel 5 instrument: Cutoff -> 0.65
 :param ins1 1 Threshold 0.4       # Insert 1, FX slot 1: Threshold -> 0.40
 :param master 1 "Output Gain" 0.8 # Master, FX slot 1: Output Gain -> 0.80
+```
+
+---
+
+### `:sandbox` — Configure Out-of-Process Plugin Isolation
+```text
+:sandbox <per-plugin | shared | off>
+```
+Sets the isolation policy for newly loaded live plugins:
+- **`per-plugin`** (default): One isolated `leeos_plugin_host` subprocess per plugin instance.
+- **`shared`**: One shared `leeos_plugin_host` subprocess across sandboxed plugins (lower RAM; crashes still never kill LeeOsDAW).
+- **`off`**: Legacy in-process hosting (zero IPC overhead).
+
+**Examples:**
+```text
+:sandbox per-plugin
+:sandbox shared
+:sandbox off
+```
+
+---
+
+### `:reload` — Respawn a Crashed or Active Sandboxed Plugin
+```text
+:reload [ch | ins1..ins16 | master [slot]]
+```
+Spawns a replacement worker for the specified plugin (or the currently focused Channel Rack / Mixer slot when omitted) and restores its last cached state bytes. Equivalent to **`gr`** in `NORMAL` mode.
+
+**Examples:**
+```text
+:reload
+:reload 1
+:reload ins1 1
 ```
 
 ---

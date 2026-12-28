@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/PluginNode.h"
+#include "engine/PluginSandboxManager.h"
 
 #include <filesystem>
 #include <map>
@@ -80,9 +81,15 @@ public:
         std::string_view query,
         std::optional<bool> requireInstrument = std::nullopt) const;
 
+    void setSandboxManager(PluginSandboxManager* mgr) noexcept { sandboxManager_ = mgr; }
+    PluginSandboxManager* sandboxManager() const noexcept { return sandboxManager_; }
+
     PluginLoadResult instantiate(const PluginDescriptor& desc,
                                  double sampleRate,
                                  int maxBlockSize) const;
+    PluginLoadResult instantiateInProcess(const PluginDescriptor& desc,
+                                          double sampleRate,
+                                          int maxBlockSize) const;
 
     bool loadCacheFromDisk();
     bool saveCacheToDisk() const;
@@ -99,6 +106,7 @@ private:
     std::vector<PluginDescriptor> plugins_;
     std::set<std::string> blacklist_;
     std::map<std::string, int> testLatencies_;
+    PluginSandboxManager* sandboxManager_ = nullptr;
 };
 
 } // namespace leeos

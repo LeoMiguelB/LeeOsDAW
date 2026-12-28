@@ -160,3 +160,26 @@ TEST_CASE("Logger crash handler install and uninstall are idempotent", "[logger]
     logger.uninstallCrashHandlers();
     logger.uninstallCrashHandlers();
 }
+
+TEST_CASE("Logger logs plugin worker timeout and crash RT diagnostics", "[logger][rt]")
+{
+    TempLogDirGuard guard("plugin_worker_rt");
+    auto& logger = leeos::Logger::instance();
+    REQUIRE(logger.init(guard.dir, 3));
+    (void)logger.drainRtEvents();
+
+    {
+        leeos::test::RtAllocGuard allocGuard;
+        REQUIRE(logger.pushRtEvent(
+            leeos::RtDiagEvent{leeos::RtDiagKind::PluginWorkerTimeout, 1, 2000}));
+        REQUIRE(logger.pushRtEvent(
+            leeos::RtDiagEvent{leeos::RtDiagKind::PluginWorkerCrashed, 1, 11}));
+        REQUIRE(allocGuard.allocations() == 0);
+    }
+
+    REQUIRE(logger.drainRtEvents() == 2);
+
+    const std::string content = readFileText(guard.dir / "leeosdaw.log");
+    REQUIRE(content.find("PluginWorkerTimeout (code=1, detail=2000)") != std::string::npos);
+    REQUIRE(content.find("PluginWorkerCrashed (code=1, detail=11)") != std::string::npos);
+}

@@ -48,6 +48,7 @@ public:
     bool activateFuzzyPaletteSelection();
 
     void refreshViews();
+    void pollPluginHealth();
     void setOnQuitCallback(std::function<void()> cb);
 
     const ModalInputRouter& router() const noexcept { return router_; }
@@ -80,6 +81,7 @@ private:
     StatuslineBar statuslineBar_;
     FuzzyPaletteOverlay fuzzyPalette_;
     IPluginNode* activeEditorPlugin_ = nullptr;
+    IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
 };
 

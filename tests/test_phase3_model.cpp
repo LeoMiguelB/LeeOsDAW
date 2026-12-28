@@ -141,6 +141,8 @@ TEST_CASE("CommandParser and ModalInputRouter Phase 3 grammar and 100,000-keystr
     REQUIRE(std::holds_alternative<cmd::ArmMixerInsert>(*CommandParser::parse(":arm ins1").command));
     REQUIRE(std::holds_alternative<cmd::ToggleRecording>(*CommandParser::parse(":rec /tmp/take.wav").command));
     REQUIRE(std::holds_alternative<cmd::ExportAudio>(*CommandParser::parse(":export /tmp/mix.wav 16b").command));
+    REQUIRE(std::holds_alternative<cmd::SetSandboxMode>(*CommandParser::parse(":sandbox per-plugin").command));
+    REQUIRE(std::holds_alternative<cmd::ReloadPlugin>(*CommandParser::parse(":reload").command));
 
     ModalInputRouter router;
     GridContext ctx;

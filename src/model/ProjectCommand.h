@@ -3,6 +3,7 @@
 #include "engine/AudioTypes.h"
 #include "engine/MixerDag.h"
 #include "engine/OfflineExporter.h"
+#include "engine/PluginNode.h"
 #include "model/PianoRoll.h"
 #include "model/Playlist.h"
 
@@ -543,6 +544,18 @@ struct ExportAudio
     ExportFormat format = ExportFormat::Wav32Float;
 };
 
+struct SetSandboxMode
+{
+    SandboxMode mode = SandboxMode::PerPlugin;
+};
+
+struct ReloadPlugin
+{
+    CommandTarget target{};
+    int slot = 0; // 0-based for FX slots (ignored for Channel instrument)
+    bool useFocusedTarget = false;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -608,6 +621,8 @@ using ProjectCommand = std::variant<
     cmd::AddMixerSend,
     cmd::ArmMixerInsert,
     cmd::ToggleRecording,
-    cmd::ExportAudio>;
+    cmd::ExportAudio,
+    cmd::SetSandboxMode,
+    cmd::ReloadPlugin>;
 
 } // namespace leeos

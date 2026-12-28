@@ -39,8 +39,10 @@ constexpr const char* rtDiagKindName(RtDiagKind kind) noexcept
         case RtDiagKind::MidiQueueFull:    return "MidiQueueFull";
         case RtDiagKind::TrashQueueFull:   return "TrashQueueFull";
         case RtDiagKind::RecordingOverrun: return "RecordingOverrun";
-        case RtDiagKind::NonFiniteOutput:  return "NonFiniteOutput";
-        case RtDiagKind::BlockSizeClamped: return "BlockSizeClamped";
+        case RtDiagKind::NonFiniteOutput:     return "NonFiniteOutput";
+        case RtDiagKind::BlockSizeClamped:    return "BlockSizeClamped";
+        case RtDiagKind::PluginWorkerTimeout: return "PluginWorkerTimeout";
+        case RtDiagKind::PluginWorkerCrashed: return "PluginWorkerCrashed";
     }
     return "Unknown";
 }

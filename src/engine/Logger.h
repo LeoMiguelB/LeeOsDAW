@@ -31,7 +31,9 @@ enum class RtDiagKind : uint8_t
     TrashQueueFull,
     RecordingOverrun,
     NonFiniteOutput,
-    BlockSizeClamped
+    BlockSizeClamped,
+    PluginWorkerTimeout,
+    PluginWorkerCrashed
 };
 
 struct RtDiagEvent

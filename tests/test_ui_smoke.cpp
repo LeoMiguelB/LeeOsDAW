@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/AudioEngine.h"
+#include "engine/IPluginHostTransport.h"
+#include "engine/OutOfProcessPluginNode.h"
 #include "engine/SampleLoader.h"
 #include "engine/TestPluginNode.h"
 #include "model/ModalInputRouter.h"
@@ -287,5 +289,86 @@ TEST_CASE("Value adjustment readouts, sticky error clearing, and PluginEditorWin
 
     // Replacing/clearing plugin must safely invoke CloseEditorCallback without dangling pointer crashes.
     state.setChannelInstrumentPlugin(0, nullptr);
+    engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("Sandbox UI: CRASHED badges, :sandbox, :reload, gr, and external EditorClosed focus restore",
+          "[ui][plugin_sandbox][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    std::vector<std::shared_ptr<leeos::MockPluginHostTransport>> mocks;
+    state.sandboxManager().setTransportFactory([&mocks]() -> std::shared_ptr<leeos::IPluginHostTransport> {
+        auto m = std::make_shared<leeos::MockPluginHostTransport>();
+        mocks.push_back(m);
+        return m;
+    });
+    state.sandboxManager().setSandboxTestPlugins(true);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // :sandbox command updates policy via CommandBar
+    for (char c : std::string(":sandbox shared"))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::Shared);
+
+    for (char c : std::string(":sandbox per-plugin"))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(state.sandboxManager().mode() == leeos::SandboxMode::PerPlugin);
+
+    // Load mocked out-of-process instrument on Ch 1 and FX on Ins 1 (zero real X11 windows created).
+    leeos::PluginDescriptor instDesc{"test:sb_inst", "SbSynth", "Test", "builtin", leeos::PluginFormat::Test, true, 0, 2, 0};
+    leeos::PluginDescriptor fxDesc{"test:sb_fx", "SbFx", "Test", "builtin", leeos::PluginFormat::Test, false, 2, 2, 0};
+    auto instRes = state.sandboxManager().loadPlugin(instDesc, 48000.0, 128);
+    auto fxRes = state.sandboxManager().loadPlugin(fxDesc, 48000.0, 128);
+    REQUIRE(instRes.ok());
+    REQUIRE(fxRes.ok());
+    REQUIRE(state.setChannelInstrumentPlugin(0, instRes.plugin));
+    REQUIRE(state.appendMixerFxPlugin(1, fxRes.plugin));
+    REQUIRE(mocks.size() == 2u);
+
+    // Open worker-owned editor via go and simulate EditorClosed IPC -> Normal mode preserved.
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('o', juce::ModifierKeys{}, 'o')));
+    REQUIRE(mocks[0]->isEditorOpen());
+    mocks[0]->injectEditorClosed(0u);
+    workspace.pollPluginHealth();
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    // Crash both workers -> render offscreen with CRASHED badges on Channel Rack, Mixer, and Statusline.
+    mocks[0]->injectCrashNow(11);
+    mocks[1]->injectCrashNow(11);
+    workspace.pollPluginHealth();
+    REQUIRE(state.lastError().find("CRASHED") != std::string::npos);
+
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+
+    // Press gr on Channel Rack Ch 1 -> reloads Ch 1 instrument.
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('r', juce::ModifierKeys{}, 'r')));
+    REQUIRE(instRes.plugin->healthState() == leeos::PluginHealthState::Healthy);
+
+    // Move to Mixer Ins 1 and press gr -> reloads Ins 1 FX and clears crash alert.
+    REQUIRE(workspace.keyPressed(juce::KeyPress('w', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('l')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('r', juce::ModifierKeys{}, 'r')));
+    REQUIRE(fxRes.plugin->healthState() == leeos::PluginHealthState::Healthy);
+    REQUIRE(state.lastError().empty());
+
     engine.clearActivePlanForTeardown();
 }

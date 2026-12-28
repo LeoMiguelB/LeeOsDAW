@@ -4,6 +4,7 @@
 #include "engine/EngineConstants.h"
 #include "engine/MixerDag.h"
 #include "engine/PluginNode.h"
+#include "engine/PluginSandboxManager.h"
 #include "engine/SampleData.h"
 #include "engine/SampleLoader.h"
 #include "model/PianoRoll.h"
@@ -82,6 +83,14 @@ public:
     void setPluginScanCallback(PluginScanCallback cb) { pluginScanCallback_ = std::move(cb); }
     void setOpenEditorCallback(OpenEditorCallback cb) { openEditorCallback_ = std::move(cb); }
     void setCloseEditorCallback(CloseEditorCallback cb) { closeEditorCallback_ = std::move(cb); }
+    void setExternalEditorClosedCallback(CloseEditorCallback cb) { externalEditorClosedCallback_ = std::move(cb); }
+
+    PluginSandboxManager& sandboxManager() noexcept { return sandboxManager_; }
+    const PluginSandboxManager& sandboxManager() const noexcept { return sandboxManager_; }
+    HealthPollSummary pollPluginHealth();
+    bool reloadPlugin(const CommandTarget& target, int slot, bool useFocusedTarget = false);
+    void refreshPluginStateCaches();
+    void setFocusedCursorForReload(CursorPos cursor) noexcept { focusedCursor_ = cursor; }
 
     void applyCommand(const ProjectCommand& cmd);
     void pollSampleLoader();
@@ -207,6 +216,9 @@ private:
     PluginScanCallback pluginScanCallback_;
     OpenEditorCallback openEditorCallback_;
     CloseEditorCallback closeEditorCallback_;
+    CloseEditorCallback externalEditorClosedCallback_;
+    PluginSandboxManager sandboxManager_;
+    CursorPos focusedCursor_{};
 
     std::string lastStatusMessage_;
     std::string lastError_;

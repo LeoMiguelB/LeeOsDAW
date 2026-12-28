@@ -90,6 +90,9 @@ add_library(leeos_engine STATIC
     src/engine/AudioRecorder.cpp
     src/engine/OfflineExporter.cpp
     src/engine/TestPluginNode.cpp
+    src/engine/PosixPluginHostTransport.cpp
+    src/engine/OutOfProcessPluginNode.cpp
+    src/engine/PluginSandboxManager.cpp
     src/model/CommandParser.cpp
     src/model/ModalInputRouter.cpp
     src/model/ProjectState.cpp
@@ -197,6 +200,30 @@ target_compile_options(leeos_plugin_scanner
         $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
 )
 
+# Isolated out-of-process live plugin host worker executable
+add_executable(leeos_plugin_host
+    src/host/main.cpp
+)
+
+target_link_libraries(leeos_plugin_host
+    PRIVATE
+        leeos_plugins
+        juce::juce_gui_basics
+        juce::juce_gui_extra
+)
+
+target_compile_definitions(leeos_plugin_host
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+)
+
+target_compile_options(leeos_plugin_host
+    PRIVATE
+        $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
+)
+
 # Docked JUCE UI library (kept separate from headless leeos_engine)
 add_library(leeos_ui STATIC
     src/ui/TransportBar.cpp
@@ -255,6 +282,7 @@ target_link_options(leeos_daw
 target_compile_definitions(leeos_daw
     PRIVATE
         LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
+        LEEOS_PLUGIN_HOST_EXECUTABLE="$<TARGET_FILE:leeos_plugin_host>"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -296,6 +324,7 @@ add_executable(leeos_tests
     tests/test_phase3_model.cpp
     tests/test_phase3_soak.cpp
     tests/test_phase3_golden.cpp
+    tests/test_plugin_sandbox.cpp
 )
 
 target_link_libraries(leeos_tests
@@ -308,6 +337,7 @@ target_compile_definitions(leeos_tests
     PRIVATE
         LEEOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
         LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
+        LEEOS_PLUGIN_HOST_EXECUTABLE="$<TARGET_FILE:leeos_plugin_host>"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -324,6 +354,7 @@ leeos_apply_sanitizers(leeos_engine)
 leeos_apply_sanitizers(leeos_device)
 leeos_apply_sanitizers(leeos_plugins)
 leeos_apply_sanitizers(leeos_plugin_scanner)
+leeos_apply_sanitizers(leeos_plugin_host)
 leeos_apply_sanitizers(leeos_ui)
 leeos_apply_sanitizers(leeos_daw)
 leeos_apply_sanitizers(leeos_tests)

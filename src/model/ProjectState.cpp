@@ -1,5 +1,6 @@
 #include "model/ProjectState.h"
 #include "engine/Logger.h"
+#include "engine/OutOfProcessPluginNode.h"
 
 #include <algorithm>
 #include <cctype>
@@ -153,6 +154,7 @@ ProjectState::~ProjectState()
     if (closeEditorCallback_)
         closeEditorCallback_(nullptr);
     engine_.clearActivePlanForTeardown();
+    sandboxManager_.shutdownAll();
 }
 
 void ProjectState::pushChannelParams(int ch)
@@ -272,7 +274,9 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::ArmMixerInsert>(cmd)
         && !std::holds_alternative<cmd::ToggleRecording>(cmd)
         && !std::holds_alternative<cmd::ExportAudio>(cmd)
-        && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd);
+        && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd)
+        && !std::holds_alternative<cmd::SetSandboxMode>(cmd)
+        && !std::holds_alternative<cmd::ReloadPlugin>(cmd);
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
@@ -1093,8 +1097,112 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 Logger::instance().logError("export",
                     "Export failed for '" + c.outputPath + "': " + res.error);
             }
+        },
+        [this](const cmd::SetSandboxMode& c)
+        {
+            sandboxManager_.setMode(c.mode);
+            lastStatusMessage_ = std::string("Sandbox mode: ") + sandboxModeName(c.mode);
+            Logger::instance().logInfo("plugin", lastStatusMessage_);
+        },
+        [this](const cmd::ReloadPlugin& c)
+        {
+            (void)reloadPlugin(c.target, c.slot, c.useFocusedTarget);
         }
     }, cmd);
+}
+
+HealthPollSummary ProjectState::pollPluginHealth()
+{
+    auto summary = sandboxManager_.pollHealth();
+    for (OutOfProcessPluginNode* crashed : summary.crashedNodes)
+    {
+        if (closeEditorCallback_)
+            closeEditorCallback_(crashed);
+        const std::string alert = "Plugin '" + crashed->descriptor().name +
+                                  "' CRASHED — press gr or :reload";
+        lastError_ = alert;
+        lastStatusMessage_ = alert;
+    }
+    for (OutOfProcessPluginNode* closed : summary.editorClosedNodes)
+    {
+        if (externalEditorClosedCallback_)
+            externalEditorClosedCallback_(closed);
+    }
+    return summary;
+}
+
+bool ProjectState::reloadPlugin(const CommandTarget& target, int slot, bool useFocusedTarget)
+{
+    CommandTarget resolvedTarget = target;
+    int resolvedSlot = slot;
+    if (useFocusedTarget)
+    {
+        if (focusedPane_ == FocusedPane::Mixer)
+        {
+            resolvedTarget = (focusedCursor_.mixerStrip == 0)
+                ? CommandTarget{TargetKind::Master, 0}
+                : CommandTarget{TargetKind::MixerInsert, std::clamp(focusedCursor_.mixerStrip, 1, kNumMixerInserts)};
+            resolvedSlot = std::clamp(focusedCursor_.fxSlot, 0, kMaxFxSlotsPerInsert - 1);
+            if (resolvePlugin(resolvedTarget, resolvedSlot) == nullptr)
+            {
+                // Default to first crashed slot (or slot 0) on focused mixer strip.
+                const int nodeId = (resolvedTarget.kind == TargetKind::Master)
+                    ? kMasterNodeId
+                    : resolvedTarget.index;
+                const auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+                for (size_t i = 0; i < slots.size(); ++i)
+                {
+                    if (slots[i].plugin != nullptr &&
+                        slots[i].plugin->healthState() == PluginHealthState::Crashed)
+                    {
+                        resolvedSlot = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            resolvedTarget = CommandTarget{TargetKind::Channel, std::clamp(focusedCursor_.channel, 0, std::max(0, channelCount() - 1))};
+            resolvedSlot = 0;
+        }
+    }
+
+    IPluginNode* raw = resolvePlugin(resolvedTarget, resolvedSlot);
+    if (raw == nullptr)
+    {
+        lastError_ = "No plugin loaded on target";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    auto* oop = dynamic_cast<OutOfProcessPluginNode*>(raw);
+    if (oop == nullptr)
+    {
+        lastStatusMessage_ = "Plugin is running in-process (no sandbox worker to reload)";
+        return false;
+    }
+
+    std::string err;
+    if (!sandboxManager_.reloadNode(oop, engine_.sampleRate(), engine_.maxBlockSize(), err))
+    {
+        lastError_ = err.empty() ? ("Failed to reload " + oop->descriptor().name) : err;
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    lastError_.clear();
+    lastStatusMessage_ = "Reloaded plugin: " + oop->descriptor().name;
+    return rebuildAndPushPlan();
+}
+
+void ProjectState::refreshPluginStateCaches()
+{
+    for (const auto& p : livePlugins_)
+    {
+        if (auto* oop = dynamic_cast<OutOfProcessPluginNode*>(p.get()))
+            oop->refreshStateCache();
+    }
 }
 
 bool ProjectState::setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNode> plugin)
@@ -1653,7 +1761,25 @@ ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat for
     opts.blockSize = 512;
     opts.totalFrames = totalFrames;
     opts.tailFrames = pdcTail;
-    return OfflineExporter::bounceEngine(offlineEngine, opts);
+
+    // Give sandboxed workers a generous synchronous deadline during offline bounce
+    // and fail export explicitly if any plugin worker crashes mid-bounce.
+    for (const auto& p : offlineState.livePlugins_)
+    {
+        if (p != nullptr)
+            p->setOfflineBounceMode(true);
+    }
+
+    ExportResult bounceRes = OfflineExporter::bounceEngine(offlineEngine, opts);
+
+    for (const auto& p : offlineState.livePlugins_)
+    {
+        if (p != nullptr && p->healthState() == PluginHealthState::Crashed)
+        {
+            return {false, "Export failed: plugin '" + p->descriptor().name + "' crashed during offline bounce", 0};
+        }
+    }
+    return bounceRes;
 }
 
 bool ProjectState::setNodeLatencyForTest(int nodeId, int latencySamples)
@@ -2022,6 +2148,7 @@ SerializeResult ProjectState::saveToFile(const std::string& path)
     {
         return {false, "No project path specified (use :w <path>)", {}};
     }
+    refreshPluginStateCaches();
     const auto res = ProjectSerializer::saveToFile(captureSnapshot(), targetPath);
     if (res.ok)
         currentProjectPath_ = targetPath;

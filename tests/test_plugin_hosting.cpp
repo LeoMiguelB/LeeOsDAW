@@ -1,6 +1,8 @@
 #include "TestHelpers.h"
 #include "engine/ClapPluginHost.h"
 #include "engine/JucePluginHost.h"
+#include "engine/OutOfProcessPluginNode.h"
+#include "engine/PluginSandboxManager.h"
 #include "engine/TestPluginNode.h"
 #include "model/PluginCatalog.h"
 #include "ui/PluginEditorWindow.h"
@@ -8,10 +10,12 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <vector>
 
 using namespace leeos;
@@ -202,7 +206,7 @@ TEST_CASE("SubprocessPluginScanner quarantines crashing scanner subprocess witho
     std::filesystem::remove_all(tempDir);
 }
 
-TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, and opens PluginEditorWindow without crashing", "[.host_decent]")
+TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, and survives GUI inside per-plugin sandbox", "[.host_decent]")
 {
     const std::string path = "/usr/lib/vst3/DecentSampler.vst3";
     if (!std::filesystem::exists(path))
@@ -220,38 +224,53 @@ TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, 
     REQUIRE(err.empty());
     REQUIRE(!probed.empty());
 
-    auto loaded = JucePluginHost::loadPlugin(probed.front(), 48000.0, 128);
+#if defined(LEEOS_PLUGIN_HOST_EXECUTABLE)
+    PluginSandboxManager mgr(LEEOS_PLUGIN_HOST_EXECUTABLE);
+    mgr.setMode(SandboxMode::PerPlugin);
+
+    auto loaded = mgr.loadPlugin(probed.front(), 48000.0, 128);
     REQUIRE(loaded.ok());
     REQUIRE(loaded.plugin != nullptr);
 
-    // Pump Linux VST3 IRunLoop events on MessageManager
-    auto pumpLoop = [](int ms) {
-        juce::Timer::callAfterDelay(ms, []() {
-            juce::MessageManager::getInstance()->stopDispatchLoop();
-        });
-        juce::MessageManager::getInstance()->runDispatchLoop();
-    };
-    pumpLoop(300);
-
-    // Render 128-sample blocks with NoteOn (verifies exact block-size slice)
     std::vector<float> outL(128, 0.0f), outR(128, 0.0f);
     PluginEvent noteOn{PluginEventKind::NoteOn, 0, 60, 0.8f, 0, 0.0f, 0};
     loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{&noteOn, 1});
     loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{});
     leeos::test::assertBufferFinite(outL.data(), outR.data(), 128);
 
-    // Open and close real PluginEditorWindow (exact `go` code path)
-    auto editorWin = std::make_unique<leeos::PluginEditorWindow>(
-        loaded.plugin.get(), "DecentSampler", []() {});
-    REQUIRE(editorWin != nullptr);
-    pumpLoop(1500);
+    // Open worker-owned floating GUI and wait for either normal operation or isolated crash.
+    (void)loaded.plugin->openExternalEditor("DecentSampler");
+    for (int i = 0; i < 25; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        (void)mgr.pollHealth();
+    }
 
+    std::fill(outL.begin(), outL.end(), 0.25f);
+    std::fill(outR.begin(), outR.end(), 0.25f);
     loaded.plugin->processBlock(outL.data(), outR.data(), 128, PluginEventSlice{});
     leeos::test::assertBufferFinite(outL.data(), outR.data(), 128);
 
-    editorWin->closeButtonPressed();
-    editorWin.reset();
+    if (loaded.plugin->healthState() == PluginHealthState::Crashed)
+    {
+        // Crashed worker must output silence and reload cleanly from cached state.
+        float peak = 0.0f;
+        for (float s : outL)
+            peak = std::max(peak, std::abs(s));
+        REQUIRE(peak == 0.0f);
+        auto* oop = dynamic_cast<OutOfProcessPluginNode*>(loaded.plugin.get());
+        REQUIRE(oop != nullptr);
+        std::string reloadErr;
+        REQUIRE(mgr.reloadNode(oop, 48000.0, 128, reloadErr));
+        REQUIRE(oop->healthState() == PluginHealthState::Healthy);
+    }
+    else
+    {
+        loaded.plugin->closeExternalEditor();
+    }
 
-    pumpLoop(300);
-    loaded.plugin.reset();
+    mgr.shutdownAll();
+#else
+    SKIP("LEEOS_PLUGIN_HOST_EXECUTABLE not defined");
+#endif
 }

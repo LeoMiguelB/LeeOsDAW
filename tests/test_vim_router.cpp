@@ -288,6 +288,41 @@ TEST_CASE("CommandParser full command matrix", "[vim][parser]")
         REQUIRE(std::holds_alternative<cmd::Quit>(*CommandParser::parse(":q").command));
         REQUIRE(std::holds_alternative<cmd::Quit>(*CommandParser::parse(":quit").command));
     }
+    {
+        auto rPer = CommandParser::parse(":sandbox per-plugin");
+        REQUIRE(rPer.ok());
+        REQUIRE(std::get<cmd::SetSandboxMode>(*rPer.command).mode == SandboxMode::PerPlugin);
+        auto rShared = CommandParser::parse(":sandbox shared");
+        REQUIRE(rShared.ok());
+        REQUIRE(std::get<cmd::SetSandboxMode>(*rShared.command).mode == SandboxMode::Shared);
+        auto rOff = CommandParser::parse(":sandbox off");
+        REQUIRE(rOff.ok());
+        REQUIRE(std::get<cmd::SetSandboxMode>(*rOff.command).mode == SandboxMode::Off);
+        REQUIRE_FALSE(CommandParser::parse(":sandbox invalid").ok());
+
+        auto rRelFocused = CommandParser::parse(":reload");
+        REQUIRE(rRelFocused.ok());
+        REQUIRE(std::get<cmd::ReloadPlugin>(*rRelFocused.command).useFocusedTarget);
+        auto rRelSlot = CommandParser::parse(":reload ins2 3");
+        REQUIRE(rRelSlot.ok());
+        const auto& rel = std::get<cmd::ReloadPlugin>(*rRelSlot.command);
+        REQUIRE_FALSE(rel.useFocusedTarget);
+        REQUIRE(rel.target.kind == TargetKind::MixerInsert);
+        REQUIRE(rel.target.index == 2);
+        REQUIRE(rel.slot == 2);
+    }
+
+    // Normal-mode gr binding dispatches ReloadPlugin
+    {
+        ModalInputRouter router;
+        const auto ctx = makeCtx(4, 16);
+        router.handleKey(KeyInput{'g'}, ctx);
+        REQUIRE(router.gPrefixPending());
+        auto cmds = router.handleKey(KeyInput{'r'}, ctx);
+        REQUIRE(cmds.size() == 1);
+        REQUIRE(std::holds_alternative<cmd::ReloadPlugin>(cmds[0]));
+        REQUIRE(std::get<cmd::ReloadPlugin>(cmds[0]).useFocusedTarget);
+    }
 
     // Rejections
     REQUIRE_FALSE(CommandParser::parse(":bpm 10").ok());

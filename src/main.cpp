@@ -17,6 +17,10 @@
 #define LEEOS_SCANNER_EXECUTABLE "leeos_plugin_scanner"
 #endif
 
+#ifndef LEEOS_PLUGIN_HOST_EXECUTABLE
+#define LEEOS_PLUGIN_HOST_EXECUTABLE "leeos_plugin_host"
+#endif
+
 namespace leeos
 {
 
@@ -78,12 +82,21 @@ public:
             "Starting LeeOsDAW v" + getApplicationVersion().toStdString()
             + " | configDir=" + configDir.getFullPathName().toStdString()
             + " | logDir=" + logDir.string()
-            + " | scanner=" + LEEOS_SCANNER_EXECUTABLE);
+            + " | scanner=" + LEEOS_SCANNER_EXECUTABLE
+            + " | pluginHost=" + LEEOS_PLUGIN_HOST_EXECUTABLE);
         pluginCatalog_ = std::make_unique<PluginCatalog>(
             std::filesystem::path(configDir.getChildFile("plugin_cache.json").getFullPathName().toStdString()),
             std::filesystem::path(configDir.getChildFile("plugin_blacklist.json").getFullPathName().toStdString()),
             std::make_unique<SubprocessPluginScanner>(LEEOS_SCANNER_EXECUTABLE));
         pluginCatalog_->loadCacheFromDisk();
+
+        state_.sandboxManager().setWorkerExecutablePath(LEEOS_PLUGIN_HOST_EXECUTABLE);
+        state_.sandboxManager().setMode(SandboxMode::PerPlugin);
+        state_.sandboxManager().setInProcessLoader(
+            [this](const PluginDescriptor& desc, double sr, int bs) {
+                return pluginCatalog_->instantiateInProcess(desc, sr, bs);
+            });
+        pluginCatalog_->setSandboxManager(&state_.sandboxManager());
 
         state_.setPluginFactory([this](const std::string& query, bool isInstrument, std::string& outError) -> std::shared_ptr<IPluginNode> {
             const auto desc = pluginCatalog_->findByQuery(query, isInstrument);

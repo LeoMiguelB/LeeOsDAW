@@ -77,6 +77,42 @@ struct PluginEventSlice
     const float* sidechainR = nullptr;
 };
 
+enum class PluginHealthState : uint8_t
+{
+    Healthy,
+    Crashed,
+    Reloading
+};
+
+inline const char* pluginHealthStateName(PluginHealthState state) noexcept
+{
+    switch (state)
+    {
+        case PluginHealthState::Healthy:   return "Healthy";
+        case PluginHealthState::Crashed:   return "CRASHED";
+        case PluginHealthState::Reloading: return "Reloading";
+    }
+    return "Unknown";
+}
+
+enum class SandboxMode : uint8_t
+{
+    PerPlugin,
+    Shared,
+    Off
+};
+
+inline const char* sandboxModeName(SandboxMode mode) noexcept
+{
+    switch (mode)
+    {
+        case SandboxMode::PerPlugin: return "per-plugin";
+        case SandboxMode::Shared:    return "shared";
+        case SandboxMode::Off:       return "off";
+    }
+    return "per-plugin";
+}
+
 class IPluginNode
 {
 public:
@@ -104,6 +140,14 @@ public:
 
     virtual bool hasEditor() const noexcept { return false; }
     virtual void* createJuceEditorComponent() { return nullptr; }
+
+    virtual PluginHealthState healthState() const noexcept { return PluginHealthState::Healthy; }
+    virtual bool usesExternalEditorWindow() const noexcept { return false; }
+    virtual bool openExternalEditor(const std::string& /*title*/) { return false; }
+    virtual void closeExternalEditor() {}
+    virtual bool pollExternalEditorClosed() { return false; }
+    virtual void setOfflineBounceMode(bool /*offline*/) noexcept {}
+    virtual std::string lastCrashReason() const { return {}; }
 };
 
 struct PluginLoadResult

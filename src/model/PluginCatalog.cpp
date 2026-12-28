@@ -327,9 +327,9 @@ std::optional<PluginDescriptor> PluginCatalog::findByQuery(
     return std::nullopt;
 }
 
-PluginLoadResult PluginCatalog::instantiate(const PluginDescriptor& desc,
-                                            double sampleRate,
-                                            int maxBlockSize) const
+PluginLoadResult PluginCatalog::instantiateInProcess(const PluginDescriptor& desc,
+                                                     double sampleRate,
+                                                     int maxBlockSize) const
 {
     if (desc.format == PluginFormat::Test)
     {
@@ -359,6 +359,15 @@ PluginLoadResult PluginCatalog::instantiate(const PluginDescriptor& desc,
     if (!res.ok())
         Logger::instance().logError("plugin", "Failed to load plugin '" + desc.name + "' (" + desc.path + "): " + res.error);
     return res;
+}
+
+PluginLoadResult PluginCatalog::instantiate(const PluginDescriptor& desc,
+                                            double sampleRate,
+                                            int maxBlockSize) const
+{
+    if (sandboxManager_ != nullptr)
+        return sandboxManager_->loadPlugin(desc, sampleRate, maxBlockSize);
+    return instantiateInProcess(desc, sampleRate, maxBlockSize);
 }
 
 bool PluginCatalog::loadCacheFromDisk()

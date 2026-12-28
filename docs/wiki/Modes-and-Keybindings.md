@@ -66,7 +66,8 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `gp` | Toggle and focus the **Piano Roll** pane for the active channel |
 | `gb` | Toggle and focus the docked **Browser** pane |
 | `ga` | Toggle and focus the docked **Playlist** (Arrangement) pane |
-| `go` | Open the pop-out native **Plugin Editor GUI** for the focused channel instrument or selected mixer FX slot |
+| `go` | Open the pop-out native **Plugin Editor GUI** (worker-owned floating window when sandboxed; `Ctrl-Esc`/close returns focus) |
+| `gr` | **Reload** a crashed or active sandboxed plugin on the focused Channel Rack channel or Mixer FX slot from cached state |
 | `Ctrl-t` | Toggle transport mode between **Pattern (`PAT`)** and **Song (`SONG`)** |
 | `u` | **Undo** last editing command (up to 128 history steps) |
 | `Ctrl-r` | **Redo** undone command |

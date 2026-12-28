@@ -55,6 +55,8 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
         snap.solo = ch.solo;
         snap.cutSelf = ch.cutSelf;
         snap.targetInsert = ch.targetInsert;
+        snap.instrumentCrashed = (ch.instrumentPlugin != nullptr &&
+                                  ch.instrumentPlugin->healthState() == PluginHealthState::Crashed);
         channels_.push_back(std::move(snap));
     }
 
@@ -133,11 +135,13 @@ void ChannelRackPane::paint(juce::Graphics& g)
         const auto& sc = channels_[static_cast<size_t>(selCh)];
         std::string info = "Ch " + std::to_string(selCh + 1) + " " + sc.name;
         if (!sc.instrumentPluginName.empty())
-            info += " [" + sc.instrumentPluginName + "]";
+            info += sc.instrumentCrashed
+                ? (" [" + sc.instrumentPluginName + " CRASHED - press gr to reload]")
+                : (" [" + sc.instrumentPluginName + "]");
         info += " | Vol: " + formatDb(sc.gainDb)
               + " | Pan: " + formatPan(sc.pan)
               + " | -> " + (sc.targetInsert == 0 ? "M" : ("I" + std::to_string(sc.targetInsert)));
-        g.setColour(isFocused_ ? theme::kAccent : theme::kTextMuted);
+        g.setColour(sc.instrumentCrashed ? theme::kError : (isFocused_ ? theme::kAccent : theme::kTextMuted));
         g.setFont(juce::FontOptions(11.5f));
         g.drawText(info, 134, 0, std::max(40, getWidth() - 144), kHeaderHeight,
                    juce::Justification::centredRight, true);
@@ -165,9 +169,12 @@ void ChannelRackPane::paint(juce::Graphics& g)
 
         const bool hasPlugin = !channel.instrumentPluginName.empty();
         const std::string displayName = hasPlugin
-            ? (channel.name + " [" + channel.instrumentPluginName + "]")
+            ? (channel.instrumentCrashed
+                   ? (channel.name + " [CRASHED]")
+                   : (channel.name + " [" + channel.instrumentPluginName + "]"))
             : channel.name;
-        g.setColour(hasPlugin ? theme::kAccent : theme::kTextPrimary);
+        g.setColour(channel.instrumentCrashed ? theme::kError
+                                              : (hasPlugin ? theme::kAccent : theme::kTextPrimary));
         g.drawText(displayName, row.getX() + 26, row.getY(), 82, row.getHeight(),
                    juce::Justification::centredLeft, true);
 

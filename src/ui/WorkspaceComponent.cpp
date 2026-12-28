@@ -51,6 +51,14 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     state_.setCloseEditorCallback([this](IPluginNode* plugin) {
         closePluginEditorWindow(plugin);
     });
+    state_.setExternalEditorClosedCallback([this](IPluginNode* plugin) {
+        if (plugin != nullptr && plugin == activeExternalEditorPlugin_)
+            activeExternalEditorPlugin_ = nullptr;
+        router_.closeFuzzyPalette();
+        if (isShowing())
+            grabKeyboardFocus();
+        refreshViews();
+    });
 
     refreshViews();
     startTimerHz(30);
@@ -60,6 +68,7 @@ WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
     closePluginEditorWindow(nullptr);
+    state_.setExternalEditorClosedCallback(nullptr);
     state_.setCloseEditorCallback(nullptr);
     state_.setOpenEditorCallback(nullptr);
 }
@@ -209,6 +218,7 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     }
 
     const auto cmds = router_.handleKey(key, makeGridContext());
+    state_.setFocusedCursorForReload(router_.cursor());
     for (const auto& cmd : cmds)
         dispatchCommand(cmd);
 
@@ -358,6 +368,18 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
 void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::string& title)
 {
     closePluginEditorWindow(nullptr);
+    if (plugin != nullptr && plugin->usesExternalEditorWindow())
+    {
+        if (plugin->openExternalEditor(title))
+        {
+            activeExternalEditorPlugin_ = plugin;
+            return;
+        }
+        state_.pollPluginHealth();
+        refreshViews();
+        return;
+    }
+
     activeEditorPlugin_ = plugin;
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
     editorWindow_ = std::make_unique<PluginEditorWindow>(plugin, title, [safeThis]() {
@@ -375,6 +397,14 @@ void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::
 
 void WorkspaceComponent::closePluginEditorWindow(IPluginNode* onlyIfMatching)
 {
+    if (activeExternalEditorPlugin_ != nullptr &&
+        (onlyIfMatching == nullptr || onlyIfMatching == activeExternalEditorPlugin_))
+    {
+        IPluginNode* ext = activeExternalEditorPlugin_;
+        activeExternalEditorPlugin_ = nullptr;
+        ext->closeExternalEditor();
+    }
+
     if (!editorWindow_)
         return;
     if (onlyIfMatching != nullptr && onlyIfMatching != activeEditorPlugin_)
@@ -406,10 +436,17 @@ void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)
     onQuitRequested_ = std::move(cb);
 }
 
+void WorkspaceComponent::pollPluginHealth()
+{
+    state_.pollPluginHealth();
+    refreshViews();
+}
+
 void WorkspaceComponent::timerCallback()
 {
     state_.reapTrashQueue();
     state_.pollSampleLoader();
+    state_.pollPluginHealth();
     Logger::instance().drainRtEvents();
     refreshViews();
 }
@@ -440,6 +477,7 @@ GridContext WorkspaceComponent::makeGridContext() const
 void WorkspaceComponent::syncFocusFromMouse(FocusedPane pane, CursorPos cursor)
 {
     router_.syncFocusAndCursor(pane, cursor, makeGridContext());
+    state_.setFocusedCursorForReload(router_.cursor());
     refreshViews();
 }
 

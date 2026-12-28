@@ -45,8 +45,49 @@ flowchart LR
 | Remove FX slot (`1..8`) | `:rmfx <insN\|master> <slot>` | `:rmfx ins1 1` |
 | Set parameter headlessly (`0.0..1.0`) | `:param <target> <slot> <nameOrIdx> <val>` | `:param 5 0 Cutoff 0.65` |
 | Open native plugin GUI | `go` (in `NORMAL` mode) | Focus channel or mixer strip, press `go` |
+| Set plugin sandbox mode | `:sandbox <per-plugin\|shared\|off>` | `:sandbox per-plugin` |
+| Reload crashed/active plugin | `gr` or `:reload [target [slot]]` | `:reload ins1 1` |
 
-> **Tip — Native Plugin GUIs & Focus:** Pressing **`go`** opens the plugin's native editor in a managed pop-out window. Closing the window immediately returns keyboard focus to LeeOsDAW in `NORMAL` mode. And because every parameter is also exposed via `:param` and the `/` Fuzzy Palette, you never *have* to touch a plugin GUI if you prefer staying on the keyboard.
+> **Tip — Native Plugin GUIs & Focus:** Pressing **`go`** opens a sandboxed plugin's native editor in a **worker-owned floating window** (avoiding cross-process XEmbed focus bugs on tiling WMs and Wayland while mapping directly to Windows top-level HWNDs). Closing the window or pressing **`Ctrl-Esc`** sends `EditorClosed` IPC back to LeeOsDAW and restores keyboard focus in `NORMAL` mode. Because every parameter is also exposed via `:param` and the `/` Fuzzy Palette, you never *have* to touch a plugin GUI if you prefer staying on the keyboard.
+
+### V2 Out-of-Process Live Plugin Sandboxing (`leeos_plugin_host`)
+
+In addition to crash-isolated scanning (`:scan`), LeeOsDAW runs live CLAP, VST3, and LV2 plugins inside isolated **`leeos_plugin_host`** worker subprocesses by default:
+
+```mermaid
+flowchart LR
+    subgraph DAW["LeeOsDAW Process"]
+        AE["AudioEngine (RT Thread)"]:::daw
+        OPN["OutOfProcessPluginNode<br/>(State Cache + 2 ms Deadline)"]:::daw
+        PSM["PluginSandboxManager<br/>(per-plugin / shared / off)"]:::daw
+    end
+    subgraph IPC["Cross-Platform Transport Seam"]
+        SHM["Shared Memory + Futex<br/>(Win32: CreateFileMappingW / WaitOnAddress)"]:::ipc
+        CTRL["Control Socket + Crash Detect<br/>(Win32: Named Pipe / WaitForSingleObject)"]:::ipc
+    end
+    subgraph Worker["leeos_plugin_host Subprocess"]
+        WRT["Worker RT Audio Thread<br/>(SCHED_FIFO fallback SCHED_OTHER)"]:::work
+        WUI["Floating Native Plugin GUI<br/>(EditorClosed / Ctrl-Esc IPC)"]:::work
+    end
+
+    AE --> OPN
+    PSM --> OPN
+    OPN <--> SHM
+    PSM <--> CTRL
+    SHM <--> WRT
+    CTRL <--> WUI
+    CTRL -.->|"POLLHUP / waitpid"| PSM
+
+    classDef daw fill:#1a2634,stroke:#61afef,color:#e5e9f0;
+    classDef ipc fill:#241e30,stroke:#c678dd,color:#e5e9f0;
+    classDef work fill:#2a241a,stroke:#e5c07b,color:#e5e9f0;
+```
+
+- **`per-plugin` (default):** One `leeos_plugin_host` process per plugin instance. A crashing or hung plugin outputs silence only on its own slot while every sibling plugin and the DAW keep playing.
+- **`shared`:** One `leeos_plugin_host` process shared across all sandboxed plugins (lower RAM usage; a crash affects plugins inside that shared worker while keeping the DAW alive).
+- **`off`:** Legacy in-process hosting (zero IPC overhead, useful for debugging).
+- **Crash recovery:** Valid plugin state bytes are cached host-side on load, editor close, and `:w` save. Crashed slots display red **`CRASHED`** badges in the Channel Rack, `!` in the Mixer, and an alert in the Statusline. Press **`gr`** in `NORMAL` mode (or run **`:reload`**) to respawn a fresh worker from cached state.
+- **Offline export determinism:** `:export` runs sandboxed plugins with a generous `500 ms` per-block deadline and fails explicitly instead of silently dropping frames if a worker crashes mid-bounce.
 
 ---
 

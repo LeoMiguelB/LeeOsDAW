@@ -265,6 +265,10 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         {
             cmds.push_back(cmd::OpenPluginEditor{currentTarget(), cursor_.fxSlot});
         }
+        else if (key.ch == 'r')
+        {
+            cmds.push_back(cmd::ReloadPlugin{currentTarget(), cursor_.fxSlot, true});
+        }
         else if (key.ch == 'a')
         {
             cmds.push_back(cmd::TogglePlaylist{});
