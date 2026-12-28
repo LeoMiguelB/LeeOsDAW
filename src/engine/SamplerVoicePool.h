@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/EngineConstants.h"
+#include "engine/PluginNode.h"
 #include "engine/SampleData.h"
 
 #include <array>
@@ -12,6 +13,7 @@ namespace leeos
 struct ChannelRtState
 {
     const SampleData* sample = nullptr;
+    IPluginNode* instrumentPlugin = nullptr;
     uint64_t stepMask = 0;
     float gainLinear = 1.0f;
     float pan = 0.0f;
@@ -41,6 +43,13 @@ struct SamplerVoice
     int chokeDelaySamples = 0;
     int chokeElapsed = 0;
     int chokeTotal = 1;
+    int midiNote = 60;
+    double currentSemitones = 60.0;
+    double slideStartSemitones = 60.0;
+    double slideTargetSemitones = 60.0;
+    int slideDelaySamples = 0;
+    int slideElapsed = 0;
+    int slideTotalSamples = 0;
 };
 
 class SamplerVoicePool
@@ -53,6 +62,8 @@ public:
 
     void setChannelSample(int channelIndex, const SampleData* sample) noexcept;
     void triggerVoice(int channelIndex, int midiNote, float velocity, int sampleOffset) noexcept;
+    void releaseVoice(int channelIndex, int midiNote, int sampleOffset) noexcept;
+    void triggerSlide(int channelIndex, int targetMidiNote, int slideDurationSamples, int sampleOffset) noexcept;
     void allNotesOff() noexcept;
 
     void renderChannelBlock(int channelIndex, float* outL, float* outR, int numSamples, bool anyChannelSoloed) noexcept;

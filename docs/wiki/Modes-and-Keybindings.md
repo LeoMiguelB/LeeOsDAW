@@ -1,6 +1,6 @@
 # Modes & Keybindings
 
-LeeOsDAW uses a clean, 5-mode Vim-inspired keyboard system. Look at the colored badge in the bottom-left corner of the **Statusline** to see which mode you're in at any time.
+LeeOsDAW uses a clean, 6-mode Vim-inspired keyboard system. Look at the colored badge in the bottom-left corner of the **Statusline** to see which mode you're in at any time.
 
 ---
 
@@ -8,32 +8,67 @@ LeeOsDAW uses a clean, 5-mode Vim-inspired keyboard system. Look at the colored 
 
 Pressing **`Esc`** from *any* mode always:
 1. Returns you immediately to **`NORMAL`** mode.
-2. Cancels any half-typed count, `Ctrl-w` prefix, visual selection, or `:` command.
+2. Cancels any half-typed count, `Ctrl-w` or `g` prefix, visual selection, `:` command, or `/` fuzzy search.
 3. Sends **All Notes Off** if you were in `PLAY` mode so a note never gets stuck.
 
 ---
 
-## The 5 Modes at a Glance
+## Mode State Diagram
 
-| Mode Badge | How to Enter | What It's For |
-| :---: | :---: | :--- |
-| **`NORMAL`** | Default / `Esc` | Navigate grids, toggle steps, adjust levels/pan, mute/solo, paste patterns, switch panes. |
-| **`INSERT`** | `i` | Fast step-by-step drum programming (`Space`/`Enter` toggles and auto-advances right). |
-| **`PLAY`** | `P` (`Shift+p`) | Turn your computer keyboard into a 2-octave chromatic piano for the armed channel. |
-| **`VISUAL`** | `v` | Select a rectangular block of steps (single or multi-channel) to yank (`y`) or clear (`d`/`x`). |
-| **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:load 1 kick.wav`, `:route ins1 ins5`, `:q`). |
+```mermaid
+stateDiagram-v2
+    [*] --> NORMAL
+    NORMAL --> INSERT : i (Step / Note Entry)
+    NORMAL --> PLAY : P / Shift+p (QWERTY Piano)
+    NORMAL --> VISUAL : v (Block Select)
+    NORMAL --> COMMAND : : (Ex Command Bar)
+    NORMAL --> PALETTE : / (Fuzzy Search)
+
+    INSERT --> NORMAL : Esc
+    PLAY --> NORMAL : Esc (All Notes Off)
+    VISUAL --> NORMAL : Esc / y / d / x / K / J / Ctrl-k / Ctrl-j / Q
+    COMMAND --> NORMAL : Enter / Esc
+    PALETTE --> NORMAL : Enter / Esc
+```
 
 ---
 
-## Pane Switching (`Ctrl-w`)
+## The 6 Modes at a Glance
 
-Works in **`NORMAL`** and **`VISUAL`** modes (or just click either pane with the mouse):
+| Mode Badge | How to Enter | What It's For |
+| :---: | :---: | :--- |
+| **`NORMAL`** | Default / `Esc` | Navigate panes & grids, toggle steps/notes, adjust levels/pan, mute/solo, undo/redo, paste, open overlays. |
+| **`INSERT`** | `i` | Rapid entry in **Channel Rack** (toggle step & advance right) or **Piano Roll** (place note & advance right by grid snap). |
+| **`PLAY`** | `P` (`Shift+p`) | Turn your computer keyboard into a 2-octave chromatic piano for the focused channel. |
+| **`VISUAL`** | `v` | Select a rectangular block of steps (Channel Rack) or notes (Piano Roll) to yank, delete, transpose, or quantize. |
+| **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:w song.leeos`, `:plugin 1 Surge`, `:fx ins1 Reverb`, `:q`). |
+| **`PALETTE`** | `/` | Fuzzy-search and run any **Action**, **Plugin**, **Parameter**, or **Sample** instantaneously. |
+
+---
+
+## Pane Switching (`Ctrl-w`) & `g` Prefix Shortcuts
+
+### Switching Between Docked Panes (`Ctrl-w`)
+Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 
 | Keys | Action |
 | :--- | :--- |
-| `Ctrl-w h` | Focus **Channel Rack** (left pane) |
-| `Ctrl-w l` | Focus **Mixer** (right pane) |
-| `Ctrl-w w` | Toggle focus between **Channel Rack** and **Mixer** |
+| `Ctrl-w w` | Cycle forward through all visible panes (`Browser` -> `Channel Rack` -> `Piano Roll` -> `Mixer` -> wrap) |
+| `Ctrl-w h` | Move focus left to the previous visible pane |
+| `Ctrl-w l` | Move focus right to the next visible pane |
+| `Ctrl-w j` | Focus **Piano Roll** (when visible) |
+| `Ctrl-w k` | Focus **Channel Rack** |
+
+### Global `g` Prefix & History Shortcuts (`NORMAL` Mode)
+
+| Keys | Action |
+| :--- | :--- |
+| `gp` | Toggle and focus the **Piano Roll** pane for the active channel |
+| `gb` | Toggle and focus the docked **Browser** pane |
+| `go` | Open the pop-out native **Plugin Editor GUI** for the focused channel instrument or selected mixer FX slot |
+| `u` | **Undo** last editing command (up to 128 history steps) |
+| `Ctrl-r` | **Redo** undone command |
+| `/` | Open the **`PALETTE`** (Fuzzy Search) overlay |
 
 ---
 
@@ -42,11 +77,13 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or just click either pane with the
 In **`NORMAL`** (and **`VISUAL`**) mode, type a number (`1`–`9999`) before a supported key to repeat it. Your pending count appears in the statusline as `count: N`.
 
 Examples:
-- `4l` — Move right 4 steps (one full beat)
+- `4l` — Move right 4 steps (or 4 grid snaps in Piano Roll)
+- `12k` — Move up 12 semitones (1 octave) in Piano Roll
 - `2j` — Move down 2 channels (or lower mixer fader by `1.0 dB`)
-- `3p` — Paste your yanked pattern 3 times in a row
+- `3p` — Paste your yanked pattern or Piano Roll notes 3 times in a row
 - `6=` — Boost volume by `+3.0 dB` (`6 × 0.5 dB`)
 - `4[` — Pan left by `-0.20` (`4 × 0.05`)
+- `3>` — Extend note length by 3 grid snaps in Piano Roll
 
 ---
 
@@ -60,57 +97,64 @@ Examples:
 | `P` (`Shift+p`) | Enter **`PLAY`** mode |
 | `v` | Enter **`VISUAL`** mode (anchors at current cursor) |
 | `:` | Enter **`COMMAND`** mode |
+| `/` | Enter **`PALETTE`** mode (Fuzzy Search) |
 
-### Navigation & Editing (Pane-Aware)
-| Key | In **Channel Rack** | In **Mixer** | Supports Count? |
-| :--- | :--- | :--- | :---: |
-| `h` / `l` | Move cursor left / right across steps | Select previous / next strip (`M`, `1`..`16`) | Yes |
-| `j` / `k` | Move cursor down / up across channels | Nudge strip fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Yes |
-| `Enter` | Toggle step at cursor | *(no-op)* | No |
-| `x` | Clear step at cursor | *(no-op)* | No |
-| `p` | Paste yanked block starting at cursor | *(no-op)* | Yes (`3p`) |
-| `m` | Toggle **Mute** on current channel | Toggle **Mute** on selected strip | No |
-| `s` | Toggle **Solo** on current channel | Toggle **Solo** on selected strip | No |
-| `c` | Toggle **Cut Self** on current channel | *(no-op)* | No |
-| `-` / `=` (or `+`) | Nudge channel gain `-0.5 dB` / `+0.5 dB` | Nudge strip fader `-0.5 dB` / `+0.5 dB` | Yes |
-| `[` / `]` | Nudge channel pan `-0.05` (L) / `+0.05` (R) | Nudge strip pan `-0.05` (L) / `+0.05` (R) | Yes |
-| `<` / `>` | Cycle channel's target mixer insert (`M` ↔ `I1`..`I16`) | *(no-op)* | No |
+### Pane-Aware Navigation & Editing
+
+| Key | **Channel Rack** | **Piano Roll** | **Mixer** | **Browser** | Count? |
+| :--- | :--- | :--- | :--- | :--- | :---: |
+| `h` / `l` | Move left / right across steps | Move left / right by grid snap (`240` ticks default) | Select previous / next strip (`M`, `1`..`16`) | *(no-op)* | Yes |
+| `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
+| `Enter` | Toggle step at cursor | Insert / delete note at cursor | *(no-op)* | *(no-op)* | No |
+| `x` | Clear step at cursor | Delete note at cursor | *(no-op)* | *(no-op)* | No |
+| `p` | Paste yanked step block | Paste yanked Piano Roll notes | *(no-op)* | *(no-op)* | Yes |
+| `S` (`Shift+s`) | *(no-op)* | Toggle FL-style **Slide** flag on note at cursor | *(no-op)* | *(no-op)* | No |
+| `m` | Toggle **Mute** on channel | Toggle **Mute** on active channel | Toggle **Mute** on strip | *(no-op)* | No |
+| `s` | Toggle **Solo** on channel | Toggle **Solo** on active channel | Toggle **Solo** on strip | *(no-op)* | No |
+| `c` | Toggle **Cut Self** on channel | *(no-op)* | *(no-op)* | *(no-op)* | No |
+| `-` / `=` (or `+`) | Nudge channel gain `±0.5 dB` | Nudge note velocity `±0.05` | Nudge strip fader `±0.5 dB` | *(no-op)* | Yes |
+| `[` / `]` | Nudge channel pan `±0.05` | Nudge active channel pan `±0.05` | Nudge strip pan `±0.05` | *(no-op)* | Yes |
+| `<` / `>` | Cycle target mixer insert (`M` ↔ `I1`..`I16`) | Shrink / extend note duration by 1 grid snap | *(no-op)* | *(no-op)* | Piano Roll only |
 
 ---
 
-## `INSERT` Mode (Fast Step Entry)
+## `INSERT` Mode (Fast Step & Note Entry)
 
 Press `i` from `NORMAL` mode to enter **`INSERT`** mode.
 
-| Key | Action |
-| :--- | :--- |
-| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps around at pattern end) |
-| `h` / `j` / `k` / `l` | Move cursor left / down / up / right without leaving Insert mode |
-| `x` | Clear step at cursor (does not advance) |
-| `Esc` | Return to `NORMAL` mode |
+| Key | In **Channel Rack** | In **Piano Roll** |
+| :--- | :--- | :--- |
+| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps at pattern end) | Toggle note at cursor **and advance right 1 grid snap** (wraps at pattern end) |
+| `h` / `l` | Move cursor left / right 1 step | Move cursor left / right 1 grid snap |
+| `j` / `k` | Move cursor down / up 1 channel | Move pitch cursor down / up 1 semitone |
+| `x` | Clear step at cursor (no advance) | Delete note at cursor (no advance) |
+| `Esc` | Return to `NORMAL` mode | Return to `NORMAL` mode |
 
 ---
 
-## `VISUAL` Mode (Block Copy & Clear)
+## `VISUAL` Mode (Block Copy, Clear, Transpose & Quantize)
 
-Press `v` from `NORMAL` mode to drop an anchor at the current channel and step.
+Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 
-| Key | Action |
-| :--- | :--- |
-| `h` / `j` / `k` / `l` | Expand/shrink rectangular selection (supports counts like `3l`, `2j`) |
-| `y` | **Yank (copy)** the selected rectangle to the clipboard and return to `NORMAL` |
-| `d` or `x` | **Delete (clear)** all steps inside the selected rectangle and return to `NORMAL` |
-| `Space` | Play / Stop transport |
-| `Ctrl-w h/l/w` | Switch focused pane |
-| `Esc` | Cancel selection and return to `NORMAL` |
+| Key | In **Channel Rack** | In **Piano Roll** |
+| :--- | :--- | :--- |
+| `[count]h` / `l` / `j` / `k` | Expand/shrink rectangular step selection | Expand/shrink time & pitch note selection |
+| `y` | **Yank (copy)** selected steps -> `NORMAL` | **Yank (copy)** selected notes -> `NORMAL` |
+| `d` or `x` | **Clear** all selected steps -> `NORMAL` | **Delete** all selected notes -> `NORMAL` |
+| `K` / `J` (`Shift+k/j`) | *(no-op)* | **Transpose** selection `+1` / `-1` semitone -> `NORMAL` |
+| `Ctrl-k` / `Ctrl-j` | *(no-op)* | **Transpose** selection `+12` / `-12` semitones (1 octave) -> `NORMAL` |
+| `Q` (`Shift+q`) | *(no-op)* | **Quantize** selected notes to current grid snap -> `NORMAL` |
+| `Space` | Play / Stop transport | Play / Stop transport |
+| `Ctrl-w h/j/k/l/w` | Switch focused pane | Switch focused pane |
+| `Esc` | Cancel selection -> `NORMAL` | Cancel selection -> `NORMAL` |
 
-> **Tip:** Visual selections can span **multiple channels**! Select rows 1–3 across steps 1–8 (`v`, `2j`, `7l`, `y`), jump to step 9, and press `p` to duplicate your entire drum groove into the second half of the bar.
+> **Tip:** In the Channel Rack, visual selections can span **multiple channels**! Select rows 1–3 across steps 1–8 (`v`, `2j`, `7l`, `y`), jump to step 9, and press `p` to duplicate your entire drum groove into the second half of the bar.
 
 ---
 
 ## `PLAY` Mode (2-Row QWERTY Piano)
 
-Press **`P`** (`Shift+p`) from `NORMAL` mode to jam live on whichever channel your cursor is currently on. Holding a key sends Note On (velocity `1.0`); releasing it sends Note Off.
+Press **`P`** (`Shift+p`) from `NORMAL` mode to jam live on whichever channel your cursor is currently on (sampler or hosted instrument plugin). Holding a key sends Note On (velocity `1.0`); releasing it sends Note Off.
 
 - **`Space`** still toggles Play/Stop so you can jam along with your beat.
 - **`Esc`** sends All Notes Off and returns to `NORMAL` mode.
@@ -141,23 +185,28 @@ flowchart LR
     classDef black fill:#24292f,stroke:#111111,color:#ffffff;
 ```
 
-> **Note:** Hardware MIDI keyboards work at all times—even in `NORMAL`, `INSERT`, `VISUAL`, or `COMMAND` mode.
+> **Note:** Hardware MIDI keyboards work at all times—even in `NORMAL`, `INSERT`, `VISUAL`, `COMMAND`, or `PALETTE` mode.
 
 ---
 
-## `COMMAND` Mode (Ex Command Bar)
+## `COMMAND` Mode (`:`) & `PALETTE` Mode (`/`)
 
-Press `:` from `NORMAL` mode to focus the Ex command bar in the statusline.
+### `COMMAND` Mode (Ex Command Bar)
+Press `:` from `NORMAL` mode to type an Ex command in the statusline:
+- **Printable keys:** Append characters
+- **`Backspace`:** Delete last character
+- **`Enter`:** Execute command and return to `NORMAL` (errors show in red in the statusline)
+- **`Esc`:** Cancel and return to `NORMAL`
 
-| Key | Action |
-| :--- | :--- |
-| Printable keys | Append characters to the command |
-| `Backspace` | Delete last character |
-| `Enter` | Execute command and return to `NORMAL` (errors appear in red in the statusline) |
-| `Esc` | Cancel command and return to `NORMAL` |
+See every command in **[Ex Commands Reference](Ex-Commands-Reference.md)**.
 
-See the full list of commands in **[Ex Commands Reference](Ex-Commands-Reference.md)**.
+### `PALETTE` Mode (Fuzzy Search Overlay)
+Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and Samples:
+- **Printable keys:** Filter matches in real time
+- **`Backspace`:** Delete last query character
+- **`Enter`:** Execute the selected match and return to `NORMAL`
+- **`Esc`:** Close overlay and return to `NORMAL`
 
 ---
 
-**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Piano Roll](Piano-Roll.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)

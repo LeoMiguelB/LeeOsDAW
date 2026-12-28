@@ -5,12 +5,15 @@
 #include "engine/EngineTelemetry.h"
 #include "engine/MixerDag.h"
 #include "engine/PatternEvaluator.h"
+#include "engine/PluginNode.h"
 #include "engine/SamplerVoicePool.h"
 #include "engine/SpscQueue.h"
 #include "engine/TransportClock.h"
+#include "model/PianoRoll.h"
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 namespace leeos
 {
@@ -50,23 +53,30 @@ public:
     double sampleRate() const noexcept { return sampleRate_; }
     int maxBlockSize() const noexcept { return maxBlockSize_; }
     CompiledAudioPlan* activePlan() const noexcept { return activePlan_.load(std::memory_order_acquire); }
+    const CompiledNoteSchedule* activeNoteSchedule() const noexcept { return activeNoteSchedule_.load(std::memory_order_acquire); }
     int activeChannelCount() const noexcept { return numActiveChannels_; }
     int armedChannel() const noexcept { return armedChannel_; }
     const TransportClock& transportClock() const noexcept { return clock_; }
 
-    void clearActivePlanForTeardown() noexcept { activePlan_.store(nullptr, std::memory_order_release); }
+    void clearActivePlanForTeardown() noexcept
+    {
+        activePlan_.store(nullptr, std::memory_order_release);
+        activeNoteSchedule_.store(nullptr, std::memory_order_release);
+    }
 
 private:
+    void pushChannelPluginEvent(int channelIndex, const PluginEvent& ev) noexcept;
+
     SpscQueue<AudioCommand, kCommandQueueCapacity> commandQueue_;
     SpscQueue<MidiNoteEvent, kMidiQueueCapacity> midiQueue_;
     SpscQueue<RetiredPtr, kTrashQueueCapacity> trashQueue_;
 
     TransportClock clock_;
     SamplerVoicePool voicePool_;
-    PatternEvaluator evaluator_;
     EngineTelemetry telemetry_;
 
     std::atomic<CompiledAudioPlan*> activePlan_{nullptr};
+    std::atomic<const CompiledNoteSchedule*> activeNoteSchedule_{nullptr};
     std::array<StripRuntimeControls, kNumMixerNodes> stripControls_{};
 
     int numActiveChannels_ = 0;
@@ -76,6 +86,10 @@ private:
 
     std::array<StepCrossingEvent, 64> stepEvents_{};
     std::array<MidiNoteEvent, 256> midiEvents_{};
+    std::array<std::array<PluginEvent, 128>, kMaxChannels> channelPluginEvents_{};
+    std::array<int, kMaxChannels> channelPluginEventCounts_{};
+    std::vector<float> pluginScratchL_;
+    std::vector<float> pluginScratchR_;
 };
 
 } // namespace leeos

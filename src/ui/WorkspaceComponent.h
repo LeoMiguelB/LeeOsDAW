@@ -3,16 +3,22 @@
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
 #include "model/ModalInputRouter.h"
+#include "model/PluginCatalog.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectState.h"
+#include "ui/BrowserPane.h"
 #include "ui/ChannelRackPane.h"
+#include "ui/FuzzyPaletteOverlay.h"
 #include "ui/MixerPane.h"
+#include "ui/PianoRollPane.h"
+#include "ui/PluginEditorWindow.h"
 #include "ui/StatuslineBar.h"
 #include "ui/TransportBar.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <memory>
 
 namespace leeos
 {
@@ -23,7 +29,8 @@ class WorkspaceComponent : public juce::Component,
 public:
     WorkspaceComponent(AudioEngine& engine,
                        ProjectState& state,
-                       DeviceController* deviceController = nullptr);
+                       DeviceController* deviceController = nullptr,
+                       PluginCatalog* pluginCatalog = nullptr);
     ~WorkspaceComponent() override;
 
     void resized() override;
@@ -35,6 +42,8 @@ public:
 
     void simulateStepClick(int channel, int step);
     void simulateMixerFaderDrag(int stripIndex, float gainDb);
+    void simulatePianoRollClick(int64_t tick, int midiNote);
+    bool activateFuzzyPaletteSelection();
 
     void refreshViews();
     void setOnQuitCallback(std::function<void()> cb);
@@ -42,22 +51,31 @@ public:
     const ModalInputRouter& router() const noexcept { return router_; }
     const ProjectState& state() const noexcept { return state_; }
     const AudioEngine& engine() const noexcept { return engine_; }
+    const FuzzyPaletteOverlay& fuzzyPalette() const noexcept { return fuzzyPalette_; }
 
 private:
     void timerCallback() override;
     GridContext makeGridContext() const;
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
+    void rebuildFuzzyEntries();
+    void executeFuzzyEntry(const FuzzyEntry& entry);
+    void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
 
     AudioEngine& engine_;
     ProjectState& state_;
     DeviceController* deviceController_ = nullptr;
+    PluginCatalog* pluginCatalog_ = nullptr;
     ModalInputRouter router_;
     std::function<void()> onQuitRequested_;
 
     TransportBar transportBar_;
+    BrowserPane browserPane_;
     ChannelRackPane channelRackPane_;
+    PianoRollPane pianoRollPane_;
     MixerPane mixerPane_;
     StatuslineBar statuslineBar_;
+    FuzzyPaletteOverlay fuzzyPalette_;
+    std::unique_ptr<PluginEditorWindow> editorWindow_;
 };
 
 } // namespace leeos

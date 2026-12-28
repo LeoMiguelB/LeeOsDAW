@@ -1,0 +1,40 @@
+#pragma once
+
+#include "model/UndoStack.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace leeos
+{
+
+struct SerializeResult
+{
+    bool ok = false;
+    std::string error;
+    std::vector<std::string> warnings;
+};
+
+struct DeserializeResult
+{
+    std::optional<ProjectSnapshot> snapshot;
+    std::string error;
+    std::vector<std::string> warnings;
+
+    bool ok() const noexcept { return snapshot.has_value(); }
+};
+
+class ProjectSerializer
+{
+public:
+    static constexpr int kCurrentSchemaVersion = 1;
+
+    static std::string toJsonString(const ProjectSnapshot& snapshot);
+    static DeserializeResult fromJsonString(const std::string& jsonText);
+
+    static SerializeResult saveToFile(const ProjectSnapshot& snapshot, const std::string& path);
+    static DeserializeResult loadFromFile(const std::string& path);
+};
+
+} // namespace leeos

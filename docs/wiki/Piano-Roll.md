@@ -1,0 +1,117 @@
+# Piano Roll (960 PPQN & FL-Style Slide)
+
+When you want to move beyond 16th-note drum hits into **chords, melodies, hi-hat rolls, and gliding 808 basslines**, open the **Piano Roll** pane. Every channel in the Channel Rack has its own Piano Roll clip with high-resolution **960 PPQN** (pulses per quarter note) timing.
+
+---
+
+## Opening & Focusing the Piano Roll
+
+- Press **`gp`** in `NORMAL` mode (or run `:pr`) to toggle and focus the Piano Roll for the currently selected channel.
+- Press **`Ctrl-w j`** / **`Ctrl-w k`** (or **`Ctrl-w w`**) to hop between the **Channel Rack** and **Piano Roll** at any time—or simply click inside the Piano Roll pane.
+
+### How the Piano Roll Interacts with the Step Grid
+- If a channel's Piano Roll is **empty**, the channel plays from its **Channel Rack step grid** as usual.
+- As soon as you add one or more notes to a channel's Piano Roll, that channel automatically switches to playing its **960 PPQN Piano Roll clip** (while all other channels continue using their step grids seamlessly).
+
+---
+
+## Timing & Grid Snap
+
+LeeOsDAW runs an exact integer-sample transport at **960 PPQN** (960 ticks per quarter note):
+- **1/16th note (default grid snap):** `240` ticks
+- **1/8th note:** `480` ticks
+- **1/4 note (1 beat):** `960` ticks
+- **1 bar (16 steps):** `3840` ticks
+
+Every note stores:
+- **Start tick** (`>= 0`) and **Duration** in ticks (`>= 1`, default `240`)
+- **MIDI pitch** (`0..127`, cursor starts at `C4 = 60`)
+- **Velocity** (`0.0..1.0`, default `0.85`)
+- **Slide flag** (`true` / `false`)
+
+---
+
+## Keyboard Editing (`NORMAL`, `INSERT` & `VISUAL`)
+
+### `NORMAL` Mode (Precision Editing)
+| Keys | Action | Supports Count? |
+| :--- | :--- | :---: |
+| `h` / `l` | Move time cursor left / right by 1 grid snap | Yes (`4l` = 1 beat) |
+| `j` / `k` | Move pitch cursor **down** / **up** by 1 semitone | Yes (`12k` = +1 octave) |
+| `Enter` | Insert a note at cursor (or delete if one is already there) | No |
+| `x` | Delete note at cursor | No |
+| `<` / `>` | Shrink / extend note duration by 1 grid snap | Yes (`3>` = +3 snaps) |
+| `-` / `=` (or `+`) | Nudge note velocity `-0.05` / `+0.05` | Yes (`4-`) |
+| `S` (`Shift+s`) | Toggle **FL-Style Slide** flag on note at cursor | No |
+| `p` | Paste yanked Piano Roll notes at cursor | Yes (`3p`) |
+| `m` / `s` | Mute / Solo the active channel | No |
+| `[` / `]` | Pan the active channel left / right (`±0.05`) | Yes |
+| `u` / `Ctrl-r` | Undo / Redo any Piano Roll edit | No |
+
+### `INSERT` Mode (Rapid Melodic Entry)
+Press **`i`** inside the Piano Roll to enter `INSERT` mode:
+- **`Space` or `Enter`:** Toggle a note at the cursor **and automatically advance right by 1 grid snap** (wrapping at the end of the pattern).
+- **`h` / `l` / `j` / `k`:** Move time or pitch cursor without leaving Insert mode.
+- **`x`:** Delete note at cursor (does not advance).
+- **`Esc`:** Return to `NORMAL` mode.
+
+### `VISUAL` Mode (Chords, Transpose & Quantize)
+Press **`v`** inside the Piano Roll to anchor a time/pitch selection box:
+- **`[count]h/l/j/k`:** Expand or shrink the selection across ticks and pitches.
+- **`y`:** Yank (copy) all notes inside the selection and return to `NORMAL`.
+- **`d` or `x`:** Delete all notes inside the selection and return to `NORMAL`.
+- **`K` / `J` (`Shift+k` / `Shift+j`):** Transpose selected notes **`+1` / `-1` semitone** and return to `NORMAL`.
+- **`Ctrl-k` / `Ctrl-j`:** Transpose selected notes **`+12` / `-12` semitones (1 octave)** and return to `NORMAL`.
+- **`Q` (`Shift+q`):** Quantize selected notes to the current grid snap and return to `NORMAL`.
+- **`Esc`:** Cancel selection and return to `NORMAL`.
+
+---
+
+## FL-Style Slide Notes (`S`)
+
+Inspired by FL Studio's iconic Slide notes, LeeOsDAW lets you glide pitch smoothly without retriggering a sample's attack—essential for modern trap 808s and expressive synth leads.
+
+### How Slide Notes Work
+
+```mermaid
+sequenceDiagram
+    participant Base as Base Note (C4, 0..960 ticks)
+    participant Slide as Slide Note (C5, 480..720 ticks, Slide=ON)
+    participant Voice as SamplerVoice / Instrument
+
+    Note over Base,Voice: Tick 0: Base note triggers normally
+    Base->>Voice: NoteOn C4 (attack plays once)
+    Note over Slide,Voice: Tick 480: Slide note starts (NO retrigger!)
+    Slide->>Voice: SlideTarget C5 over 240 ticks
+    Voice->>Voice: Smooth exponential pitch glide C4 -&gt; C5
+    Note over Slide,Voice: Tick 720: Glide finishes and holds at C5
+    Note over Base,Voice: Tick 960: Base note ends
+    Base->>Voice: NoteOff
+```
+
+1. **Place a sustained base note** (for example, `C4` stretched to 4 steps with `Enter` then `3>`).
+2. **Place a second note overlapping the base note** at the target pitch (for example, `C5` starting 2 steps later).
+3. **Press `S` (`Shift+s`)** on the target note to toggle its **Slide** flag on.
+4. When playback reaches the Slide note:
+   - **On a Sampler channel:** Every currently playing voice on that channel glides smoothly in pitch (exponential frequency interpolation in semitones) from its current pitch to the Slide note's pitch over the Slide note's exact duration—**without retriggering the attack**.
+   - **On a hosted CLAP / VST3 / LV2 instrument:** Slide emits pitch-glide events over the slide duration.
+5. **Short slide note = fast snap glide; long slide note = slow, dramatic bend.**
+
+---
+
+## Quick Recipe: 2-Bar Chord Progression + Octave Transpose
+
+1. Set pattern length to 2 bars: `:steps 32`.
+2. Focus your synth channel and press **`gp`** to open the Piano Roll.
+3. Build a C-minor triad at tick 0:
+   - Press `Enter` (`C4`), `3>` (1 beat long).
+   - Press `3k` (`D#4`), `Enter`, `3>`.
+   - Press `4k` (`G4`), `Enter`, `3>`.
+4. Duplicate and transpose the chord:
+   - Move to `C4`, tick 0, press `v`, then `7k` to select all three notes, and press `y` to yank.
+   - Move to tick `960` (`4l`) and press `p` to paste.
+   - Select the pasted chord with `v` + `7k`, then press `Ctrl-k` to jump it up a full octave—or `J` a few times to walk the progression down!
+
+---
+
+**Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)

@@ -66,19 +66,28 @@ void StatuslineBar::paint(juce::Graphics& g)
     std::ostringstream coordOss;
     if (focusedPane_ == FocusedPane::ChannelRack)
         coordOss << "CH " << (cursor_.channel + 1) << " : ST " << (cursor_.step + 1);
+    else if (focusedPane_ == FocusedPane::PianoRoll)
+        coordOss << "PR T" << cursor_.noteTick << " N" << cursor_.midiNote;
+    else if (focusedPane_ == FocusedPane::Browser)
+        coordOss << "BR #" << (cursor_.browserIndex + 1);
     else if (cursor_.mixerStrip == 0)
         coordOss << "MASTER";
     else
         coordOss << "INS " << cursor_.mixerStrip;
 
     g.setColour(theme::kAccent);
-    g.drawText(coordOss.str(), x, 0, 100, getHeight(), juce::Justification::centredLeft);
-    x += 104;
+    g.drawText(coordOss.str(), x, 0, 108, getHeight(), juce::Justification::centredLeft);
+    x += 112;
 
     if (mode_ == InputMode::CommandBar)
     {
         g.setColour(theme::kModeCommand);
         g.drawText(":" + commandBuffer_, x, 0, 320, getHeight(), juce::Justification::centredLeft);
+    }
+    else if (mode_ == InputMode::FuzzyPalette)
+    {
+        g.setColour(theme::kModePalette);
+        g.drawText("/ " + commandBuffer_, x, 0, 320, getHeight(), juce::Justification::centredLeft);
     }
     else if (!pendingCount_.empty())
     {

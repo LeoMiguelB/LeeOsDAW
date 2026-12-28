@@ -43,6 +43,13 @@ public:
     void pumpLoader();
     size_t reapTrash();
 
+    // Phase 2 helpers
+    void installDefaultTestPluginFactory();
+    SerializeResult saveProject(const std::filesystem::path& path);
+    DeserializeResult loadProject(const std::filesystem::path& path);
+    void togglePianoRollNote(int channel, int64_t tick, int midiNote, int64_t durationTicks = 240, float velocity = 0.85f);
+    void toggleNoteSlide(int channel, int64_t tick, int midiNote);
+
     RenderedAudio renderFrames(int totalFrames,
                                const std::vector<int>& blockSizeSchedule = {128},
                                bool enforceRtGuard = true);

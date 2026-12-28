@@ -393,6 +393,146 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::SetCutSelf{ch, action}, {}};
     }
 
+    if (cmdName == "w" || cmdName == "save")
+    {
+        if (tokens.size() > 2)
+        {
+            return {std::nullopt, "Usage: :w [path]"};
+        }
+        std::string path = (tokens.size() == 2) ? tokens[1] : std::string{};
+        return {cmd::SaveProject{std::move(path)}, {}};
+    }
+
+    if (cmdName == "e" || cmdName == "open")
+    {
+        if (tokens.size() != 2 || tokens[1].empty())
+        {
+            return {std::nullopt, "Usage: :e <path>"};
+        }
+        return {cmd::LoadProject{tokens[1]}, {}};
+    }
+
+    if (cmdName == "scan")
+    {
+        if (tokens.size() > 2)
+        {
+            return {std::nullopt, "Usage: :scan [dir]"};
+        }
+        std::string dir = (tokens.size() == 2) ? tokens[1] : std::string{};
+        return {cmd::ScanPlugins{std::move(dir)}, {}};
+    }
+
+    if (cmdName == "plugin")
+    {
+        if (tokens.size() < 3)
+        {
+            return {std::nullopt, "Usage: :plugin <ch> <query>"};
+        }
+        int ch = 0;
+        if (!parseChannelIndex(tokens[1], ch))
+        {
+            return {std::nullopt, "Channel index must be in [1, 32]"};
+        }
+        std::string query;
+        for (size_t i = 2; i < tokens.size(); ++i)
+        {
+            if (i > 2) query.push_back(' ');
+            query += tokens[i];
+        }
+        return {cmd::LoadInstrumentPlugin{ch, std::move(query)}, {}};
+    }
+
+    if (cmdName == "fx")
+    {
+        if (tokens.size() < 3)
+        {
+            return {std::nullopt, "Usage: :fx <insN|master> <query>"};
+        }
+        int nodeId = 0;
+        if (!parseInsertOrMaster(tokens[1], nodeId, true))
+        {
+            return {std::nullopt, "Target must be ins1..ins16 or master"};
+        }
+        CommandTarget target = (nodeId == kMasterNodeId)
+            ? CommandTarget{TargetKind::Master, 0}
+            : CommandTarget{TargetKind::MixerInsert, nodeId};
+        std::string query;
+        for (size_t i = 2; i < tokens.size(); ++i)
+        {
+            if (i > 2) query.push_back(' ');
+            query += tokens[i];
+        }
+        return {cmd::AppendFxPlugin{target, std::move(query)}, {}};
+    }
+
+    if (cmdName == "bypass" || cmdName == "rmfx")
+    {
+        if (tokens.size() != 3)
+        {
+            return {std::nullopt, std::string("Usage: :") + cmdName + " <insN|master> <slot>"};
+        }
+        int nodeId = 0;
+        if (!parseInsertOrMaster(tokens[1], nodeId, true))
+        {
+            return {std::nullopt, "Target must be ins1..ins16 or master"};
+        }
+        int slot1Based = 0;
+        if (!parseInt(tokens[2], slot1Based) || slot1Based < 1 || slot1Based > kMaxFxSlotsPerInsert)
+        {
+            return {std::nullopt, "FX slot must be in [1, 8]"};
+        }
+        CommandTarget target = (nodeId == kMasterNodeId)
+            ? CommandTarget{TargetKind::Master, 0}
+            : CommandTarget{TargetKind::MixerInsert, nodeId};
+        if (cmdName == "bypass")
+            return {cmd::ToggleFxBypass{target, slot1Based - 1}, {}};
+        return {cmd::RemoveFxPlugin{target, slot1Based - 1}, {}};
+    }
+
+    if (cmdName == "param")
+    {
+        if (tokens.size() != 5)
+        {
+            return {std::nullopt, "Usage: :param <ch|insN|master> <slot> <paramNameOrIdx> <0.0..1.0>"};
+        }
+        CommandTarget target;
+        if (!parseCommandTarget(tokens[1], target))
+        {
+            return {std::nullopt, "Invalid target (expected <ch>, ins<1..16>, or master)"};
+        }
+        int slot1Based = 0;
+        if (!parseInt(tokens[2], slot1Based) || slot1Based < 0 || slot1Based > kMaxFxSlotsPerInsert)
+        {
+            return {std::nullopt, "Slot must be 0 (instrument) or 1..8 (FX slot)"};
+        }
+        double val = 0.0;
+        if (!parseDouble(tokens[4], val) || val < 0.0 || val > 1.0)
+        {
+            return {std::nullopt, "Parameter value must be in [0.0, 1.0]"};
+        }
+        const int zeroBasedSlot = (slot1Based > 0) ? (slot1Based - 1) : 0;
+        return {cmd::SetPluginParam{target, zeroBasedSlot, tokens[3], static_cast<float>(val)}, {}};
+    }
+
+    if (cmdName == "pr")
+    {
+        if (tokens.size() != 1)
+        {
+            return {std::nullopt, "Usage: :pr"};
+        }
+        return {cmd::TogglePianoRoll{}, {}};
+    }
+
+    if (cmdName == "browser")
+    {
+        if (tokens.size() > 2)
+        {
+            return {std::nullopt, "Usage: :browser [dir]"};
+        }
+        std::string dir = (tokens.size() == 2) ? tokens[1] : std::string{};
+        return {cmd::ToggleBrowser{std::move(dir)}, {}};
+    }
+
     return {std::nullopt, "Unknown command: " + tokens[0]};
 }
 

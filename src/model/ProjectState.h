@@ -3,16 +3,22 @@
 #include "engine/AudioEngine.h"
 #include "engine/EngineConstants.h"
 #include "engine/MixerDag.h"
+#include "engine/PluginNode.h"
 #include "engine/SampleData.h"
 #include "engine/SampleLoader.h"
+#include "model/PianoRoll.h"
 #include "model/ProjectCommand.h"
+#include "model/ProjectSerializer.h"
+#include "model/UndoStack.h"
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace leeos
@@ -22,6 +28,16 @@ inline float dbToLinear(float db) noexcept
 {
     return (db <= -60.0f) ? 0.0f : std::pow(10.0f, db / 20.0f);
 }
+
+struct FxSlotModel
+{
+    IPluginNode* plugin = nullptr;
+    std::string pluginId;
+    std::string pluginName;
+    std::string pluginPath;
+    std::string format;
+    bool bypassed = false;
+};
 
 struct ChannelModel
 {
@@ -36,26 +52,66 @@ struct ChannelModel
     bool solo = false;
     bool cutSelf = false;
     int targetInsert = kMasterNodeId;
+
+    // Phase 2
+    PianoRollClip pianoRoll;
+    IPluginNode* instrumentPlugin = nullptr;
+    std::string instrumentPluginId;
+    std::string instrumentPluginName;
+    std::string instrumentPluginPath;
+    std::string instrumentPluginFormat;
 };
 
 class ProjectState
 {
 public:
+    using PluginFactory = std::function<std::shared_ptr<IPluginNode>(
+        const std::string& queryOrId, bool isInstrument, std::string& outError)>;
+    using PluginScanCallback = std::function<std::string(const std::string& directory)>;
+    using OpenEditorCallback = std::function<void(IPluginNode* plugin, const std::string& title)>;
+
     ProjectState(AudioEngine& engine, SampleLoader& loader, bool createDefaultChannels = true);
     ~ProjectState();
 
     ProjectState(const ProjectState&) = delete;
     ProjectState& operator=(const ProjectState&) = delete;
 
+    void setPluginFactory(PluginFactory factory) { pluginFactory_ = std::move(factory); }
+    void setPluginScanCallback(PluginScanCallback cb) { pluginScanCallback_ = std::move(cb); }
+    void setOpenEditorCallback(OpenEditorCallback cb) { openEditorCallback_ = std::move(cb); }
+
     void applyCommand(const ProjectCommand& cmd);
     void pollSampleLoader();
     size_t reapTrashQueue();
 
     bool rebuildAndPushPlan();
+    void rebuildAndPushNoteSchedule();
     bool setNodeLatencyForTest(int nodeId, int latencySamples);
     bool addMixerEdge(int fromNode, int toNode);
 
+    // Direct Phase 2 plugin / Piano Roll helpers (also used by commands & tests)
+    bool setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNode> plugin);
+    bool appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> plugin);
+    bool toggleMixerFxBypass(int nodeId, int slot);
+    bool removeMixerFxPlugin(int nodeId, int slot);
+    bool setPluginParamNormalized(const CommandTarget& target, int slot, const std::string& paramQuery, float value);
+    IPluginNode* resolvePlugin(const CommandTarget& target, int slot) const noexcept;
+
+    // Undo / Redo & Serialization
+    ProjectSnapshot captureSnapshot() const;
+    bool restoreSnapshot(const ProjectSnapshot& snapshot);
+    bool undo();
+    bool redo();
+    bool canUndo() const noexcept { return undoStack_.canUndo(); }
+    bool canRedo() const noexcept { return undoStack_.canRedo(); }
+
+    SerializeResult saveToFile(const std::string& path = {});
+    DeserializeResult loadFromFile(const std::string& path);
+    const std::string& currentProjectPath() const noexcept { return currentProjectPath_; }
+
+    // Read-only accessors
     const std::vector<ChannelModel>& channels() const noexcept { return channels_; }
+    std::vector<ChannelModel>& channelsMutable() noexcept { return channels_; }
     int channelCount() const noexcept { return static_cast<int>(channels_.size()); }
     bool stepAt(int ch, int step) const noexcept;
     int patternLength() const noexcept { return patternLength_; }
@@ -63,20 +119,31 @@ public:
     bool isPlaying() const noexcept { return isPlaying_; }
 
     const std::array<MixerNodeSpec, kNumMixerNodes>& mixerNodes() const noexcept { return mixerNodes_; }
+    const std::array<std::vector<FxSlotModel>, kNumMixerNodes>& mixerFxSlots() const noexcept { return mixerFxSlots_; }
     const std::vector<MixerEdgeSpec>& mixerEdges() const noexcept { return mixerEdges_; }
 
     size_t livePlanCount() const noexcept { return livePlans_.size(); }
     size_t liveSampleCount() const noexcept { return liveSamples_.size(); }
+    size_t livePluginCount() const noexcept { return livePlugins_.size(); }
+    size_t liveScheduleCount() const noexcept { return liveSchedules_.size(); }
 
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const std::string& lastError() const noexcept { return lastError_; }
     bool quitRequested() const noexcept { return quitRequested_; }
     FocusedPane focusedPane() const noexcept { return focusedPane_; }
+    bool pianoRollVisible() const noexcept { return pianoRollVisible_; }
+    bool browserVisible() const noexcept { return browserVisible_; }
+    const std::string& browserDirectory() const noexcept { return browserDirectory_; }
+    bool fuzzyPaletteRequested() const noexcept { return fuzzyPaletteRequested_; }
+    void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
     void clearError() noexcept { lastError_.clear(); }
 
 private:
     void pushChannelParams(int ch);
     void pushChannelSteps(int ch);
+    void syncMixerNodeFxSpecs(int nodeId);
+    void pruneUnusedRetiredPlugins();
+    bool isUndoableCommand(const ProjectCommand& cmd) const noexcept;
 
     AudioEngine& engine_;
     SampleLoader& loader_;
@@ -86,13 +153,28 @@ private:
     double bpm_ = 120.0;
     bool isPlaying_ = false;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
+    bool pianoRollVisible_ = false;
+    bool browserVisible_ = false;
+    std::string browserDirectory_;
+    bool fuzzyPaletteRequested_ = false;
     bool quitRequested_ = false;
 
     std::array<MixerNodeSpec, kNumMixerNodes> mixerNodes_{};
+    std::array<std::vector<FxSlotModel>, kNumMixerNodes> mixerFxSlots_{};
     std::vector<MixerEdgeSpec> mixerEdges_;
 
     std::vector<std::unique_ptr<CompiledAudioPlan>> livePlans_;
     std::vector<std::shared_ptr<const SampleData>> liveSamples_;
+    std::vector<std::shared_ptr<IPluginNode>> livePlugins_;
+    std::vector<std::unique_ptr<CompiledNoteSchedule>> liveSchedules_;
+    std::unordered_map<std::string, std::shared_ptr<const SampleData>> sampleCacheByPath_;
+
+    UndoStack undoStack_;
+    std::string currentProjectPath_;
+
+    PluginFactory pluginFactory_;
+    PluginScanCallback pluginScanCallback_;
+    OpenEditorCallback openEditorCallback_;
 
     std::string lastStatusMessage_;
     std::string lastError_;

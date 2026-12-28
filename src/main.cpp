@@ -1,6 +1,7 @@
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
 #include "engine/SampleLoader.h"
+#include "model/PluginCatalog.h"
 #include "model/ProjectState.h"
 #include "ui/Theme.h"
 #include "ui/WorkspaceComponent.h"
@@ -8,6 +9,10 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+
+#ifndef LEEOS_SCANNER_EXECUTABLE
+#define LEEOS_SCANNER_EXECUTABLE "leeos_plugin_scanner"
+#endif
 
 namespace leeos
 {
@@ -21,11 +26,12 @@ public:
         MainWindow(const juce::String& name,
                    AudioEngine& engine,
                    ProjectState& state,
-                   DeviceController& deviceController)
+                   DeviceController& deviceController,
+                   PluginCatalog& pluginCatalog)
             : DocumentWindow(name, theme::kBgWindow, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar(true);
-            auto* workspace = new WorkspaceComponent(engine, state, &deviceController);
+            auto* workspace = new WorkspaceComponent(engine, state, &deviceController, &pluginCatalog);
             workspace->setOnQuitCallback([]() { juce::JUCEApplication::getInstance()->quit(); });
             setContentOwned(workspace, true);
             setResizable(true, true);
@@ -41,11 +47,51 @@ public:
     };
 
     const juce::String getApplicationName() override { return "LeeOsDAW"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationVersion() override { return "0.2.0"; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise(const juce::String&) override
     {
+        auto configDir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                             .getChildFile("LeeOsDAW");
+        configDir.createDirectory();
+        pluginCatalog_ = std::make_unique<PluginCatalog>(
+            std::filesystem::path(configDir.getChildFile("plugin_cache.json").getFullPathName().toStdString()),
+            std::filesystem::path(configDir.getChildFile("plugin_blacklist.json").getFullPathName().toStdString()),
+            std::make_unique<SubprocessPluginScanner>(LEEOS_SCANNER_EXECUTABLE));
+        pluginCatalog_->loadCacheFromDisk();
+
+        state_.setPluginFactory([this](const std::string& query, bool isInstrument, std::string& outError) -> std::shared_ptr<IPluginNode> {
+            const auto desc = pluginCatalog_->findByQuery(query, isInstrument);
+            if (!desc.has_value())
+            {
+                outError = "Plugin not found in catalog (run :scan): " + query;
+                return nullptr;
+            }
+            auto loaded = pluginCatalog_->instantiate(*desc, engine_.sampleRate(), engine_.maxBlockSize());
+            if (!loaded.ok())
+            {
+                outError = loaded.error;
+                return nullptr;
+            }
+            return loaded.plugin;
+        });
+
+        state_.setPluginScanCallback([this](const std::string& dir) -> std::string {
+            int found = 0;
+            if (!dir.empty())
+            {
+                found += pluginCatalog_->scanDirectory(std::filesystem::path(dir));
+            }
+            else
+            {
+                for (const auto& searchDir : PluginCatalog::defaultLinuxSearchPaths())
+                    found += pluginCatalog_->scanDirectory(searchDir);
+            }
+            return "Scanned plugins: " + std::to_string(found)
+                 + " total (" + std::to_string(pluginCatalog_->blacklist().size()) + " blacklisted)";
+        });
+
         deviceController_ = std::make_unique<DeviceController>(&engine_.midiQueue());
         deviceController_->setAudioCallbacks(
             [this](double sampleRate, int maxBlockSize)
@@ -66,7 +112,7 @@ public:
         }
 
         mainWindow_ = std::make_unique<MainWindow>(
-            getApplicationName(), engine_, state_, *deviceController_);
+            getApplicationName(), engine_, state_, *deviceController_, *pluginCatalog_);
     }
 
     void shutdown() override
@@ -90,6 +136,7 @@ private:
     AudioEngine engine_;
     SampleLoader loader_;
     ProjectState state_{engine_, loader_};
+    std::unique_ptr<PluginCatalog> pluginCatalog_;
     std::unique_ptr<DeviceController> deviceController_;
     std::unique_ptr<MainWindow> mainWindow_;
 };

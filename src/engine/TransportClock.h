@@ -37,12 +37,19 @@ public:
     int currentBar() const noexcept;
     int currentBeat() const noexcept;
 
+    double ticksPerSample() const noexcept;
+    double patternLengthTicks() const noexcept;
+    double lastBlockStartTotalTicks() const noexcept { return lastBlockStartTotalTicks_; }
+    double lastBlockEndTotalTicks() const noexcept { return lastBlockEndTotalTicks_; }
+
 private:
     double sampleRate_ = 48000.0;
     std::atomic<double> bpm_{120.0};
     bool playing_ = false;
     int patternSteps_ = kDefaultPatternSteps;
     double totalTicks_ = 0.0;
+    double lastBlockStartTotalTicks_ = 0.0;
+    double lastBlockEndTotalTicks_ = 0.0;
     int64_t totalSamples_ = 0;
     int64_t segmentStartSample_ = 0;
     double segmentStartTicks_ = 0.0;

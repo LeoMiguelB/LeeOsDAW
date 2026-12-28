@@ -1,6 +1,8 @@
 #include "engine/AudioEngine.h"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace leeos
 {
@@ -15,6 +17,8 @@ AudioEngine::AudioEngine()
     clock_.prepare(sampleRate_);
     voicePool_.prepare(sampleRate_);
     telemetry_.reset();
+    pluginScratchL_.assign(static_cast<std::size_t>(kDefaultMaxBlockSize), 0.0f);
+    pluginScratchR_.assign(static_cast<std::size_t>(kDefaultMaxBlockSize), 0.0f);
 }
 
 void AudioEngine::prepareToPlay(double sampleRate, int maxBlockSize)
@@ -28,6 +32,21 @@ void AudioEngine::prepareToPlay(double sampleRate, int maxBlockSize)
     {
         ctrl.prepare(sampleRate_, 7.0);
     }
+    if (static_cast<int>(pluginScratchL_.size()) < maxBlockSize_)
+    {
+        pluginScratchL_.assign(static_cast<std::size_t>(maxBlockSize_), 0.0f);
+        pluginScratchR_.assign(static_cast<std::size_t>(maxBlockSize_), 0.0f);
+    }
+}
+
+void AudioEngine::pushChannelPluginEvent(int channelIndex, const PluginEvent& ev) noexcept
+{
+    if (channelIndex < 0 || channelIndex >= kMaxChannels)
+        return;
+    const auto cIdx = static_cast<std::size_t>(channelIndex);
+    int& count = channelPluginEventCounts_[cIdx];
+    if (count < static_cast<int>(channelPluginEvents_[cIdx].size()))
+        channelPluginEvents_[cIdx][static_cast<std::size_t>(count++)] = ev;
 }
 
 void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING
@@ -49,6 +68,34 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             auto* oldPlan = activePlan_.exchange(newPlan, std::memory_order_acq_rel);
             if (oldPlan != nullptr)
                 trashQueue_.tryPush(RetiredPtr{RetiredKind::CompiledPlan, oldPlan});
+            break;
+        }
+        case AudioCommandType::SwapNoteSchedule:
+        {
+            const auto* newSched = static_cast<const CompiledNoteSchedule*>(cmd.ptrValue);
+            const auto* oldSched = activeNoteSchedule_.exchange(newSched, std::memory_order_acq_rel);
+            if (oldSched != nullptr)
+                trashQueue_.tryPush(RetiredPtr{RetiredKind::NoteSchedule, oldSched});
+            break;
+        }
+        case AudioCommandType::SetChannelInstrumentPlugin:
+        {
+            if (cmd.channelIndex >= 0 && cmd.channelIndex < kMaxChannels)
+            {
+                auto& st = voicePool_.channelState(cmd.channelIndex);
+                IPluginNode* oldPlugin = st.instrumentPlugin;
+                st.instrumentPlugin = static_cast<IPluginNode*>(const_cast<void*>(cmd.ptrValue));
+                st.active = true;
+                numActiveChannels_ = std::max(numActiveChannels_, cmd.channelIndex + 1);
+                if (oldPlugin != nullptr && oldPlugin != st.instrumentPlugin)
+                    trashQueue_.tryPush(RetiredPtr{RetiredKind::PluginNodePtr, oldPlugin});
+            }
+            break;
+        }
+        case AudioCommandType::SetPluginParam:
+        {
+            if (auto* plugin = static_cast<IPluginNode*>(const_cast<void*>(cmd.ptrValue)))
+                plugin->setParamNormalized(static_cast<uint32_t>(cmd.intValue), cmd.floatValue1);
             break;
         }
         case AudioCommandType::SetChannelSteps:
@@ -159,18 +206,137 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     }
 
     const int maxChunk = std::max(1, std::min(plan->maxBlockSize, kDefaultMaxBlockSize));
+    const CompiledNoteSchedule* noteSchedule = activeNoteSchedule_.load(std::memory_order_acquire);
     int offset = 0;
     while (offset < numSamples)
     {
         const int chunkSamples = std::min(maxChunk, numSamples - offset);
         plan->clearScratchBuffers(chunkSamples);
+        std::fill(channelPluginEventCounts_.begin(), channelPluginEventCounts_.end(), 0);
 
         const int numSteps = clock_.advanceBlock(chunkSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
-        evaluator_.evaluateStepCrossings(stepEvents_.data(), numSteps, numActiveChannels_, voicePool_);
 
+        // 1. Evaluate 16-step bitmasks for channels NOT using Piano Roll notes
+        for (int s = 0; s < numSteps; ++s)
+        {
+            const int stepIdx = stepEvents_[static_cast<std::size_t>(s)].stepIndex;
+            const int sampOff = stepEvents_[static_cast<std::size_t>(s)].sampleOffset;
+            if (stepIdx < 0 || stepIdx >= kMaxSteps)
+                continue;
+            const uint64_t bit = (1ULL << stepIdx);
+            for (int ch = 0; ch < numActiveChannels_; ++ch)
+            {
+                if (noteSchedule != nullptr && noteSchedule->channelUsesPianoRoll[static_cast<std::size_t>(ch)])
+                    continue;
+                const auto& st = voicePool_.channelState(ch);
+                if (!st.active || (st.stepMask & bit) == 0ULL)
+                    continue;
+
+                if (st.instrumentPlugin != nullptr)
+                {
+                    pushChannelPluginEvent(ch, PluginEvent{PluginEventKind::NoteOn, sampOff, 60, 1.0f, 0, 0.0f, 0});
+                }
+                else
+                {
+                    voicePool_.triggerVoice(ch, 60, 1.0f, sampOff);
+                }
+            }
+        }
+
+        // 2. Evaluate 960 PPQN Piano Roll schedule for channels with Piano Roll notes
+        if (noteSchedule != nullptr && clock_.isPlaying() && !noteSchedule->events.empty())
+        {
+            const double tps = clock_.ticksPerSample();
+            const double patTicks = static_cast<double>(noteSchedule->patternLengthTicks);
+            const double startTotal = clock_.lastBlockStartTotalTicks();
+            const double endTotal = clock_.lastBlockEndTotalTicks();
+
+            if (tps > 0.0 && patTicks > 0.0 && endTotal > startTotal)
+            {
+                const int64_t firstLoop = static_cast<int64_t>(std::floor(startTotal / patTicks));
+                const int64_t lastLoop = static_cast<int64_t>(std::floor((endTotal - 1e-9) / patTicks));
+                for (int64_t loopIdx = firstLoop; loopIdx <= lastLoop; ++loopIdx)
+                {
+                    const double loopOrigin = static_cast<double>(loopIdx) * patTicks;
+                    for (const auto& ev : noteSchedule->events)
+                    {
+                        const double absTick = loopOrigin + static_cast<double>(ev.tick);
+                        if (absTick < startTotal - 1e-9 || absTick >= endTotal - 1e-9)
+                            continue;
+                        if (ev.channelIndex < 0 || ev.channelIndex >= numActiveChannels_)
+                            continue;
+
+                        const int sampOff = std::clamp<int>(
+                            static_cast<int>(std::ceil(((absTick - startTotal) / tps) - 1e-7)),
+                            0,
+                            chunkSamples - 1);
+                        const auto& st = voicePool_.channelState(ev.channelIndex);
+                        if (!st.active)
+                            continue;
+
+                        if (st.instrumentPlugin != nullptr)
+                        {
+                            PluginEvent pe;
+                            pe.sampleOffset = sampOff;
+                            pe.midiNote = ev.midiNote;
+                            pe.velocity = ev.velocity;
+                            if (ev.kind == ScheduledEventKind::NoteOn)
+                                pe.kind = PluginEventKind::NoteOn;
+                            else if (ev.kind == ScheduledEventKind::NoteOff)
+                                pe.kind = PluginEventKind::NoteOff;
+                            else
+                            {
+                                pe.kind = PluginEventKind::PitchSlide;
+                                pe.slideDurationSamples = std::max(1, static_cast<int>(std::round(static_cast<double>(ev.slideDurationTicks) / tps)));
+                            }
+                            pushChannelPluginEvent(ev.channelIndex, pe);
+                        }
+                        else
+                        {
+                            if (ev.kind == ScheduledEventKind::NoteOn)
+                                voicePool_.triggerVoice(ev.channelIndex, ev.midiNote, ev.velocity, sampOff);
+                            else if (ev.kind == ScheduledEventKind::NoteOff)
+                                voicePool_.releaseVoice(ev.channelIndex, ev.midiNote, sampOff);
+                            else if (ev.kind == ScheduledEventKind::SlideTarget)
+                            {
+                                const int durSamples = std::max(1, static_cast<int>(std::round(static_cast<double>(ev.slideDurationTicks) / tps)));
+                                voicePool_.triggerSlide(ev.channelIndex, ev.midiNote, durSamples, sampOff);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Evaluate live MIDI / QWERTY events
         if (offset == 0 && numMidiEvents > 0)
         {
-            evaluator_.evaluateMidiEvents(midiEvents_.data(), numMidiEvents, armedChannel_, numActiveChannels_, voicePool_);
+            for (int i = 0; i < numMidiEvents; ++i)
+            {
+                const auto& me = midiEvents_[static_cast<std::size_t>(i)];
+                const int ch = (me.channelIndex >= 0) ? me.channelIndex : armedChannel_;
+                if (ch < 0 || ch >= numActiveChannels_)
+                    continue;
+                const auto& st = voicePool_.channelState(ch);
+                if (!st.active)
+                    continue;
+
+                const int sampOff = std::clamp(me.sampleOffset, 0, chunkSamples - 1);
+                if (st.instrumentPlugin != nullptr)
+                {
+                    PluginEvent pe;
+                    pe.kind = (me.isNoteOn && me.velocity > 0.0f) ? PluginEventKind::NoteOn : PluginEventKind::NoteOff;
+                    pe.sampleOffset = sampOff;
+                    pe.midiNote = me.midiNote;
+                    pe.velocity = me.velocity;
+                    pushChannelPluginEvent(ch, pe);
+                }
+                else
+                {
+                    if (me.isNoteOn && me.velocity > 0.0f)
+                        voicePool_.triggerVoice(ch, me.midiNote, me.velocity, sampOff);
+                }
+            }
         }
 
         const bool anyChSolo = voicePool_.anyChannelSoloed();
@@ -181,12 +347,37 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 continue;
 
             const int target = std::clamp(st.targetInsert, 0, kNumMixerInserts);
-            voicePool_.renderChannelBlock(
-                ch,
-                plan->nodeInputL(target),
-                plan->nodeInputR(target),
-                chunkSamples,
-                anyChSolo);
+            if (st.instrumentPlugin != nullptr)
+            {
+                std::fill_n(pluginScratchL_.data(), chunkSamples, 0.0f);
+                std::fill_n(pluginScratchR_.data(), chunkSamples, 0.0f);
+                const auto cIdx = static_cast<std::size_t>(ch);
+                PluginEventSlice slice{channelPluginEvents_[cIdx].data(), channelPluginEventCounts_[cIdx]};
+                if (!st.instrumentPlugin->isBypassed())
+                    st.instrumentPlugin->processBlock(pluginScratchL_.data(), pluginScratchR_.data(), chunkSamples, slice);
+
+                const bool audible = !st.mute && (!anyChSolo || st.solo);
+                if (audible)
+                {
+                    const PanGains pg = ConstantPowerPan::compute(st.pan);
+                    float* dstL = plan->nodeInputL(target);
+                    float* dstR = plan->nodeInputR(target);
+                    for (int s = 0; s < chunkSamples; ++s)
+                    {
+                        dstL[s] += pluginScratchL_[static_cast<std::size_t>(s)] * st.gainLinear * pg.left;
+                        dstR[s] += pluginScratchR_[static_cast<std::size_t>(s)] * st.gainLinear * pg.right;
+                    }
+                }
+            }
+            else
+            {
+                voicePool_.renderChannelBlock(
+                    ch,
+                    plan->nodeInputL(target),
+                    plan->nodeInputR(target),
+                    chunkSamples,
+                    anyChSolo);
+            }
         }
 
         plan->execute(stripControls_, &telemetry_, outL + offset, outR + offset, chunkSamples);

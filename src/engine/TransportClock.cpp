@@ -50,6 +50,8 @@ int TransportClock::patternSteps() const noexcept
 void TransportClock::reset() noexcept
 {
     totalTicks_ = 0.0;
+    lastBlockStartTotalTicks_ = 0.0;
+    lastBlockEndTotalTicks_ = 0.0;
     totalSamples_ = 0;
     segmentStartSample_ = 0;
     segmentStartTicks_ = 0.0;
@@ -59,6 +61,8 @@ void TransportClock::reset() noexcept
 
 int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, int maxEvents) noexcept
 {
+    lastBlockStartTotalTicks_ = totalTicks_;
+    lastBlockEndTotalTicks_ = totalTicks_;
     if (!playing_ || numSamples <= 0)
         return 0;
 
@@ -70,12 +74,12 @@ int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, i
         activeBpm_ = currentBpm;
     }
 
-    const double ticksPerSample = (activeBpm_ * kPpqn) / (60.0 * sampleRate_);
-    if (ticksPerSample <= 0.0)
+    const double tps = (activeBpm_ * kPpqn) / (60.0 * sampleRate_);
+    if (tps <= 0.0)
         return 0;
 
     const double endTotalTicks =
-        segmentStartTicks_ + static_cast<double>((totalSamples_ + numSamples) - segmentStartSample_) * ticksPerSample;
+        segmentStartTicks_ + static_cast<double>((totalSamples_ + numSamples) - segmentStartSample_) * tps;
 
     constexpr double kTickEpsilon = 1e-9;
     constexpr double kSampleEpsilon = 1e-7;
@@ -88,7 +92,7 @@ int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, i
         if (boundaryTick >= endTotalTicks - kTickEpsilon)
             break;
 
-        const double exactSamplesFromSegment = (boundaryTick - segmentStartTicks_) / ticksPerSample;
+        const double exactSamplesFromSegment = (boundaryTick - segmentStartTicks_) / tps;
         const int64_t exactAbsSample =
             segmentStartSample_ + static_cast<int64_t>(std::ceil(exactSamplesFromSegment - kSampleEpsilon));
         const int offset = std::clamp<int>(static_cast<int>(exactAbsSample - totalSamples_), 0, numSamples - 1);
@@ -106,7 +110,19 @@ int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, i
 
     totalSamples_ += numSamples;
     totalTicks_ = endTotalTicks;
+    lastBlockEndTotalTicks_ = endTotalTicks;
     return eventCount;
+}
+
+double TransportClock::ticksPerSample() const noexcept
+{
+    const double currentBpm = bpm_.load(std::memory_order_relaxed);
+    return (currentBpm * kPpqn) / (60.0 * sampleRate_);
+}
+
+double TransportClock::patternLengthTicks() const noexcept
+{
+    return static_cast<double>(patternSteps_) * kTicksPerSixteenth;
 }
 
 double TransportClock::currentTick() const noexcept

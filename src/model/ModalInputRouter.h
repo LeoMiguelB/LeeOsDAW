@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectCommand.h"
+#include "PianoRoll.h"
 
 #include <functional>
 #include <string>
@@ -14,6 +15,13 @@ struct GridContext
     int numChannels = 1;
     int patternLength = 16;
     std::function<bool(int ch, int step)> readStep;
+
+    // Phase 2 optional context (defaults preserve Phase 1 behavior identically)
+    bool pianoRollVisible = false;
+    bool browserVisible = false;
+    int64_t gridSnapTicks = 240; // 1/16th note at 960 PPQN
+    int browserItemCount = 0;
+    std::function<PianoRollYankBuffer(int ch, int64_t minTick, int64_t maxTick, int minNote, int maxNote)> yankPianoRollNotes;
 };
 
 class ModalInputRouter
@@ -29,31 +37,48 @@ public:
     const VisualSelection& visualSelection() const noexcept { return visual_; }
     const std::string& pendingCountString() const noexcept { return pendingCountStr_; }
     const std::string& commandBuffer() const noexcept { return commandBuffer_; }
+    const std::string& fuzzyQuery() const noexcept { return fuzzyQuery_; }
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const YankBuffer& yankBuffer() const noexcept { return yankBuffer_; }
+    const PianoRollYankBuffer& pianoRollYankBuffer() const noexcept { return prYankBuffer_; }
     bool ctrlWPending() const noexcept { return ctrlWPending_; }
+    bool gPrefixPending() const noexcept { return gPrefixPending_; }
+
+    void closeFuzzyPalette() noexcept
+    {
+        if (mode_ == InputMode::FuzzyPalette)
+        {
+            mode_ = InputMode::Normal;
+            fuzzyQuery_.clear();
+        }
+    }
 
 private:
     void clampCursor(const GridContext& ctx) noexcept;
     int consumeCountOrDefault(int def = 1) noexcept;
     void clearPendingCount() noexcept;
     CommandTarget currentTarget() const noexcept;
+    void cycleFocusPane(char dirKey, const GridContext& ctx) noexcept;
 
     std::vector<ProjectCommand> handleNormal(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handleInsertStep(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handleVisual(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handlePlayQwerty(const KeyInput& key);
     std::vector<ProjectCommand> handleCommandBar(const KeyInput& key);
+    std::vector<ProjectCommand> handleFuzzyPalette(const KeyInput& key);
 
     InputMode mode_ = InputMode::Normal;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
     CursorPos cursor_;
     VisualSelection visual_;
     YankBuffer yankBuffer_;
+    PianoRollYankBuffer prYankBuffer_;
     std::string pendingCountStr_;
     int pendingCount_ = 0;
     bool ctrlWPending_ = false;
+    bool gPrefixPending_ = false;
     std::string commandBuffer_;
+    std::string fuzzyQuery_;
     std::string lastStatusMessage_;
 };
 

@@ -54,7 +54,7 @@ else()
     FetchContent_Declare(
         JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG 8.0.6
+        GIT_TAG 8.0.18-security
         GIT_SHALLOW TRUE
     )
     FetchContent_MakeAvailable(JUCE)
@@ -68,6 +68,14 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+FetchContent_Declare(
+    clap
+    GIT_REPOSITORY https://github.com/free-audio/clap.git
+    GIT_TAG 1.2.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(clap)
+
 # Headless real-time audio engine static library (no juce_gui_basics)
 add_library(leeos_engine STATIC
     src/engine/EngineFoundation.cpp
@@ -77,9 +85,14 @@ add_library(leeos_engine STATIC
     src/engine/PatternEvaluator.cpp
     src/engine/MixerDag.cpp
     src/engine/AudioEngine.cpp
+    src/engine/TestPluginNode.cpp
     src/model/CommandParser.cpp
     src/model/ModalInputRouter.cpp
     src/model/ProjectState.cpp
+    src/model/PianoRoll.cpp
+    src/model/FuzzyPalette.cpp
+    src/model/UndoStack.cpp
+    src/model/ProjectSerializer.cpp
 )
 
 target_include_directories(leeos_engine
@@ -132,11 +145,62 @@ target_compile_options(leeos_device
         $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
 )
 
+# Plugin hosting library (CLAP 1.2.2 + JUCE VST3/LV2; kept separate from headless leeos_engine)
+add_library(leeos_plugins STATIC
+    src/engine/PluginFoundation.cpp
+    src/engine/ClapPluginHost.cpp
+    src/engine/JucePluginHost.cpp
+    src/model/PluginCatalog.cpp
+)
+
+target_link_libraries(leeos_plugins
+    PUBLIC
+        leeos_engine
+        clap
+        juce::juce_audio_processors
+)
+
+target_compile_definitions(leeos_plugins
+    PUBLIC
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_LV2=1
+        JUCE_PLUGINHOST_AU=0
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
+        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+)
+
+target_compile_options(leeos_plugins
+    PRIVATE
+        $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
+)
+
+# Standalone out-of-process plugin scanner executable
+add_executable(leeos_plugin_scanner
+    src/scanner/main.cpp
+)
+
+target_link_libraries(leeos_plugin_scanner
+    PRIVATE
+        leeos_plugins
+)
+
+target_compile_options(leeos_plugin_scanner
+    PRIVATE
+        $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
+)
+
 # Docked JUCE UI library (kept separate from headless leeos_engine)
 add_library(leeos_ui STATIC
     src/ui/TransportBar.cpp
     src/ui/ChannelRackPane.cpp
     src/ui/MixerPane.cpp
+    src/ui/PianoRollPane.cpp
+    src/ui/BrowserPane.cpp
+    src/ui/FuzzyPaletteOverlay.cpp
+    src/ui/PluginEditorWindow.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
 )
@@ -144,6 +208,7 @@ add_library(leeos_ui STATIC
 target_link_libraries(leeos_ui
     PUBLIC
         leeos_device
+        leeos_plugins
         juce::juce_gui_basics
 )
 
@@ -178,6 +243,7 @@ target_link_libraries(leeos_daw
 
 target_compile_definitions(leeos_daw
     PRIVATE
+        LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -203,6 +269,13 @@ add_executable(leeos_tests
     tests/test_ui_smoke.cpp
     tests/test_system_soak.cpp
     tests/test_golden_regression.cpp
+    tests/test_plugin_hosting.cpp
+    tests/test_piano_roll.cpp
+    tests/test_fuzzy_palette.cpp
+    tests/test_piano_roll_and_fx_engine.cpp
+    tests/test_phase2_model.cpp
+    tests/test_phase2_soak.cpp
+    tests/test_phase2_golden.cpp
 )
 
 target_link_libraries(leeos_tests
@@ -214,6 +287,7 @@ target_link_libraries(leeos_tests
 target_compile_definitions(leeos_tests
     PRIVATE
         LEEOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+        LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -228,6 +302,8 @@ target_compile_options(leeos_tests
 
 leeos_apply_sanitizers(leeos_engine)
 leeos_apply_sanitizers(leeos_device)
+leeos_apply_sanitizers(leeos_plugins)
+leeos_apply_sanitizers(leeos_plugin_scanner)
 leeos_apply_sanitizers(leeos_ui)
 leeos_apply_sanitizers(leeos_daw)
 leeos_apply_sanitizers(leeos_tests)

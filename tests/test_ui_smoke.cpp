@@ -137,3 +137,51 @@ TEST_CASE("Mouse interactions maintain exact command parity with Vim keystrokes"
     REQUIRE(workspace.router().cursor().step == vimRouter.cursor().step);
     REQUIRE(workspace.router().cursor().mixerStrip == vimRouter.cursor().mixerStrip);
 }
+
+TEST_CASE("Phase 2 UI: PianoRollPane, BrowserPane, FuzzyPaletteOverlay offscreen render and mouse-to-Vim parity", "[ui][phase2][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Toggle Piano Roll via gp and Browser via gb
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('p', juce::ModifierKeys{}, 'p')));
+    REQUIRE(state.pianoRollVisible());
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::PianoRoll);
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('b', juce::ModifierKeys{}, 'b')));
+    REQUIRE(state.browserVisible());
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::Browser);
+
+    // Mouse-to-Vim parity on Piano Roll: click note at tick 240, midiNote 64
+    workspace.simulatePianoRollClick(240, 64);
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::PianoRoll);
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(240, 64) != nullptr);
+
+    // Open Fuzzy Palette with '/', type "play", render offscreen, press Enter to toggle play
+    REQUIRE(workspace.keyPressed(juce::KeyPress('/', juce::ModifierKeys{}, '/')));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::FuzzyPalette);
+    for (char c : std::string("play"))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+
+    REQUIRE_FALSE(state.isPlaying());
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE(state.isPlaying());
+}

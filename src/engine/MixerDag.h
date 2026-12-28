@@ -4,6 +4,7 @@
 #include "EngineTelemetry.h"
 #include "OnePoleSmoother.h"
 #include "PdcDelayLine.h"
+#include "PluginNode.h"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,8 @@ struct MixerNodeSpec
     float pan = 0.0f;
     bool mute = false;
     bool solo = false;
+    std::array<IPluginNode*, kMaxFxSlotsPerInsert> fxSlots{};
+    int fxSlotCount = 0;
 };
 
 struct PanGains
@@ -92,6 +95,8 @@ struct CompiledAudioPlan
     std::array<int, kNumMixerNodes> incomingStart{};
     std::array<int, kNumMixerNodes> incomingCount{};
     std::array<PdcDelayLine, kNumMixerNodes> nodeOwnLatencyLines;
+    std::array<std::array<IPluginNode*, kMaxFxSlotsPerInsert>, kNumMixerNodes> nodeFxSlots{};
+    std::array<int, kNumMixerNodes> nodeFxCounts{};
 
     int maxBlockSize = kDefaultMaxBlockSize;
     std::array<std::vector<float>, kNumMixerNodes> scratchL;

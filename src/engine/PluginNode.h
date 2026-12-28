@@ -1,0 +1,118 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace leeos
+{
+
+enum class PluginFormat : uint8_t
+{
+    Test,
+    Clap,
+    Vst3,
+    Lv2
+};
+
+inline const char* pluginFormatName(PluginFormat fmt) noexcept
+{
+    switch (fmt)
+    {
+        case PluginFormat::Test: return "Test";
+        case PluginFormat::Clap: return "CLAP";
+        case PluginFormat::Vst3: return "VST3";
+        case PluginFormat::Lv2:  return "LV2";
+    }
+    return "Unknown";
+}
+
+struct PluginDescriptor
+{
+    std::string id;
+    std::string name;
+    std::string vendor;
+    std::string path;
+    PluginFormat format = PluginFormat::Test;
+    bool isInstrument = false;
+    int numInputs = 2;
+    int numOutputs = 2;
+    int64_t fileMtime = 0;
+};
+
+struct PluginParamInfo
+{
+    uint32_t id = 0;
+    std::string name;
+    float defaultNormalized = 0.0f;
+    float currentNormalized = 0.0f;
+    std::string formattedValue;
+};
+
+enum class PluginEventKind : uint8_t
+{
+    NoteOn,
+    NoteOff,
+    PitchSlide,
+    ParamChange
+};
+
+struct PluginEvent
+{
+    PluginEventKind kind = PluginEventKind::NoteOn;
+    int sampleOffset = 0;
+    int midiNote = 60;
+    float velocity = 1.0f;
+    uint32_t paramId = 0;
+    float paramValue = 0.0f;
+    int slideDurationSamples = 0;
+};
+
+struct PluginEventSlice
+{
+    const PluginEvent* events = nullptr;
+    int count = 0;
+};
+
+class IPluginNode
+{
+public:
+    virtual ~IPluginNode() = default;
+
+    virtual const PluginDescriptor& descriptor() const noexcept = 0;
+    virtual void prepare(double sampleRate, int maxBlockSize) = 0;
+    virtual void reset() noexcept = 0;
+    virtual void processBlock(float* left,
+                              float* right,
+                              int numSamples,
+                              const PluginEventSlice& events) noexcept = 0;
+
+    virtual int ownLatencySamples() const noexcept = 0;
+    virtual bool isBypassed() const noexcept = 0;
+    virtual void setBypassed(bool bypassed) noexcept = 0;
+
+    virtual int paramCount() const noexcept = 0;
+    virtual PluginParamInfo paramInfo(int index) const = 0;
+    virtual void setParamNormalized(uint32_t paramId, float normalizedValue) noexcept = 0;
+    virtual float getParamNormalized(uint32_t paramId) const noexcept = 0;
+
+    virtual std::vector<uint8_t> saveStateBytes() const = 0;
+    virtual bool loadStateBytes(const std::vector<uint8_t>& bytes) = 0;
+
+    virtual bool hasEditor() const noexcept { return false; }
+    virtual void* createJuceEditorComponent() { return nullptr; }
+};
+
+struct PluginLoadResult
+{
+    std::shared_ptr<IPluginNode> plugin;
+    std::string error;
+
+    bool ok() const noexcept
+    {
+        return plugin != nullptr && error.empty();
+    }
+};
+
+} // namespace leeos

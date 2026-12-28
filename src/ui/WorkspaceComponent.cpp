@@ -1,6 +1,7 @@
 #include "ui/WorkspaceComponent.h"
 #include "ui/Theme.h"
 
+#include <algorithm>
 #include <variant>
 
 namespace leeos
@@ -8,24 +9,40 @@ namespace leeos
 
 WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
                                        ProjectState& state,
-                                       DeviceController* deviceController)
+                                       DeviceController* deviceController,
+                                       PluginCatalog* pluginCatalog)
     : engine_(engine)
     , state_(state)
     , deviceController_(deviceController)
+    , pluginCatalog_(pluginCatalog)
     , transportBar_([this](const ProjectCommand& cmd) { dispatchCommand(cmd); })
+    , browserPane_(
+          [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
+          [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
     , channelRackPane_(
+          [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
+          [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
+    , pianoRollPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
           [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
     , mixerPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
           [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
+    , fuzzyPalette_([this](const FuzzyEntry& entry) { executeFuzzyEntry(entry); })
 {
     setWantsKeyboardFocus(true);
 
     addAndMakeVisible(transportBar_);
+    addChildComponent(browserPane_);
     addAndMakeVisible(channelRackPane_);
+    addChildComponent(pianoRollPane_);
     addAndMakeVisible(mixerPane_);
     addAndMakeVisible(statuslineBar_);
+    addChildComponent(fuzzyPalette_);
+
+    state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
+        openPluginEditorWindow(plugin, title);
+    });
 
     refreshViews();
     startTimerHz(30);
@@ -34,6 +51,8 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
 WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
+    editorWindow_.reset();
+    state_.setOpenEditorCallback(nullptr);
 }
 
 void WorkspaceComponent::resized()
@@ -42,9 +61,38 @@ void WorkspaceComponent::resized()
     transportBar_.setBounds(area.removeFromTop(40));
     statuslineBar_.setBounds(area.removeFromBottom(28));
 
-    const int rackWidth = static_cast<int>(static_cast<float>(area.getWidth()) * 0.52f);
-    channelRackPane_.setBounds(area.removeFromLeft(rackWidth));
+    if (state_.browserVisible())
+    {
+        browserPane_.setVisible(true);
+        const int browserW = std::clamp(area.getWidth() / 5, 160, 260);
+        browserPane_.setBounds(area.removeFromLeft(browserW));
+    }
+    else
+    {
+        browserPane_.setVisible(false);
+    }
+
+    const int leftWidth = static_cast<int>(static_cast<float>(area.getWidth()) * 0.52f);
+    auto leftArea = area.removeFromLeft(leftWidth);
     mixerPane_.setBounds(area);
+
+    if (state_.pianoRollVisible())
+    {
+        pianoRollPane_.setVisible(true);
+        const int rackH = leftArea.getHeight() / 2;
+        channelRackPane_.setBounds(leftArea.removeFromTop(rackH));
+        pianoRollPane_.setBounds(leftArea);
+    }
+    else
+    {
+        pianoRollPane_.setVisible(false);
+        channelRackPane_.setBounds(leftArea);
+    }
+
+    const int palW = std::min(560, std::max(300, getWidth() - 80));
+    const int palH = std::min(320, std::max(180, getHeight() - 120));
+    fuzzyPalette_.setBounds((getWidth() - palW) / 2, (getHeight() - palH) / 2, palW, palH);
+    fuzzyPalette_.toFront(false);
 }
 
 void WorkspaceComponent::paint(juce::Graphics& g)
@@ -54,6 +102,25 @@ void WorkspaceComponent::paint(juce::Graphics& g)
 
 bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
 {
+    if (router_.mode() == InputMode::FuzzyPalette)
+    {
+        if (key == juce::KeyPress::downKey || (key.getModifiers().isCtrlDown() && (key.getKeyCode() == 'N' || key.getKeyCode() == 'n')))
+        {
+            fuzzyPalette_.moveSelection(1);
+            return true;
+        }
+        if (key == juce::KeyPress::upKey || (key.getModifiers().isCtrlDown() && (key.getKeyCode() == 'P' || key.getKeyCode() == 'p')))
+        {
+            fuzzyPalette_.moveSelection(-1);
+            return true;
+        }
+        if (key == juce::KeyPress::returnKey)
+        {
+            activateFuzzyPaletteSelection();
+            return true;
+        }
+    }
+
     KeyInput input;
     input.ctrl = key.getModifiers().isCtrlDown();
     input.shift = key.getModifiers().isShiftDown();
@@ -71,8 +138,10 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     }
     else if (key == juce::KeyPress::tabKey)
         input.isTab = true;
-    else if (input.ctrl && (key.getKeyCode() == 'W' || key.getKeyCode() == 'w'))
-        input.ch = 'w';
+    else if (input.ctrl && (key.getKeyCode() >= 'A' && key.getKeyCode() <= 'Z'))
+        input.ch = static_cast<char>(key.getKeyCode() - 'A' + 'a');
+    else if (input.ctrl && (key.getKeyCode() >= 'a' && key.getKeyCode() <= 'z'))
+        input.ch = static_cast<char>(key.getKeyCode());
     else
     {
         const auto textChar = key.getTextCharacter();
@@ -88,15 +157,64 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
 
 void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 {
+    if (router_.mode() == InputMode::FuzzyPalette)
+    {
+        if (key.ctrl && (key.ch == 'n' || key.ch == 'N'))
+        {
+            fuzzyPalette_.moveSelection(1);
+            return;
+        }
+        if (key.ctrl && (key.ch == 'p' || key.ch == 'P'))
+        {
+            fuzzyPalette_.moveSelection(-1);
+            return;
+        }
+        if (key.isEnter)
+        {
+            activateFuzzyPaletteSelection();
+            return;
+        }
+    }
+
+    if (router_.focusedPane() == FocusedPane::Browser && router_.mode() == InputMode::Normal && key.isEnter)
+    {
+        browserPane_.activateItem(router_.cursor().browserIndex);
+        refreshViews();
+        return;
+    }
+
     const auto cmds = router_.handleKey(key, makeGridContext());
     for (const auto& cmd : cmds)
         dispatchCommand(cmd);
+
+    if (router_.mode() == InputMode::FuzzyPalette)
+    {
+        if (state_.fuzzyPaletteRequested())
+        {
+            state_.clearFuzzyPaletteRequest();
+            rebuildFuzzyEntries();
+        }
+        fuzzyPalette_.setQuery(router_.fuzzyQuery());
+        fuzzyPalette_.setVisible(true);
+        fuzzyPalette_.toFront(false);
+    }
+    else
+    {
+        fuzzyPalette_.setVisible(false);
+    }
+
     refreshViews();
 }
 
 void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 {
+    const bool prevPr = state_.pianoRollVisible();
+    const bool prevBr = state_.browserVisible();
+
     state_.applyCommand(cmd);
+
+    if (state_.pianoRollVisible() != prevPr || state_.browserVisible() != prevBr)
+        resized();
 
     if (std::holds_alternative<cmd::Quit>(cmd))
     {
@@ -119,6 +237,103 @@ void WorkspaceComponent::simulateMixerFaderDrag(int stripIndex, float gainDb)
     mixerPane_.simulateFaderDrag(stripIndex, gainDb);
 }
 
+void WorkspaceComponent::simulatePianoRollClick(int64_t tick, int midiNote)
+{
+    pianoRollPane_.simulateNoteClick(tick, midiNote);
+}
+
+bool WorkspaceComponent::activateFuzzyPaletteSelection()
+{
+    const bool ok = fuzzyPalette_.activateSelected();
+    router_.closeFuzzyPalette();
+    fuzzyPalette_.setVisible(false);
+    refreshViews();
+    return ok;
+}
+
+void WorkspaceComponent::rebuildFuzzyEntries()
+{
+    std::vector<FuzzyEntry> entries;
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_play", "Toggle Play / Stop", "Transport", "action:toggle_play"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_pr", "Toggle Piano Roll (gp)", "View", "action:toggle_pr"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_browser", "Toggle Browser (gb)", "View", "action:toggle_browser"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
+
+    if (pluginCatalog_ != nullptr)
+    {
+        for (const auto& desc : pluginCatalog_->plugins())
+        {
+            entries.push_back(FuzzyEntry{
+                FuzzyEntryKind::Plugin,
+                desc.id,
+                desc.name,
+                desc.isInstrument ? "Instrument" : "Effect",
+                (desc.isInstrument ? "inst:" : "fx:") + desc.id,
+                0,
+                -1,
+                desc.isInstrument});
+        }
+    }
+
+    const int ch = std::clamp(router_.cursor().channel, 0, std::max(0, state_.channelCount() - 1));
+    if (ch < state_.channelCount() && state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin != nullptr)
+    {
+        IPluginNode* inst = state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin;
+        for (int i = 0; i < inst->paramCount(); ++i)
+        {
+            const auto info = inst->paramInfo(i);
+            entries.push_back(FuzzyEntry{
+                FuzzyEntryKind::Parameter,
+                "param_" + std::to_string(info.id),
+                inst->descriptor().name + ": " + info.name,
+                info.formattedValue,
+                "param:ch:" + std::to_string(ch) + ":" + std::to_string(i),
+                info.id,
+                0,
+                true});
+        }
+    }
+
+    fuzzyPalette_.setEntries(std::move(entries));
+}
+
+void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
+{
+    if (entry.payload == "action:toggle_play")
+        dispatchCommand(cmd::TogglePlay{});
+    else if (entry.payload == "action:toggle_pr")
+        dispatchCommand(cmd::TogglePianoRoll{});
+    else if (entry.payload == "action:toggle_browser")
+        dispatchCommand(cmd::ToggleBrowser{});
+    else if (entry.payload == "action:undo")
+        dispatchCommand(cmd::Undo{});
+    else if (entry.payload == "action:redo")
+        dispatchCommand(cmd::Redo{});
+    else if (entry.payload == "action:scan")
+        dispatchCommand(cmd::ScanPlugins{});
+    else if (entry.payload.rfind("inst:", 0) == 0)
+        dispatchCommand(cmd::LoadInstrumentPlugin{router_.cursor().channel, entry.payload.substr(5)});
+    else if (entry.payload.rfind("fx:", 0) == 0)
+    {
+        const CommandTarget target = (router_.cursor().mixerStrip == 0)
+            ? CommandTarget{TargetKind::Master, 0}
+            : CommandTarget{TargetKind::MixerInsert, router_.cursor().mixerStrip};
+        dispatchCommand(cmd::AppendFxPlugin{target, entry.payload.substr(3)});
+    }
+}
+
+void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::string& title)
+{
+    editorWindow_.reset();
+    editorWindow_ = std::make_unique<PluginEditorWindow>(plugin, title, [this]() {
+        router_.closeFuzzyPalette();
+        grabKeyboardFocus();
+        refreshViews();
+    });
+}
+
 void WorkspaceComponent::refreshViews()
 {
     const DeviceStatus devStatus = (deviceController_ != nullptr)
@@ -126,7 +341,11 @@ void WorkspaceComponent::refreshViews()
         : DeviceStatus{};
 
     transportBar_.updateFromState(state_, engine_.telemetry());
+    if (state_.browserVisible())
+        browserPane_.updateViewState(state_, router_);
     channelRackPane_.updateViewState(state_, router_, engine_.telemetry());
+    if (state_.pianoRollVisible())
+        pianoRollPane_.updateViewState(state_, router_, engine_.telemetry());
     mixerPane_.updateViewState(state_, router_, engine_.telemetry());
     statuslineBar_.updateViewState(router_, state_, devStatus);
 }
@@ -149,6 +368,15 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.numChannels = state_.channelCount();
     ctx.patternLength = state_.patternLength();
     ctx.readStep = [this](int ch, int step) { return state_.stepAt(ch, step); };
+    ctx.pianoRollVisible = state_.pianoRollVisible();
+    ctx.browserVisible = state_.browserVisible();
+    ctx.gridSnapTicks = kTicksPerSixteenth;
+    ctx.browserItemCount = browserPane_.itemCount();
+    ctx.yankPianoRollNotes = [this](int ch, int64_t minT, int64_t maxT, int minN, int maxN) -> PianoRollYankBuffer {
+        if (ch < 0 || ch >= state_.channelCount())
+            return {};
+        return state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.yankRange(minT, maxT, minN, maxN);
+    };
     return ctx;
 }
 

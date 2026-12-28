@@ -1,6 +1,9 @@
 #include "model/ProjectState.h"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <filesystem>
 #include <utility>
 
 namespace leeos
@@ -17,6 +20,26 @@ struct Overloaded : Ts...
 template <class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
 
+std::string toLowerCopy(std::string_view sv)
+{
+    std::string out(sv);
+    for (char& c : out)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+std::string pluginFormatToString(PluginFormat fmt)
+{
+    switch (fmt)
+    {
+    case PluginFormat::Clap: return "clap";
+    case PluginFormat::Vst3: return "vst3";
+    case PluginFormat::Lv2:  return "lv2";
+    case PluginFormat::Test: return "test";
+    }
+    return "test";
+}
+
 } // namespace
 
 ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool createDefaultChannels)
@@ -25,12 +48,12 @@ ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool creat
 {
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
-        mixerNodes_[i].nodeId = i;
-        mixerNodes_[i].ownLatencySamples = 0;
-        mixerNodes_[i].gainLinear = 1.0f;
-        mixerNodes_[i].pan = 0.0f;
-        mixerNodes_[i].mute = false;
-        mixerNodes_[i].solo = false;
+        mixerNodes_[static_cast<std::size_t>(i)].nodeId = i;
+        mixerNodes_[static_cast<std::size_t>(i)].ownLatencySamples = 0;
+        mixerNodes_[static_cast<std::size_t>(i)].gainLinear = 1.0f;
+        mixerNodes_[static_cast<std::size_t>(i)].pan = 0.0f;
+        mixerNodes_[static_cast<std::size_t>(i)].mute = false;
+        mixerNodes_[static_cast<std::size_t>(i)].solo = false;
     }
 
     mixerEdges_.reserve(kNumMixerInserts);
@@ -41,10 +64,17 @@ ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool creat
 
     if (createDefaultChannels)
     {
-        channels_.push_back(ChannelModel{"Kick", "", 0, nullptr, 0.0f, 0.0f, 0, false, false, false, 1});
-        channels_.push_back(ChannelModel{"Snare", "", 0, nullptr, 0.0f, 0.0f, 0, false, false, false, 2});
-        channels_.push_back(ChannelModel{"Hat", "", 0, nullptr, 0.0f, 0.0f, 0, false, false, false, 3});
-        channels_.push_back(ChannelModel{"808", "", 0, nullptr, 0.0f, 0.0f, 0, false, false, true, 4});
+        auto makeCh = [](std::string name, bool cutSelf, int targetInsert) {
+            ChannelModel m;
+            m.name = std::move(name);
+            m.cutSelf = cutSelf;
+            m.targetInsert = targetInsert;
+            return m;
+        };
+        channels_.push_back(makeCh("Kick", false, 1));
+        channels_.push_back(makeCh("Snare", false, 2));
+        channels_.push_back(makeCh("Hat", false, 3));
+        channels_.push_back(makeCh("808", true, 4));
 
         for (int ch = 0; ch < static_cast<int>(channels_.size()); ++ch)
         {
@@ -66,7 +96,7 @@ void ProjectState::pushChannelParams(int ch)
     if (ch < 0 || ch >= static_cast<int>(channels_.size()))
         return;
 
-    const auto& model = channels_[ch];
+    const auto& model = channels_[static_cast<std::size_t>(ch)];
     AudioCommand cmd;
     cmd.type = AudioCommandType::SetChannelParams;
     cmd.channelIndex = ch;
@@ -88,8 +118,24 @@ void ProjectState::pushChannelSteps(int ch)
     AudioCommand cmd;
     cmd.type = AudioCommandType::SetChannelSteps;
     cmd.channelIndex = ch;
-    cmd.stepMask = channels_[ch].stepMask;
+    cmd.stepMask = channels_[static_cast<std::size_t>(ch)].stepMask;
     engine_.commandQueue().tryPush(cmd);
+}
+
+void ProjectState::syncMixerNodeFxSpecs(int nodeId)
+{
+    if (nodeId < 0 || nodeId >= kNumMixerNodes)
+        return;
+    auto& nodeSpec = mixerNodes_[static_cast<std::size_t>(nodeId)];
+    const auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    nodeSpec.fxSlots.fill(nullptr);
+    nodeSpec.fxSlotCount = 0;
+    for (const auto& s : slots)
+    {
+        if (nodeSpec.fxSlotCount >= kMaxFxSlotsPerInsert)
+            break;
+        nodeSpec.fxSlots[static_cast<std::size_t>(nodeSpec.fxSlotCount++)] = s.plugin;
+    }
 }
 
 bool ProjectState::stepAt(int ch, int step) const noexcept
@@ -98,15 +144,38 @@ bool ProjectState::stepAt(int ch, int step) const noexcept
         return false;
     if (step < 0 || step >= kMaxSteps)
         return false;
-    return (channels_[ch].stepMask & (uint64_t{1} << step)) != 0;
+    return (channels_[static_cast<std::size_t>(ch)].stepMask & (uint64_t{1} << step)) != 0;
+}
+
+bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
+{
+    return !std::holds_alternative<cmd::MoveCursor>(cmd)
+        && !std::holds_alternative<cmd::TogglePlay>(cmd)
+        && !std::holds_alternative<cmd::FocusPane>(cmd)
+        && !std::holds_alternative<cmd::TriggerLiveNote>(cmd)
+        && !std::holds_alternative<cmd::AllNotesOff>(cmd)
+        && !std::holds_alternative<cmd::Quit>(cmd)
+        && !std::holds_alternative<cmd::ShowStatusMessage>(cmd)
+        && !std::holds_alternative<cmd::Undo>(cmd)
+        && !std::holds_alternative<cmd::Redo>(cmd)
+        && !std::holds_alternative<cmd::SaveProject>(cmd)
+        && !std::holds_alternative<cmd::LoadProject>(cmd)
+        && !std::holds_alternative<cmd::ScanPlugins>(cmd)
+        && !std::holds_alternative<cmd::OpenPluginEditor>(cmd)
+        && !std::holds_alternative<cmd::TogglePianoRoll>(cmd)
+        && !std::holds_alternative<cmd::ToggleBrowser>(cmd)
+        && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd);
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
 {
+    if (isUndoableCommand(cmd))
+        undoStack_.pushUndo(captureSnapshot());
+
     std::visit(Overloaded{
         [this](const cmd::MoveCursor& c)
         {
-            if (c.pane == FocusedPane::ChannelRack && !channels_.empty())
+            if ((c.pane == FocusedPane::ChannelRack || c.pane == FocusedPane::PianoRoll) && !channels_.empty())
             {
                 const int ch = std::clamp(c.channel, 0, static_cast<int>(channels_.size()) - 1);
                 AudioCommand ac;
@@ -121,7 +190,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             if (c.step < 0 || c.step >= kMaxSteps)
                 return;
-            channels_[c.channel].stepMask ^= (uint64_t{1} << c.step);
+            channels_[static_cast<std::size_t>(c.channel)].stepMask ^= (uint64_t{1} << c.step);
             pushChannelSteps(c.channel);
         },
         [this](const cmd::SetStep& c)
@@ -132,9 +201,9 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             const uint64_t bit = uint64_t{1} << c.step;
             if (c.active)
-                channels_[c.channel].stepMask |= bit;
+                channels_[static_cast<std::size_t>(c.channel)].stepMask |= bit;
             else
-                channels_[c.channel].stepMask &= ~bit;
+                channels_[static_cast<std::size_t>(c.channel)].stepMask &= ~bit;
             pushChannelSteps(c.channel);
         },
         [this](const cmd::ClearStepsRange& c)
@@ -152,7 +221,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
 
             for (int ch = minCh; ch <= maxCh; ++ch)
             {
-                channels_[ch].stepMask &= ~clearMask;
+                channels_[static_cast<std::size_t>(ch)].stepMask &= ~clearMask;
                 pushChannelSteps(ch);
             }
         },
@@ -184,17 +253,17 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                         const bool val = (idx < c.buffer.steps.size()) ? c.buffer.steps[idx] : false;
                         const uint64_t bit = uint64_t{1} << dstStep;
                         if (val)
-                            channels_[dstCh].stepMask |= bit;
+                            channels_[static_cast<std::size_t>(dstCh)].stepMask |= bit;
                         else
-                            channels_[dstCh].stepMask &= ~bit;
-                        dirty[dstCh] = true;
+                            channels_[static_cast<std::size_t>(dstCh)].stepMask &= ~bit;
+                        dirty[static_cast<std::size_t>(dstCh)] = true;
                     }
                 }
             }
 
             for (int ch = 0; ch < numCh; ++ch)
             {
-                if (dirty[ch])
+                if (dirty[static_cast<std::size_t>(ch)])
                     pushChannelSteps(ch);
             }
         },
@@ -202,17 +271,17 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
                 return;
-            channels_[c.channel].targetInsert = std::clamp(c.targetInsert, 0, kNumMixerInserts);
+            channels_[static_cast<std::size_t>(c.channel)].targetInsert = std::clamp(c.targetInsert, 0, kNumMixerInserts);
             pushChannelParams(c.channel);
         },
         [this](const cmd::CycleChannelInsert& c)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
                 return;
-            int next = (channels_[c.channel].targetInsert + c.delta) % kNumMixerNodes;
+            int next = (channels_[static_cast<std::size_t>(c.channel)].targetInsert + c.delta) % kNumMixerNodes;
             if (next < 0)
                 next += kNumMixerNodes;
-            channels_[c.channel].targetInsert = next;
+            channels_[static_cast<std::size_t>(c.channel)].targetInsert = next;
             pushChannelParams(c.channel);
         },
         [this](const cmd::RouteMixerNode& c)
@@ -242,7 +311,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].gainDb = clampedDb;
+                    channels_[static_cast<std::size_t>(c.target.index)].gainDb = clampedDb;
                     pushChannelParams(c.target.index);
                 }
             }
@@ -252,8 +321,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
                 const float linear = dbToLinear(clampedDb);
-                mixerNodes_[nodeIdx].gainLinear = linear;
-                engine_.stripControls()[nodeIdx].targetGainLinear.store(linear, std::memory_order_relaxed);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].gainLinear = linear;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].targetGainLinear.store(linear, std::memory_order_relaxed);
             }
         },
         [this](const cmd::NudgeFaderDb& c)
@@ -262,7 +331,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].gainDb = std::clamp(channels_[c.target.index].gainDb + c.deltaDb, -60.0f, 6.0f);
+                    auto& ch = channels_[static_cast<std::size_t>(c.target.index)];
+                    ch.gainDb = std::clamp(ch.gainDb + c.deltaDb, -60.0f, 6.0f);
                     pushChannelParams(c.target.index);
                 }
             }
@@ -271,12 +341,12 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 const int nodeIdx = (c.target.kind == TargetKind::Master)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
-                const float curLinear = mixerNodes_[nodeIdx].gainLinear;
+                const float curLinear = mixerNodes_[static_cast<std::size_t>(nodeIdx)].gainLinear;
                 const float curDb = (curLinear <= 0.001f) ? -60.0f : 20.0f * std::log10(curLinear);
                 const float newDb = std::clamp(curDb + c.deltaDb, -60.0f, 6.0f);
                 const float linear = dbToLinear(newDb);
-                mixerNodes_[nodeIdx].gainLinear = linear;
-                engine_.stripControls()[nodeIdx].targetGainLinear.store(linear, std::memory_order_relaxed);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].gainLinear = linear;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].targetGainLinear.store(linear, std::memory_order_relaxed);
             }
         },
         [this](const cmd::SetPan& c)
@@ -286,7 +356,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].pan = clampedPan;
+                    channels_[static_cast<std::size_t>(c.target.index)].pan = clampedPan;
                     pushChannelParams(c.target.index);
                 }
             }
@@ -295,8 +365,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 const int nodeIdx = (c.target.kind == TargetKind::Master)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
-                mixerNodes_[nodeIdx].pan = clampedPan;
-                engine_.stripControls()[nodeIdx].targetPan.store(clampedPan, std::memory_order_relaxed);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].pan = clampedPan;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].targetPan.store(clampedPan, std::memory_order_relaxed);
             }
         },
         [this](const cmd::NudgePan& c)
@@ -305,7 +375,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].pan = std::clamp(channels_[c.target.index].pan + c.deltaPan, -1.0f, 1.0f);
+                    auto& ch = channels_[static_cast<std::size_t>(c.target.index)];
+                    ch.pan = std::clamp(ch.pan + c.deltaPan, -1.0f, 1.0f);
                     pushChannelParams(c.target.index);
                 }
             }
@@ -314,9 +385,9 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 const int nodeIdx = (c.target.kind == TargetKind::Master)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
-                const float newPan = std::clamp(mixerNodes_[nodeIdx].pan + c.deltaPan, -1.0f, 1.0f);
-                mixerNodes_[nodeIdx].pan = newPan;
-                engine_.stripControls()[nodeIdx].targetPan.store(newPan, std::memory_order_relaxed);
+                const float newPan = std::clamp(mixerNodes_[static_cast<std::size_t>(nodeIdx)].pan + c.deltaPan, -1.0f, 1.0f);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].pan = newPan;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].targetPan.store(newPan, std::memory_order_relaxed);
             }
         },
         [this](const cmd::ToggleMute& c)
@@ -325,7 +396,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].mute = !channels_[c.target.index].mute;
+                    channels_[static_cast<std::size_t>(c.target.index)].mute = !channels_[static_cast<std::size_t>(c.target.index)].mute;
                     pushChannelParams(c.target.index);
                 }
             }
@@ -334,8 +405,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 const int nodeIdx = (c.target.kind == TargetKind::Master)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
-                mixerNodes_[nodeIdx].mute = !mixerNodes_[nodeIdx].mute;
-                engine_.stripControls()[nodeIdx].mute.store(mixerNodes_[nodeIdx].mute, std::memory_order_relaxed);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].mute = !mixerNodes_[static_cast<std::size_t>(nodeIdx)].mute;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].mute.store(mixerNodes_[static_cast<std::size_t>(nodeIdx)].mute, std::memory_order_relaxed);
             }
         },
         [this](const cmd::ToggleSolo& c)
@@ -344,7 +415,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 if (c.target.index >= 0 && c.target.index < static_cast<int>(channels_.size()))
                 {
-                    channels_[c.target.index].solo = !channels_[c.target.index].solo;
+                    channels_[static_cast<std::size_t>(c.target.index)].solo = !channels_[static_cast<std::size_t>(c.target.index)].solo;
                     pushChannelParams(c.target.index);
                 }
             }
@@ -353,19 +424,20 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 const int nodeIdx = (c.target.kind == TargetKind::Master)
                     ? kMasterNodeId
                     : std::clamp(c.target.index, 1, kNumMixerInserts);
-                mixerNodes_[nodeIdx].solo = !mixerNodes_[nodeIdx].solo;
-                engine_.stripControls()[nodeIdx].solo.store(mixerNodes_[nodeIdx].solo, std::memory_order_relaxed);
+                mixerNodes_[static_cast<std::size_t>(nodeIdx)].solo = !mixerNodes_[static_cast<std::size_t>(nodeIdx)].solo;
+                engine_.stripControls()[static_cast<std::size_t>(nodeIdx)].solo.store(mixerNodes_[static_cast<std::size_t>(nodeIdx)].solo, std::memory_order_relaxed);
             }
         },
         [this](const cmd::SetCutSelf& c)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
                 return;
+            auto& ch = channels_[static_cast<std::size_t>(c.channel)];
             switch (c.action)
             {
-            case CutSelfAction::Off:    channels_[c.channel].cutSelf = false; break;
-            case CutSelfAction::On:     channels_[c.channel].cutSelf = true; break;
-            case CutSelfAction::Toggle: channels_[c.channel].cutSelf = !channels_[c.channel].cutSelf; break;
+            case CutSelfAction::Off:    ch.cutSelf = false; break;
+            case CutSelfAction::On:     ch.cutSelf = true; break;
+            case CutSelfAction::Toggle: ch.cutSelf = !ch.cutSelf; break;
             }
             pushChannelParams(c.channel);
         },
@@ -384,6 +456,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::SetPatternLength;
             ac.intValue = patternLength_;
             engine_.commandQueue().tryPush(ac);
+            rebuildAndPushNoteSchedule();
         },
         [this](const cmd::AddChannel& c)
         {
@@ -449,8 +522,401 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             lastStatusMessage_ = c.message;
             if (c.isError)
                 lastError_ = c.message;
+        },
+        // Phase 2 Commands
+        [this](const cmd::Undo&)
+        {
+            if (!undo())
+                lastStatusMessage_ = "Nothing to undo";
+        },
+        [this](const cmd::Redo&)
+        {
+            if (!redo())
+                lastStatusMessage_ = "Nothing to redo";
+        },
+        [this](const cmd::SaveProject& c)
+        {
+            const auto res = saveToFile(c.path);
+            if (res.ok)
+                lastStatusMessage_ = "Saved project: " + currentProjectPath_;
+            else
+            {
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+            }
+        },
+        [this](const cmd::LoadProject& c)
+        {
+            const auto res = loadFromFile(c.path);
+            if (res.ok())
+            {
+                if (!res.warnings.empty())
+                    lastStatusMessage_ = "Loaded with warnings: " + res.warnings.front();
+                else
+                    lastStatusMessage_ = "Loaded project: " + c.path;
+            }
+            else
+            {
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+            }
+        },
+        [this](const cmd::ScanPlugins& c)
+        {
+            if (pluginScanCallback_)
+                lastStatusMessage_ = pluginScanCallback_(c.directory);
+            else
+                lastStatusMessage_ = "No plugin scanner configured";
+        },
+        [this](const cmd::LoadInstrumentPlugin& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+            {
+                lastError_ = "Invalid channel index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            if (!pluginFactory_)
+            {
+                lastError_ = "No plugin factory configured";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            std::string err;
+            auto plugin = pluginFactory_(c.query, true, err);
+            if (!plugin)
+            {
+                lastError_ = err.empty() ? ("Plugin not found: " + c.query) : err;
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            setChannelInstrumentPlugin(c.channel, std::move(plugin));
+        },
+        [this](const cmd::AppendFxPlugin& c)
+        {
+            const int nodeId = (c.target.kind == TargetKind::Master) ? kMasterNodeId : c.target.index;
+            if (!pluginFactory_)
+            {
+                lastError_ = "No plugin factory configured";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            std::string err;
+            auto plugin = pluginFactory_(c.query, false, err);
+            if (!plugin)
+            {
+                lastError_ = err.empty() ? ("FX plugin not found: " + c.query) : err;
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            appendMixerFxPlugin(nodeId, std::move(plugin));
+        },
+        [this](const cmd::ToggleFxBypass& c)
+        {
+            const int nodeId = (c.target.kind == TargetKind::Master) ? kMasterNodeId : c.target.index;
+            toggleMixerFxBypass(nodeId, c.slot);
+        },
+        [this](const cmd::RemoveFxPlugin& c)
+        {
+            const int nodeId = (c.target.kind == TargetKind::Master) ? kMasterNodeId : c.target.index;
+            removeMixerFxPlugin(nodeId, c.slot);
+        },
+        [this](const cmd::SetPluginParam& c)
+        {
+            setPluginParamNormalized(c.target, c.slot, c.paramQuery, c.valueNormalized);
+        },
+        [this](const cmd::OpenPluginEditor& c)
+        {
+            IPluginNode* plugin = resolvePlugin(c.target, c.slot);
+            if (plugin == nullptr)
+            {
+                lastStatusMessage_ = "No plugin on focused target";
+                return;
+            }
+            if (openEditorCallback_)
+                openEditorCallback_(plugin, plugin->descriptor().name);
+            else
+                lastStatusMessage_ = "Plugin editor host unavailable in headless mode";
+        },
+        [this](const cmd::TogglePianoRoll&)
+        {
+            pianoRollVisible_ = !pianoRollVisible_;
+            if (pianoRollVisible_)
+                focusedPane_ = FocusedPane::PianoRoll;
+            else if (focusedPane_ == FocusedPane::PianoRoll)
+                focusedPane_ = FocusedPane::ChannelRack;
+        },
+        [this](const cmd::ToggleBrowser& c)
+        {
+            if (!c.directory.empty())
+            {
+                browserDirectory_ = c.directory;
+                browserVisible_ = true;
+                focusedPane_ = FocusedPane::Browser;
+            }
+            else
+            {
+                browserVisible_ = !browserVisible_;
+                if (browserVisible_)
+                    focusedPane_ = FocusedPane::Browser;
+                else if (focusedPane_ == FocusedPane::Browser)
+                    focusedPane_ = FocusedPane::ChannelRack;
+            }
+        },
+        [this](const cmd::OpenFuzzyPalette&)
+        {
+            fuzzyPaletteRequested_ = true;
+        },
+        // Piano Roll commands
+        [this](const cmd::TogglePianoRollNote& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.toggleNoteAt(
+                c.tick, c.midiNote, c.durationTicks, c.velocity);
+            rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::ToggleNoteSlide& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            auto& clip = channels_[static_cast<std::size_t>(c.channel)].pianoRoll;
+            if (clip.toggleSlideAt(c.tick, c.midiNote))
+                rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::ResizeNote& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            auto& clip = channels_[static_cast<std::size_t>(c.channel)].pianoRoll;
+            if (clip.resizeNoteAt(c.tick, c.midiNote, c.deltaTicks))
+                rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::NudgeNoteVelocity& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            auto& clip = channels_[static_cast<std::size_t>(c.channel)].pianoRoll;
+            if (clip.nudgeVelocityAt(c.tick, c.midiNote, c.delta))
+                rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::DeletePianoRollRange& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.deleteRange(
+                c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote);
+            rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::PastePianoRollNotes& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.paste(
+                c.buffer, c.targetTick, c.targetMidiNote, c.repeatCount);
+            rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::TransposePianoRollRange& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.transposeRange(
+                c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote, c.semitones);
+            rebuildAndPushNoteSchedule();
+        },
+        [this](const cmd::QuantizePianoRollRange& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.quantizeRange(
+                c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote, c.gridTicks);
+            rebuildAndPushNoteSchedule();
         }
     }, cmd);
+}
+
+bool ProjectState::setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNode> plugin)
+{
+    if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+        return false;
+
+    auto& model = channels_[static_cast<std::size_t>(ch)];
+    IPluginNode* rawPtr = nullptr;
+
+    if (plugin)
+    {
+        plugin->prepare(engine_.sampleRate(), engine_.maxBlockSize());
+        rawPtr = plugin.get();
+        model.instrumentPlugin = rawPtr;
+        model.instrumentPluginId = plugin->descriptor().id;
+        model.instrumentPluginName = plugin->descriptor().name;
+        model.instrumentPluginPath = plugin->descriptor().path;
+        model.instrumentPluginFormat = pluginFormatToString(plugin->descriptor().format);
+        livePlugins_.push_back(std::move(plugin));
+        lastStatusMessage_ = "Loaded instrument: " + model.instrumentPluginName;
+    }
+    else
+    {
+        model.instrumentPlugin = nullptr;
+        model.instrumentPluginId.clear();
+        model.instrumentPluginName.clear();
+        model.instrumentPluginPath.clear();
+        model.instrumentPluginFormat.clear();
+    }
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::SetChannelInstrumentPlugin;
+    ac.channelIndex = ch;
+    ac.ptrValue = rawPtr;
+    engine_.commandQueue().tryPush(ac);
+    return true;
+}
+
+bool ProjectState::appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> plugin)
+{
+    if (nodeId < 0 || nodeId >= kNumMixerNodes || !plugin)
+        return false;
+
+    auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    if (static_cast<int>(slots.size()) >= kMaxFxSlotsPerInsert)
+    {
+        lastError_ = "Maximum FX slots (8) reached on mixer node";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    plugin->prepare(engine_.sampleRate(), engine_.maxBlockSize());
+    FxSlotModel slot;
+    slot.plugin = plugin.get();
+    slot.pluginId = plugin->descriptor().id;
+    slot.pluginName = plugin->descriptor().name;
+    slot.pluginPath = plugin->descriptor().path;
+    slot.format = pluginFormatToString(plugin->descriptor().format);
+    slot.bypassed = plugin->isBypassed();
+
+    livePlugins_.push_back(std::move(plugin));
+    slots.push_back(std::move(slot));
+    syncMixerNodeFxSpecs(nodeId);
+    lastStatusMessage_ = "Added FX: " + slots.back().pluginName;
+    return rebuildAndPushPlan();
+}
+
+bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
+{
+    if (nodeId < 0 || nodeId >= kNumMixerNodes)
+        return false;
+    auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    if (slot < 0 || slot >= static_cast<int>(slots.size()))
+    {
+        lastError_ = "Invalid FX slot index";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    auto& fx = slots[static_cast<std::size_t>(slot)];
+    fx.bypassed = !fx.bypassed;
+    if (fx.plugin != nullptr)
+        fx.plugin->setBypassed(fx.bypassed);
+
+    lastStatusMessage_ = fx.pluginName + (fx.bypassed ? " bypassed" : " active");
+    return rebuildAndPushPlan();
+}
+
+bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
+{
+    if (nodeId < 0 || nodeId >= kNumMixerNodes)
+        return false;
+    auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    if (slot < 0 || slot >= static_cast<int>(slots.size()))
+    {
+        lastError_ = "Invalid FX slot index";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const std::string removedName = slots[static_cast<std::size_t>(slot)].pluginName;
+    slots.erase(slots.begin() + slot);
+    syncMixerNodeFxSpecs(nodeId);
+    lastStatusMessage_ = "Removed FX: " + removedName;
+    return rebuildAndPushPlan();
+}
+
+IPluginNode* ProjectState::resolvePlugin(const CommandTarget& target, int slot) const noexcept
+{
+    if (target.kind == TargetKind::Channel)
+    {
+        if (target.index >= 0 && target.index < static_cast<int>(channels_.size()))
+            return channels_[static_cast<std::size_t>(target.index)].instrumentPlugin;
+        return nullptr;
+    }
+
+    const int nodeId = (target.kind == TargetKind::Master)
+        ? kMasterNodeId
+        : std::clamp(target.index, 1, kNumMixerInserts);
+    const auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    if (slot >= 0 && slot < static_cast<int>(slots.size()))
+        return slots[static_cast<std::size_t>(slot)].plugin;
+    return nullptr;
+}
+
+bool ProjectState::setPluginParamNormalized(const CommandTarget& target,
+                                            int slot,
+                                            const std::string& paramQuery,
+                                            float value)
+{
+    IPluginNode* plugin = resolvePlugin(target, slot);
+    if (plugin == nullptr)
+    {
+        lastError_ = "No plugin loaded on target";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const int count = plugin->paramCount();
+    int matchedIdx = -1;
+
+    int parsedIdx = -1;
+    const auto [ptr, ec] = std::from_chars(paramQuery.data(), paramQuery.data() + paramQuery.size(), parsedIdx);
+    if (ec == std::errc{} && ptr == paramQuery.data() + paramQuery.size())
+    {
+        if (parsedIdx >= 0 && parsedIdx < count)
+            matchedIdx = parsedIdx;
+    }
+    else
+    {
+        const std::string qLower = toLowerCopy(paramQuery);
+        for (int i = 0; i < count; ++i)
+        {
+            const std::string pName = toLowerCopy(plugin->paramInfo(i).name);
+            if (pName == qLower || pName.find(qLower) != std::string::npos)
+            {
+                matchedIdx = i;
+                break;
+            }
+        }
+    }
+
+    if (matchedIdx < 0)
+    {
+        lastError_ = "Parameter not found: " + paramQuery;
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const auto info = plugin->paramInfo(matchedIdx);
+    const float clamped = std::clamp(value, 0.0f, 1.0f);
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::SetPluginParam;
+    ac.ptrValue = plugin;
+    ac.intValue = static_cast<int>(info.id);
+    ac.floatValue1 = clamped;
+    engine_.commandQueue().tryPush(ac);
+
+    // Also update plugin's atomic directly so UI reads immediately match
+    plugin->setParamNormalized(info.id, clamped);
+    lastStatusMessage_ = info.name + " = " + std::to_string(clamped);
+    return true;
 }
 
 void ProjectState::pollSampleLoader()
@@ -463,9 +929,10 @@ void ProjectState::pollSampleLoader()
             if (res.channelIndex >= 0 && res.channelIndex < static_cast<int>(channels_.size()))
             {
                 const SampleData* rawPtr = res.data.get();
+                sampleCacheByPath_[res.path] = res.data;
                 liveSamples_.push_back(std::move(res.data));
-                channels_[res.channelIndex].samplePath = res.path;
-                channels_[res.channelIndex].activeSample = rawPtr;
+                channels_[static_cast<std::size_t>(res.channelIndex)].samplePath = res.path;
+                channels_[static_cast<std::size_t>(res.channelIndex)].activeSample = rawPtr;
 
                 AudioCommand ac;
                 ac.type = AudioCommandType::SetChannelSample;
@@ -482,9 +949,48 @@ void ProjectState::pollSampleLoader()
     }
 }
 
+void ProjectState::pruneUnusedRetiredPlugins()
+{
+    auto isReferenced = [this](const IPluginNode* ptr) -> bool {
+        for (const auto& ch : channels_)
+        {
+            if (ch.instrumentPlugin == ptr)
+                return true;
+        }
+        for (const auto& slots : mixerFxSlots_)
+        {
+            for (const auto& fx : slots)
+            {
+                if (fx.plugin == ptr)
+                    return true;
+            }
+        }
+        for (const auto& plan : livePlans_)
+        {
+            if (!plan)
+                continue;
+            for (int n = 0; n < kNumMixerNodes; ++n)
+            {
+                const int cnt = plan->nodeFxCounts[static_cast<std::size_t>(n)];
+                for (int s = 0; s < cnt; ++s)
+                {
+                    if (plan->nodeFxSlots[static_cast<std::size_t>(n)][static_cast<std::size_t>(s)] == ptr)
+                        return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    std::erase_if(livePlugins_, [&](const std::shared_ptr<IPluginNode>& p) {
+        return !p || !isReferenced(p.get());
+    });
+}
+
 size_t ProjectState::reapTrashQueue()
 {
     size_t reaped = 0;
+    bool planOrPluginRetired = false;
     RetiredPtr retired;
     while (engine_.trashQueue().tryPop(retired))
     {
@@ -500,6 +1006,7 @@ size_t ProjectState::reapTrashQueue()
             {
                 livePlans_.erase(it);
                 ++reaped;
+                planOrPluginRetired = true;
             }
         }
         else if (retired.kind == RetiredKind::SampleDataPtr)
@@ -513,12 +1020,46 @@ size_t ProjectState::reapTrashQueue()
                 ++reaped;
             }
         }
+        else if (retired.kind == RetiredKind::NoteSchedule)
+        {
+            const auto it = std::find_if(liveSchedules_.begin(), liveSchedules_.end(), [&](const auto& s) {
+                return s.get() == retired.ptr;
+            });
+            if (it != liveSchedules_.end())
+            {
+                liveSchedules_.erase(it);
+                ++reaped;
+            }
+        }
+        else if (retired.kind == RetiredKind::PluginNodePtr)
+        {
+            const auto it = std::find_if(livePlugins_.begin(), livePlugins_.end(), [&](const auto& p) {
+                return p.get() == retired.ptr;
+            });
+            if (it != livePlugins_.end())
+            {
+                livePlugins_.erase(it);
+                ++reaped;
+            }
+            planOrPluginRetired = true;
+        }
     }
+
+    if (planOrPluginRetired)
+    {
+        const size_t before = livePlugins_.size();
+        pruneUnusedRetiredPlugins();
+        reaped += (before > livePlugins_.size()) ? (before - livePlugins_.size()) : 0;
+    }
+
     return reaped;
 }
 
 bool ProjectState::rebuildAndPushPlan()
 {
+    for (int i = 0; i < kNumMixerNodes; ++i)
+        syncMixerNodeFxSpecs(i);
+
     auto result = MixerDag::compile(mixerNodes_, mixerEdges_, engine_.maxBlockSize(), engine_.sampleRate());
     if (!result.ok())
     {
@@ -537,11 +1078,28 @@ bool ProjectState::rebuildAndPushPlan()
     return true;
 }
 
+void ProjectState::rebuildAndPushNoteSchedule()
+{
+    std::vector<PianoRollClip> clips;
+    clips.reserve(channels_.size());
+    for (const auto& ch : channels_)
+        clips.push_back(ch.pianoRoll);
+
+    auto sched = compileNoteSchedule(clips, patternLength_);
+    const CompiledNoteSchedule* rawPtr = sched.get();
+    liveSchedules_.push_back(std::move(sched));
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::SwapNoteSchedule;
+    ac.ptrValue = rawPtr;
+    engine_.commandQueue().tryPush(ac);
+}
+
 bool ProjectState::setNodeLatencyForTest(int nodeId, int latencySamples)
 {
     if (nodeId < 0 || nodeId >= kNumMixerNodes)
         return false;
-    mixerNodes_[nodeId].ownLatencySamples = std::max(0, latencySamples);
+    mixerNodes_[static_cast<std::size_t>(nodeId)].ownLatencySamples = std::max(0, latencySamples);
     return rebuildAndPushPlan();
 }
 
@@ -558,6 +1116,312 @@ bool ProjectState::addMixerEdge(int fromNode, int toNode)
         return false;
     }
     return true;
+}
+
+ProjectSnapshot ProjectState::captureSnapshot() const
+{
+    ProjectSnapshot snap;
+    snap.schemaVersion = ProjectSerializer::kCurrentSchemaVersion;
+    snap.bpm = bpm_;
+    snap.patternLength = patternLength_;
+    snap.mixerEdges = mixerEdges_;
+
+    snap.channels.reserve(channels_.size());
+    for (const auto& ch : channels_)
+    {
+        ChannelSnapshot cs;
+        cs.name = ch.name;
+        cs.samplePath = ch.samplePath;
+        cs.stepMask = ch.stepMask;
+        cs.notes = ch.pianoRoll.notes();
+        cs.gainDb = ch.gainDb;
+        cs.pan = ch.pan;
+        cs.pitchSemitones = ch.pitchSemitones;
+        cs.mute = ch.mute;
+        cs.solo = ch.solo;
+        cs.cutSelf = ch.cutSelf;
+        cs.targetInsert = ch.targetInsert;
+        if (ch.instrumentPlugin != nullptr)
+        {
+            PluginSnapshot ps;
+            ps.pluginId = ch.instrumentPluginId;
+            ps.pluginName = ch.instrumentPluginName;
+            ps.pluginPath = ch.instrumentPluginPath;
+            ps.format = ch.instrumentPluginFormat;
+            ps.bypassed = ch.instrumentPlugin->isBypassed();
+            ps.stateBytes = ch.instrumentPlugin->saveStateBytes();
+            cs.instrumentPlugin = std::move(ps);
+        }
+        snap.channels.push_back(std::move(cs));
+    }
+
+    for (int i = 0; i < kNumMixerNodes; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        MixerNodeSnapshot ns;
+        ns.nodeId = i;
+        ns.ownLatencySamples = mixerNodes_[idx].ownLatencySamples;
+        ns.gainLinear = mixerNodes_[idx].gainLinear;
+        ns.pan = mixerNodes_[idx].pan;
+        ns.mute = mixerNodes_[idx].mute;
+        ns.solo = mixerNodes_[idx].solo;
+        for (const auto& fx : mixerFxSlots_[idx])
+        {
+            PluginSnapshot ps;
+            ps.pluginId = fx.pluginId;
+            ps.pluginName = fx.pluginName;
+            ps.pluginPath = fx.pluginPath;
+            ps.format = fx.format;
+            ps.bypassed = fx.bypassed;
+            if (fx.plugin != nullptr)
+                ps.stateBytes = fx.plugin->saveStateBytes();
+            ns.fxSlots.push_back(std::move(ps));
+        }
+        snap.mixerNodes[idx] = std::move(ns);
+    }
+
+    return snap;
+}
+
+bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
+{
+    bpm_ = std::clamp(snapshot.bpm, 20.0, 999.0);
+    patternLength_ = std::clamp(snapshot.patternLength, 1, kMaxSteps);
+    mixerEdges_ = snapshot.mixerEdges;
+
+    {
+        AudioCommand ac;
+        ac.type = AudioCommandType::SetBpm;
+        ac.doubleValue = bpm_;
+        engine_.commandQueue().tryPush(ac);
+    }
+    {
+        AudioCommand ac;
+        ac.type = AudioCommandType::SetPatternLength;
+        ac.intValue = patternLength_;
+        engine_.commandQueue().tryPush(ac);
+    }
+
+    // Clear old channels beyond new count in engine
+    const int oldChCount = static_cast<int>(channels_.size());
+    const int newChCount = static_cast<int>(snapshot.channels.size());
+    for (int ch = newChCount; ch < oldChCount; ++ch)
+    {
+        AudioCommand ac;
+        ac.type = AudioCommandType::SetChannelSteps;
+        ac.channelIndex = ch;
+        ac.stepMask = 0;
+        engine_.commandQueue().tryPush(ac);
+
+        AudioCommand acInst;
+        acInst.type = AudioCommandType::SetChannelInstrumentPlugin;
+        acInst.channelIndex = ch;
+        acInst.ptrValue = nullptr;
+        engine_.commandQueue().tryPush(acInst);
+    }
+
+    std::vector<ChannelModel> newChannels;
+    newChannels.reserve(snapshot.channels.size());
+    for (int i = 0; i < newChCount; ++i)
+    {
+        const auto& cs = snapshot.channels[static_cast<std::size_t>(i)];
+        ChannelModel cm;
+        cm.name = cs.name;
+        cm.samplePath = cs.samplePath;
+        cm.stepMask = cs.stepMask;
+        cm.pianoRoll.setNotes(cs.notes);
+        cm.gainDb = cs.gainDb;
+        cm.pan = cs.pan;
+        cm.pitchSemitones = cs.pitchSemitones;
+        cm.mute = cs.mute;
+        cm.solo = cs.solo;
+        cm.cutSelf = cs.cutSelf;
+        cm.targetInsert = cs.targetInsert;
+
+        // Reuse cached sample if available, else trigger async load if file exists
+        if (!cs.samplePath.empty())
+        {
+            auto it = sampleCacheByPath_.find(cs.samplePath);
+            if (it != sampleCacheByPath_.end() && it->second != nullptr)
+            {
+                cm.activeSample = it->second.get();
+            }
+            else if (std::filesystem::exists(cs.samplePath))
+            {
+                loader_.loadAsync(i, cs.samplePath);
+            }
+        }
+
+        // Reuse or instantiate instrument plugin
+        if (cs.instrumentPlugin.has_value())
+        {
+            const auto& ps = *cs.instrumentPlugin;
+            if (i < oldChCount && channels_[static_cast<std::size_t>(i)].instrumentPlugin != nullptr
+                && channels_[static_cast<std::size_t>(i)].instrumentPluginId == ps.pluginId)
+            {
+                cm.instrumentPlugin = channels_[static_cast<std::size_t>(i)].instrumentPlugin;
+                cm.instrumentPluginId = ps.pluginId;
+                cm.instrumentPluginName = ps.pluginName;
+                cm.instrumentPluginPath = ps.pluginPath;
+                cm.instrumentPluginFormat = ps.format;
+                cm.instrumentPlugin->setBypassed(ps.bypassed);
+                if (!ps.stateBytes.empty())
+                    cm.instrumentPlugin->loadStateBytes(ps.stateBytes);
+            }
+            else if (pluginFactory_)
+            {
+                std::string err;
+                auto p = pluginFactory_(ps.pluginId.empty() ? ps.pluginName : ps.pluginId, true, err);
+                if (p)
+                {
+                    p->prepare(engine_.sampleRate(), engine_.maxBlockSize());
+                    p->setBypassed(ps.bypassed);
+                    if (!ps.stateBytes.empty())
+                        p->loadStateBytes(ps.stateBytes);
+                    cm.instrumentPlugin = p.get();
+                    cm.instrumentPluginId = p->descriptor().id;
+                    cm.instrumentPluginName = p->descriptor().name;
+                    cm.instrumentPluginPath = p->descriptor().path;
+                    cm.instrumentPluginFormat = pluginFormatToString(p->descriptor().format);
+                    livePlugins_.push_back(std::move(p));
+                }
+            }
+        }
+
+        newChannels.push_back(std::move(cm));
+    }
+
+    channels_ = std::move(newChannels);
+
+    for (int i = 0; i < static_cast<int>(channels_.size()); ++i)
+    {
+        const auto& cm = channels_[static_cast<std::size_t>(i)];
+        pushChannelParams(i);
+        pushChannelSteps(i);
+
+        AudioCommand acSample;
+        acSample.type = AudioCommandType::SetChannelSample;
+        acSample.channelIndex = i;
+        acSample.ptrValue = cm.activeSample;
+        engine_.commandQueue().tryPush(acSample);
+
+        AudioCommand acInst;
+        acInst.type = AudioCommandType::SetChannelInstrumentPlugin;
+        acInst.channelIndex = i;
+        acInst.ptrValue = cm.instrumentPlugin;
+        engine_.commandQueue().tryPush(acInst);
+    }
+
+    // Restore mixer nodes and FX slots
+    for (int i = 0; i < kNumMixerNodes; ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+        const auto& ns = snapshot.mixerNodes[idx];
+        mixerNodes_[idx].nodeId = i;
+        mixerNodes_[idx].ownLatencySamples = ns.ownLatencySamples;
+        mixerNodes_[idx].gainLinear = ns.gainLinear;
+        mixerNodes_[idx].pan = ns.pan;
+        mixerNodes_[idx].mute = ns.mute;
+        mixerNodes_[idx].solo = ns.solo;
+
+        engine_.stripControls()[idx].targetGainLinear.store(ns.gainLinear, std::memory_order_relaxed);
+        engine_.stripControls()[idx].targetPan.store(ns.pan, std::memory_order_relaxed);
+        engine_.stripControls()[idx].mute.store(ns.mute, std::memory_order_relaxed);
+        engine_.stripControls()[idx].solo.store(ns.solo, std::memory_order_relaxed);
+
+        std::vector<FxSlotModel> newSlots;
+        const auto& oldSlots = mixerFxSlots_[idx];
+        for (std::size_t s = 0; s < ns.fxSlots.size() && s < static_cast<std::size_t>(kMaxFxSlotsPerInsert); ++s)
+        {
+            const auto& ps = ns.fxSlots[s];
+            if (s < oldSlots.size() && oldSlots[s].plugin != nullptr && oldSlots[s].pluginId == ps.pluginId)
+            {
+                FxSlotModel fm = oldSlots[s];
+                fm.bypassed = ps.bypassed;
+                fm.plugin->setBypassed(ps.bypassed);
+                if (!ps.stateBytes.empty())
+                    fm.plugin->loadStateBytes(ps.stateBytes);
+                newSlots.push_back(std::move(fm));
+            }
+            else if (pluginFactory_)
+            {
+                std::string err;
+                auto p = pluginFactory_(ps.pluginId.empty() ? ps.pluginName : ps.pluginId, false, err);
+                if (p)
+                {
+                    p->prepare(engine_.sampleRate(), engine_.maxBlockSize());
+                    p->setBypassed(ps.bypassed);
+                    if (!ps.stateBytes.empty())
+                        p->loadStateBytes(ps.stateBytes);
+                    FxSlotModel fm;
+                    fm.plugin = p.get();
+                    fm.pluginId = p->descriptor().id;
+                    fm.pluginName = p->descriptor().name;
+                    fm.pluginPath = p->descriptor().path;
+                    fm.format = pluginFormatToString(p->descriptor().format);
+                    fm.bypassed = ps.bypassed;
+                    livePlugins_.push_back(std::move(p));
+                    newSlots.push_back(std::move(fm));
+                }
+            }
+        }
+        mixerFxSlots_[idx] = std::move(newSlots);
+    }
+
+    rebuildAndPushNoteSchedule();
+    return rebuildAndPushPlan();
+}
+
+bool ProjectState::undo()
+{
+    auto prev = undoStack_.undo(captureSnapshot());
+    if (!prev.has_value())
+        return false;
+    restoreSnapshot(*prev);
+    lastStatusMessage_ = "Undo";
+    return true;
+}
+
+bool ProjectState::redo()
+{
+    auto next = undoStack_.redo(captureSnapshot());
+    if (!next.has_value())
+        return false;
+    restoreSnapshot(*next);
+    lastStatusMessage_ = "Redo";
+    return true;
+}
+
+SerializeResult ProjectState::saveToFile(const std::string& path)
+{
+    const std::string targetPath = path.empty() ? currentProjectPath_ : path;
+    if (targetPath.empty())
+    {
+        return {false, "No project path specified (use :w <path>)", {}};
+    }
+    const auto res = ProjectSerializer::saveToFile(captureSnapshot(), targetPath);
+    if (res.ok)
+        currentProjectPath_ = targetPath;
+    return res;
+}
+
+DeserializeResult ProjectState::loadFromFile(const std::string& path)
+{
+    auto res = ProjectSerializer::loadFromFile(path);
+    if (!res.ok())
+        return res;
+
+    // Collect warnings for missing sample files
+    for (const auto& ch : res.snapshot->channels)
+    {
+        if (!ch.samplePath.empty() && !std::filesystem::exists(ch.samplePath))
+            res.warnings.push_back("Missing sample: " + ch.samplePath);
+    }
+
+    undoStack_.clear();
+    restoreSnapshot(*res.snapshot);
+    currentProjectPath_ = path;
+    return res;
 }
 
 } // namespace leeos

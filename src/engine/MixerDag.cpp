@@ -78,6 +78,16 @@ void CompiledAudioPlan::execute(std::array<StripRuntimeControls, kNumMixerNodes>
 
         nodeOwnLatencyLines[uIdx].processBlockInPlace(scratchL[uIdx].data(), scratchR[uIdx].data(), n);
 
+        const int fxCount = std::clamp(nodeFxCounts[uIdx], 0, kMaxFxSlotsPerInsert);
+        for (int slot = 0; slot < fxCount; ++slot)
+        {
+            if (IPluginNode* fx = nodeFxSlots[uIdx][static_cast<std::size_t>(slot)];
+                fx != nullptr && !fx->isBypassed())
+            {
+                fx->processBlock(scratchL[uIdx].data(), scratchR[uIdx].data(), n, PluginEventSlice{});
+            }
+        }
+
         auto& ctrl = controls[uIdx];
         ctrl.gainSmoother.setTarget(ctrl.targetGainLinear.load(std::memory_order_relaxed));
         ctrl.panSmoother.setTarget(ctrl.targetPan.load(std::memory_order_relaxed));
@@ -210,11 +220,23 @@ DagCompileResult MixerDag::compile(const std::array<MixerNodeSpec, kNumMixerNode
 
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
-        const int lat = std::max(0, nodes[static_cast<std::size_t>(i)].ownLatencySamples);
-        plan->ownLatencySamples[static_cast<std::size_t>(i)] = lat;
-        plan->nodeOwnLatencyLines[static_cast<std::size_t>(i)].allocate(lat);
-        plan->scratchL[static_cast<std::size_t>(i)].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
-        plan->scratchR[static_cast<std::size_t>(i)].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        const auto idx = static_cast<std::size_t>(i);
+        const int mockLat = std::max(0, nodes[idx].ownLatencySamples);
+        const int fxCount = std::clamp(nodes[idx].fxSlotCount, 0, kMaxFxSlotsPerInsert);
+        int fxLatency = 0;
+        plan->nodeFxCounts[idx] = fxCount;
+        for (int s = 0; s < fxCount; ++s)
+        {
+            IPluginNode* fx = nodes[idx].fxSlots[static_cast<std::size_t>(s)];
+            plan->nodeFxSlots[idx][static_cast<std::size_t>(s)] = fx;
+            if (fx != nullptr && !fx->isBypassed())
+                fxLatency += std::max(0, fx->ownLatencySamples());
+        }
+
+        plan->ownLatencySamples[idx] = mockLat + fxLatency;
+        plan->nodeOwnLatencyLines[idx].allocate(mockLat);
+        plan->scratchL[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
+        plan->scratchR[idx].assign(static_cast<std::size_t>(maxBlockSize), 0.0f);
     }
 
     // Forward longest-path PDC pass in topological order

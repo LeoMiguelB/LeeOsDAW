@@ -105,7 +105,8 @@ void SamplerVoicePool::triggerVoice(int channelIndex, int midiNote, float veloci
         }
     }
 
-    const double pitchRatio = std::exp2((static_cast<double>(midiNote + ch.pitchSemitones) - 60.0) / 12.0);
+    const double startSemitones = static_cast<double>(midiNote);
+    const double pitchRatio = std::exp2((startSemitones + static_cast<double>(ch.pitchSemitones) - 60.0) / 12.0);
     const double phaseInc = (ch.sample->sampleRate / engineSampleRate_) * pitchRatio;
 
     *targetSlot = SamplerVoice{
@@ -117,8 +118,59 @@ void SamplerVoicePool::triggerVoice(int channelIndex, int midiNote, float veloci
         clampedOffset,
         0,
         0,
-        1
+        1,
+        midiNote,
+        startSemitones,
+        startSemitones,
+        startSemitones,
+        0,
+        0,
+        0
     };
+}
+
+void SamplerVoicePool::releaseVoice(int channelIndex, int midiNote, int sampleOffset) noexcept
+{
+    if (channelIndex < 0 || channelIndex >= kMaxChannels)
+        return;
+
+    const int chokeSamples = std::max(1, static_cast<int>(std::round(0.003 * engineSampleRate_)));
+    const int clampedOffset = std::max(0, sampleOffset);
+    for (auto& voice : voices_[static_cast<size_t>(channelIndex)])
+    {
+        if (voice.state == VoiceState::Playing && voice.midiNote == midiNote)
+        {
+            voice.state = VoiceState::Choking;
+            voice.chokeElapsed = 0;
+            voice.chokeTotal = chokeSamples;
+            voice.chokeDelaySamples = clampedOffset;
+        }
+    }
+}
+
+void SamplerVoicePool::triggerSlide(int channelIndex,
+                                    int targetMidiNote,
+                                    int slideDurationSamples,
+                                    int sampleOffset) noexcept
+{
+    if (channelIndex < 0 || channelIndex >= kMaxChannels)
+        return;
+
+    const int clampedOffset = std::max(0, sampleOffset);
+    const int totalSamples = std::max(1, slideDurationSamples);
+    const double targetSemi = static_cast<double>(std::clamp(targetMidiNote, 0, 127));
+
+    for (auto& voice : voices_[static_cast<size_t>(channelIndex)])
+    {
+        if (voice.state == VoiceState::Playing)
+        {
+            voice.slideStartSemitones = voice.currentSemitones;
+            voice.slideTargetSemitones = targetSemi;
+            voice.slideDelaySamples = clampedOffset;
+            voice.slideElapsed = 0;
+            voice.slideTotalSamples = totalSamples;
+        }
+    }
 }
 
 void SamplerVoicePool::allNotesOff() noexcept
@@ -215,6 +267,27 @@ void SamplerVoicePool::renderChannelBlock(
                 outR[i] += sampleR * scale * panR;
             }
 
+            if (voice.slideTotalSamples > 0)
+            {
+                if (voice.slideDelaySamples > 0)
+                {
+                    --voice.slideDelaySamples;
+                }
+                else
+                {
+                    ++voice.slideElapsed;
+                    const double t = std::min(1.0, static_cast<double>(voice.slideElapsed) /
+                                                   static_cast<double>(voice.slideTotalSamples));
+                    voice.currentSemitones =
+                        voice.slideStartSemitones + t * (voice.slideTargetSemitones - voice.slideStartSemitones);
+                    const double pitchRatio =
+                        std::exp2((voice.currentSemitones + static_cast<double>(ch.pitchSemitones) - 60.0) / 12.0);
+                    voice.phaseIncrement = (sample.sampleRate / engineSampleRate_) * pitchRatio;
+                    if (voice.slideElapsed >= voice.slideTotalSamples)
+                        voice.slideTotalSamples = 0;
+                }
+            }
+
             voice.readPos += voice.phaseIncrement;
             if (voice.readPos >= static_cast<double>(numFrames))
             {
@@ -228,6 +301,10 @@ void SamplerVoicePool::renderChannelBlock(
             voice.chokeDelaySamples -= (numSamples - start);
         else
             voice.chokeDelaySamples = 0;
+        if (voice.slideDelaySamples >= numSamples - start)
+            voice.slideDelaySamples -= (numSamples - start);
+        else
+            voice.slideDelaySamples = 0;
     }
 }
 

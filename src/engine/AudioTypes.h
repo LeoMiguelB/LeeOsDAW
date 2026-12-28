@@ -18,7 +18,9 @@ struct MidiNoteEvent
 enum class RetiredKind : uint8_t
 {
     CompiledPlan,
-    SampleDataPtr
+    SampleDataPtr,
+    NoteSchedule,
+    PluginNodePtr
 };
 
 struct RetiredPtr
@@ -30,10 +32,13 @@ struct RetiredPtr
 enum class AudioCommandType : uint8_t
 {
     SwapPlan,
+    SwapNoteSchedule,
     SetChannelSteps,
     SetPatternLength,
     SetChannelSample,
+    SetChannelInstrumentPlugin,
     SetChannelParams,
+    SetPluginParam,
     SetTransportPlaying,
     SetBpm,
     SetArmedChannel,

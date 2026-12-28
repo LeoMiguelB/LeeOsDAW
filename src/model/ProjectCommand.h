@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/PianoRoll.h"
+
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -14,18 +16,20 @@ enum class InputMode : uint8_t
     InsertStep,
     PlayQwerty,
     Visual,
-    CommandBar
+    CommandBar,
+    FuzzyPalette
 };
 
 inline const char* inputModeName(InputMode mode) noexcept
 {
     switch (mode)
     {
-    case InputMode::Normal:     return "NORMAL";
-    case InputMode::InsertStep: return "INSERT";
-    case InputMode::PlayQwerty: return "PLAY";
-    case InputMode::Visual:     return "VISUAL";
-    case InputMode::CommandBar: return "COMMAND";
+    case InputMode::Normal:       return "NORMAL";
+    case InputMode::InsertStep:   return "INSERT";
+    case InputMode::PlayQwerty:   return "PLAY";
+    case InputMode::Visual:       return "VISUAL";
+    case InputMode::CommandBar:   return "COMMAND";
+    case InputMode::FuzzyPalette: return "PALETTE";
     }
     return "NORMAL";
 }
@@ -33,7 +37,9 @@ inline const char* inputModeName(InputMode mode) noexcept
 enum class FocusedPane : uint8_t
 {
     ChannelRack,
-    Mixer
+    Mixer,
+    PianoRoll,
+    Browser
 };
 
 inline const char* focusedPaneName(FocusedPane pane) noexcept
@@ -42,15 +48,21 @@ inline const char* focusedPaneName(FocusedPane pane) noexcept
     {
     case FocusedPane::ChannelRack: return "CHANNEL RACK";
     case FocusedPane::Mixer:       return "MIXER";
+    case FocusedPane::PianoRoll:   return "PIANO ROLL";
+    case FocusedPane::Browser:     return "BROWSER";
     }
     return "CHANNEL RACK";
 }
 
 struct CursorPos
 {
-    int channel = 0;     // 0-based [0, numChannels - 1]
-    int step = 0;        // 0-based [0, patternLength - 1]
-    int mixerStrip = 1;  // 0 = Master, 1..16 = Inserts
+    int channel = 0;         // 0-based [0, numChannels - 1]
+    int step = 0;            // 0-based [0, patternLength - 1]
+    int mixerStrip = 1;      // 0 = Master, 1..16 = Inserts
+    int64_t noteTick = 0;    // Piano Roll cursor tick (0..patternLength*240 - 1)
+    int midiNote = 60;       // Piano Roll cursor pitch (0..127, C4 = 60)
+    int browserIndex = 0;    // Browser list selection index
+    int fxSlot = 0;          // 0-based selected FX slot on focused mixer strip
 };
 
 struct VisualSelection
@@ -60,6 +72,10 @@ struct VisualSelection
     int anchorStep = 0;
     int endChannel = 0;
     int endStep = 0;
+    int64_t anchorTick = 0;
+    int64_t endTick = 0;
+    int anchorMidiNote = 60;
+    int endMidiNote = 60;
 };
 
 struct YankBuffer
@@ -111,6 +127,9 @@ struct MoveCursor
     int channel = 0;
     int step = 0;
     int mixerStrip = 1;
+    int64_t noteTick = 0;
+    int midiNote = 60;
+    int browserIndex = 0;
 };
 
 struct ToggleStep
@@ -252,6 +271,154 @@ struct ShowStatusMessage
     bool isError = false;
 };
 
+// Phase 2: Undo / Redo & Project Persistence
+struct Undo
+{
+};
+
+struct Redo
+{
+};
+
+struct SaveProject
+{
+    std::string path;
+};
+
+struct LoadProject
+{
+    std::string path;
+};
+
+// Phase 2: Plugins & FX Chains
+struct ScanPlugins
+{
+    std::string directory;
+};
+
+struct LoadInstrumentPlugin
+{
+    int channel = 0;
+    std::string query;
+};
+
+struct AppendFxPlugin
+{
+    CommandTarget target;
+    std::string query;
+};
+
+struct ToggleFxBypass
+{
+    CommandTarget target;
+    int slot = 0; // 0-based
+};
+
+struct RemoveFxPlugin
+{
+    CommandTarget target;
+    int slot = 0; // 0-based
+};
+
+struct SetPluginParam
+{
+    CommandTarget target;
+    int slot = 0; // 0-based (ignored for Channel instrument)
+    std::string paramQuery;
+    float valueNormalized = 0.0f;
+};
+
+struct OpenPluginEditor
+{
+    CommandTarget target;
+    int slot = 0; // 0-based
+};
+
+// Phase 2: Panes & Fuzzy Palette
+struct TogglePianoRoll
+{
+};
+
+struct ToggleBrowser
+{
+    std::string directory;
+};
+
+struct OpenFuzzyPalette
+{
+};
+
+// Phase 2: 960 PPQN Piano Roll
+struct TogglePianoRollNote
+{
+    int channel = 0;
+    int64_t tick = 0;
+    int midiNote = 60;
+    int64_t durationTicks = 240;
+    float velocity = 0.85f;
+};
+
+struct ToggleNoteSlide
+{
+    int channel = 0;
+    int64_t tick = 0;
+    int midiNote = 60;
+};
+
+struct ResizeNote
+{
+    int channel = 0;
+    int64_t tick = 0;
+    int midiNote = 60;
+    int64_t deltaTicks = 240;
+};
+
+struct NudgeNoteVelocity
+{
+    int channel = 0;
+    int64_t tick = 0;
+    int midiNote = 60;
+    float delta = 0.05f;
+};
+
+struct DeletePianoRollRange
+{
+    int channel = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int minMidiNote = 0;
+    int maxMidiNote = 127;
+};
+
+struct PastePianoRollNotes
+{
+    int channel = 0;
+    int64_t targetTick = 0;
+    int targetMidiNote = 60;
+    int repeatCount = 1;
+    PianoRollYankBuffer buffer;
+};
+
+struct TransposePianoRollRange
+{
+    int channel = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int minMidiNote = 0;
+    int maxMidiNote = 127;
+    int semitones = 0;
+};
+
+struct QuantizePianoRollRange
+{
+    int channel = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int minMidiNote = 0;
+    int maxMidiNote = 127;
+    int64_t gridTicks = 240;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -279,6 +446,28 @@ using ProjectCommand = std::variant<
     cmd::TriggerLiveNote,
     cmd::AllNotesOff,
     cmd::Quit,
-    cmd::ShowStatusMessage>;
+    cmd::ShowStatusMessage,
+    cmd::Undo,
+    cmd::Redo,
+    cmd::SaveProject,
+    cmd::LoadProject,
+    cmd::ScanPlugins,
+    cmd::LoadInstrumentPlugin,
+    cmd::AppendFxPlugin,
+    cmd::ToggleFxBypass,
+    cmd::RemoveFxPlugin,
+    cmd::SetPluginParam,
+    cmd::OpenPluginEditor,
+    cmd::TogglePianoRoll,
+    cmd::ToggleBrowser,
+    cmd::OpenFuzzyPalette,
+    cmd::TogglePianoRollNote,
+    cmd::ToggleNoteSlide,
+    cmd::ResizeNote,
+    cmd::NudgeNoteVelocity,
+    cmd::DeletePianoRollRange,
+    cmd::PastePianoRollNotes,
+    cmd::TransposePianoRollRange,
+    cmd::QuantizePianoRollRange>;
 
 } // namespace leeos

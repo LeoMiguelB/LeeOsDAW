@@ -29,6 +29,7 @@ inline const juce::Colour kModeInsert      {0xff9ece6a};
 inline const juce::Colour kModePlay        {0xff7dcfff};
 inline const juce::Colour kModeVisual      {0xffbb9af7};
 inline const juce::Colour kModeCommand     {0xffe0af68};
+inline const juce::Colour kModePalette     {0xff73daca};
 
 inline const juce::Colour kMeterLow        {0xff9ece6a};
 inline const juce::Colour kMeterMid        {0xffe0af68};
@@ -41,11 +42,12 @@ inline juce::Colour modeColour(InputMode mode) noexcept
 {
     switch (mode)
     {
-    case InputMode::Normal:     return kModeNormal;
-    case InputMode::InsertStep: return kModeInsert;
-    case InputMode::PlayQwerty: return kModePlay;
-    case InputMode::Visual:     return kModeVisual;
-    case InputMode::CommandBar: return kModeCommand;
+    case InputMode::Normal:       return kModeNormal;
+    case InputMode::InsertStep:   return kModeInsert;
+    case InputMode::PlayQwerty:   return kModePlay;
+    case InputMode::Visual:       return kModeVisual;
+    case InputMode::CommandBar:   return kModeCommand;
+    case InputMode::FuzzyPalette: return kModePalette;
     }
     return kModeNormal;
 }

@@ -1,5 +1,6 @@
 #include "HeadlessSessionRunner.h"
 #include "TestHelpers.h"
+#include "engine/TestPluginNode.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,14 @@ void HeadlessSessionRunner::sendKey(const KeyInput& key)
     ctx.numChannels = state_.channelCount();
     ctx.patternLength = state_.patternLength();
     ctx.readStep = [this](int ch, int step) { return state_.stepAt(ch, step); };
+    ctx.pianoRollVisible = state_.pianoRollVisible();
+    ctx.browserVisible = state_.browserVisible();
+    ctx.gridSnapTicks = kTicksPerSixteenth;
+    ctx.yankPianoRollNotes = [this](int ch, int64_t minT, int64_t maxT, int minN, int maxN) -> PianoRollYankBuffer {
+        if (ch < 0 || ch >= state_.channelCount())
+            return {};
+        return state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.yankRange(minT, maxT, minN, maxN);
+    };
 
     const auto cmds = router_.handleKey(key, ctx);
     for (const auto& cmd : cmds)
@@ -133,6 +142,44 @@ void HeadlessSessionRunner::pumpLoader()
 size_t HeadlessSessionRunner::reapTrash()
 {
     return state_.reapTrashQueue();
+}
+
+void HeadlessSessionRunner::installDefaultTestPluginFactory()
+{
+    state_.setPluginFactory([](const std::string& query, bool isInstrument, std::string& outError) -> std::shared_ptr<IPluginNode> {
+        if (query.find("missing") != std::string::npos)
+        {
+            outError = "Plugin not found: " + query;
+            return nullptr;
+        }
+        if (isInstrument || query.find("Synth") != std::string::npos || query.find("synth") != std::string::npos)
+            return std::make_shared<TestPluginNode>(TestPluginMode::Synth, "LeadSynth", 0);
+        if (query.find("512") != std::string::npos || query.find("Delay") != std::string::npos)
+            return std::make_shared<TestPluginNode>(TestPluginMode::Effect, "DelayFX512", 512);
+        return std::make_shared<TestPluginNode>(TestPluginMode::Effect, "CleanFX", 0);
+    });
+}
+
+SerializeResult HeadlessSessionRunner::saveProject(const std::filesystem::path& path)
+{
+    return state_.saveToFile(path.string());
+}
+
+DeserializeResult HeadlessSessionRunner::loadProject(const std::filesystem::path& path)
+{
+    auto res = state_.loadFromFile(path.string());
+    pumpLoader();
+    return res;
+}
+
+void HeadlessSessionRunner::togglePianoRollNote(int channel, int64_t tick, int midiNote, int64_t durationTicks, float velocity)
+{
+    state_.applyCommand(cmd::TogglePianoRollNote{channel, tick, midiNote, durationTicks, velocity});
+}
+
+void HeadlessSessionRunner::toggleNoteSlide(int channel, int64_t tick, int midiNote)
+{
+    state_.applyCommand(cmd::ToggleNoteSlide{channel, tick, midiNote});
 }
 
 RenderedAudio HeadlessSessionRunner::renderFrames(int totalFrames,

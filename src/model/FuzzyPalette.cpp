@@ -1,0 +1,308 @@
+#include "FuzzyPalette.h"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <utility>
+
+namespace leeos
+{
+
+namespace
+{
+
+constexpr char asciiLower(char c) noexcept
+{
+    const auto uc = static_cast<unsigned char>(c);
+    if (uc >= 'A' && uc <= 'Z')
+        return static_cast<char>(uc + ('a' - 'A'));
+    return c;
+}
+
+constexpr bool asciiIsLower(char c) noexcept
+{
+    const auto uc = static_cast<unsigned char>(c);
+    return uc >= 'a' && uc <= 'z';
+}
+
+constexpr bool asciiIsUpper(char c) noexcept
+{
+    const auto uc = static_cast<unsigned char>(c);
+    return uc >= 'A' && uc <= 'Z';
+}
+
+constexpr bool isWordSeparator(char c) noexcept
+{
+    return c == ' ' || c == '_' || c == '-' || c == '/' || c == ':' || c == '.';
+}
+
+constexpr int kBaseMatchScore     = 10;
+constexpr int kStartOfStringBonus = 30;
+constexpr int kWordBoundaryBonus  = 20;
+constexpr int kCamelCaseBonus     = 12;
+constexpr int kConsecutiveBonus   = 15;
+constexpr int kExactCaseBonus     = 2;
+constexpr int kExactMatchBonus    = 50;
+constexpr int kMaxLeadingPenalty  = 10;
+constexpr int kMaxGapPenalty      = 12;
+constexpr int kDetailScorePenalty = 20;
+
+int positionBonus(std::string_view candidate, size_t idx, char queryChar) noexcept
+{
+    int bonus = kBaseMatchScore;
+    if (idx == 0)
+    {
+        bonus += kStartOfStringBonus;
+    }
+    else
+    {
+        const char prev = candidate[idx - 1];
+        if (isWordSeparator(prev))
+            bonus += kWordBoundaryBonus;
+        else if (asciiIsLower(prev) && asciiIsUpper(candidate[idx]))
+            bonus += kCamelCaseBonus;
+    }
+
+    if (candidate[idx] == queryChar)
+        bonus += kExactCaseBonus;
+
+    return bonus;
+}
+
+int scoreGreedy(std::string_view query, std::string_view candidate) noexcept
+{
+    int total = 0;
+    size_t prevMatchIdx = 0;
+    bool hasPrev = false;
+    size_t cIdx = 0;
+
+    for (size_t qIdx = 0; qIdx < query.size(); ++qIdx)
+    {
+        const char qLow = asciiLower(query[qIdx]);
+        while (cIdx < candidate.size() && asciiLower(candidate[cIdx]) != qLow)
+            ++cIdx;
+
+        total += positionBonus(candidate, cIdx, query[qIdx]);
+        if (!hasPrev)
+        {
+            total -= std::min(static_cast<int>(cIdx), kMaxLeadingPenalty);
+            hasPrev = true;
+        }
+        else if (cIdx == prevMatchIdx + 1)
+        {
+            total += kConsecutiveBonus;
+        }
+        else
+        {
+            const int gap = static_cast<int>(cIdx - prevMatchIdx - 1);
+            total -= std::min(gap, kMaxGapPenalty);
+        }
+
+        prevMatchIdx = cIdx;
+        ++cIdx;
+    }
+
+    total -= static_cast<int>(candidate.size() - query.size());
+    if (query.size() == candidate.size())
+        total += kExactMatchBonus;
+
+    return total;
+}
+
+} // namespace
+
+std::optional<int> FuzzyMatcher::score(std::string_view query, std::string_view candidate) noexcept
+{
+    if (query.empty())
+        return 0;
+
+    if (query.size() > candidate.size())
+        return std::nullopt;
+
+    // Fast subsequence verification pass.
+    {
+        size_t qIdx = 0;
+        for (size_t cIdx = 0; cIdx < candidate.size() && qIdx < query.size(); ++cIdx)
+        {
+            if (asciiLower(candidate[cIdx]) == asciiLower(query[qIdx]))
+                ++qIdx;
+        }
+        if (qIdx != query.size())
+            return std::nullopt;
+    }
+
+    constexpr size_t kMaxDpCandidateLen = 256;
+    if (candidate.size() > kMaxDpCandidateLen)
+        return scoreGreedy(query, candidate);
+
+    // Zero-allocation optimal subsequence alignment DP over candidate positions.
+    constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
+    std::array<int, kMaxDpCandidateLen> prevRow{};
+    std::array<int, kMaxDpCandidateLen> currRow{};
+    prevRow.fill(kNegInf);
+
+    const size_t qLen = query.size();
+    const size_t cLen = candidate.size();
+
+    // First query character.
+    const char firstLow = asciiLower(query[0]);
+    for (size_t j = 0; j < cLen; ++j)
+    {
+        if (asciiLower(candidate[j]) == firstLow)
+        {
+            prevRow[j] = positionBonus(candidate, j, query[0])
+                       - std::min(static_cast<int>(j), kMaxLeadingPenalty);
+        }
+    }
+
+    // Remaining query characters.
+    for (size_t i = 1; i < qLen; ++i)
+    {
+        currRow.fill(kNegInf);
+        const char qLow = asciiLower(query[i]);
+
+        for (size_t j = i; j < cLen; ++j)
+        {
+            if (asciiLower(candidate[j]) != qLow)
+                continue;
+
+            int bestPrev = kNegInf;
+            for (size_t p = i - 1; p < j; ++p)
+            {
+                if (prevRow[p] <= kNegInf / 2)
+                    continue;
+
+                int transition = prevRow[p];
+                if (p + 1 == j)
+                {
+                    transition += kConsecutiveBonus;
+                }
+                else
+                {
+                    const int gap = static_cast<int>(j - p - 1);
+                    transition -= std::min(gap, kMaxGapPenalty);
+                }
+
+                if (transition > bestPrev)
+                    bestPrev = transition;
+            }
+
+            if (bestPrev > kNegInf / 2)
+                currRow[j] = bestPrev + positionBonus(candidate, j, query[i]);
+        }
+
+        prevRow = currRow;
+    }
+
+    int bestScore = kNegInf;
+    for (size_t j = qLen - 1; j < cLen; ++j)
+    {
+        if (prevRow[j] > bestScore)
+            bestScore = prevRow[j];
+    }
+
+    bestScore -= static_cast<int>(cLen - qLen);
+    if (qLen == cLen)
+        bestScore += kExactMatchBonus;
+
+    return bestScore;
+}
+
+void FuzzyPaletteModel::setEntries(std::vector<FuzzyEntry> entries)
+{
+    entries_ = std::move(entries);
+    recomputeMatches();
+}
+
+void FuzzyPaletteModel::setQuery(std::string query)
+{
+    query_ = std::move(query);
+    recomputeMatches();
+}
+
+void FuzzyPaletteModel::appendChar(char ch)
+{
+    query_.push_back(ch);
+    recomputeMatches();
+}
+
+void FuzzyPaletteModel::backspace()
+{
+    if (query_.empty())
+        return;
+
+    query_.pop_back();
+    recomputeMatches();
+}
+
+void FuzzyPaletteModel::clear()
+{
+    query_.clear();
+    recomputeMatches();
+}
+
+void FuzzyPaletteModel::moveSelection(int delta) noexcept
+{
+    const int count = static_cast<int>(matches_.size());
+    if (count <= 0)
+    {
+        selectedIndex_ = 0;
+        return;
+    }
+
+    int next = (selectedIndex_ + delta) % count;
+    if (next < 0)
+        next += count;
+    selectedIndex_ = next;
+}
+
+const FuzzyEntry* FuzzyPaletteModel::selectedEntry() const noexcept
+{
+    if (matches_.empty())
+        return nullptr;
+
+    if (selectedIndex_ < 0 || static_cast<size_t>(selectedIndex_) >= matches_.size())
+        return nullptr;
+
+    return &entries_[matches_[static_cast<size_t>(selectedIndex_)].entryIndex];
+}
+
+void FuzzyPaletteModel::recomputeMatches()
+{
+    matches_.clear();
+    matches_.reserve(entries_.size());
+
+    if (query_.empty())
+    {
+        for (size_t i = 0; i < entries_.size(); ++i)
+            matches_.push_back(FuzzyMatch{i, 0});
+        selectedIndex_ = 0;
+        return;
+    }
+
+    for (size_t i = 0; i < entries_.size(); ++i)
+    {
+        const auto& entry = entries_[i];
+        if (auto labelScore = FuzzyMatcher::score(query_, entry.label))
+        {
+            matches_.push_back(FuzzyMatch{i, *labelScore});
+        }
+        else if (!entry.detail.empty())
+        {
+            if (auto detailScore = FuzzyMatcher::score(query_, entry.detail))
+                matches_.push_back(FuzzyMatch{i, *detailScore - kDetailScorePenalty});
+        }
+    }
+
+    std::stable_sort(matches_.begin(), matches_.end(),
+        [](const FuzzyMatch& a, const FuzzyMatch& b) noexcept
+        {
+            if (a.score != b.score)
+                return a.score > b.score;
+            return a.entryIndex < b.entryIndex;
+        });
+
+    selectedIndex_ = 0;
+}
+
+} // namespace leeos

@@ -1,0 +1,201 @@
+#include "TestHelpers.h"
+#include "engine/ClapPluginHost.h"
+#include "engine/JucePluginHost.h"
+#include "engine/TestPluginNode.h"
+#include "model/PluginCatalog.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+using namespace leeos;
+
+TEST_CASE("TestPluginNode Synth renders finite audio, slides pitch, saves state, zero RT allocs", "[plugins][rt]")
+{
+    TestPluginNode synth(TestPluginMode::Synth, "TestSynth", 0);
+    synth.prepare(48000.0, 512);
+    REQUIRE(synth.descriptor().isInstrument);
+    REQUIRE(synth.ownLatencySamples() == 0);
+    REQUIRE(synth.paramCount() == 2);
+
+    synth.setParamNormalized(TestPluginNode::kParamGain, 0.8f);
+    synth.setParamNormalized(TestPluginNode::kParamSecondary, 0.35f);
+    const auto saved = synth.saveStateBytes();
+    REQUIRE_FALSE(saved.empty());
+
+    TestPluginNode restored(TestPluginMode::Synth, "TestSynth", 0);
+    restored.prepare(48000.0, 512);
+    REQUIRE(restored.loadStateBytes(saved));
+    REQUIRE(restored.getParamNormalized(TestPluginNode::kParamGain) == Catch::Approx(0.8f).margin(1e-5f));
+    REQUIRE(restored.getParamNormalized(TestPluginNode::kParamSecondary) == Catch::Approx(0.35f).margin(1e-5f));
+
+    std::vector<float> left(512, 0.0f);
+    std::vector<float> right(512, 0.0f);
+    std::array<PluginEvent, 2> events{
+        PluginEvent{PluginEventKind::NoteOn, 0, 60, 0.9f, 0, 0.0f, 0},
+        PluginEvent{PluginEventKind::PitchSlide, 64, 72, 1.0f, 0, 0.0f, 256}
+    };
+    PluginEventSlice slice{events.data(), static_cast<int>(events.size())};
+
+    std::size_t allocs = 0;
+    {
+        leeos::test::RtAllocGuard guard;
+        synth.processBlock(left.data(), right.data(), 512, slice);
+        allocs = guard.allocations();
+    }
+    REQUIRE(allocs == 0);
+    leeos::test::assertBufferFinite(left.data(), right.data(), 512);
+
+    float peak = 0.0f;
+    for (float s : left)
+        peak = std::max(peak, std::abs(s));
+    REQUIRE(peak > 0.05f);
+}
+
+TEST_CASE("TestPluginNode Effect delays impulse by exact latency and bypasses cleanly", "[plugins][rt]")
+{
+    TestPluginNode fx(TestPluginMode::Effect, "LookaheadFX", 512);
+    fx.prepare(48000.0, 1024);
+    REQUIRE_FALSE(fx.descriptor().isInstrument);
+    REQUIRE(fx.ownLatencySamples() == 512);
+
+    fx.setParamNormalized(TestPluginNode::kParamGain, 1.0f);
+    fx.setParamNormalized(TestPluginNode::kParamSecondary, 0.0f);
+
+    std::vector<float> left(1024, 0.0f);
+    std::vector<float> right(1024, 0.0f);
+    left[0] = 1.0f;
+    right[0] = 1.0f;
+
+    std::size_t allocs = 0;
+    {
+        leeos::test::RtAllocGuard guard;
+        fx.processBlock(left.data(), right.data(), 1024, PluginEventSlice{});
+        allocs = guard.allocations();
+    }
+    REQUIRE(allocs == 0);
+    leeos::test::assertBufferFinite(left.data(), right.data(), 1024);
+    REQUIRE(left[0] == Catch::Approx(0.0f).margin(1e-6f));
+    REQUIRE(left[512] == Catch::Approx(1.0f).margin(1e-5f));
+
+    // Bypass returns 0 latency and passes impulse through at sample 0
+    fx.setBypassed(true);
+    REQUIRE(fx.ownLatencySamples() == 0);
+    std::fill(left.begin(), left.end(), 0.0f);
+    std::fill(right.begin(), right.end(), 0.0f);
+    left[0] = 0.75f;
+    right[0] = 0.75f;
+    fx.processBlock(left.data(), right.data(), 1024, PluginEventSlice{});
+    REQUIRE(left[0] == Catch::Approx(0.75f).margin(1e-6f));
+}
+
+TEST_CASE("ClapPluginHost and JucePluginHost report errors gracefully for missing binaries", "[plugins]")
+{
+    std::string err;
+    const auto clapProbed = ClapPluginHost::probeBinary("/nonexistent/missing.clap", err);
+    REQUIRE(clapProbed.empty());
+    REQUIRE_FALSE(err.empty());
+
+    PluginDescriptor badClap;
+    badClap.id = "bad.clap";
+    badClap.name = "MissingClap";
+    badClap.path = "/nonexistent/missing.clap";
+    badClap.format = PluginFormat::Clap;
+    const auto clapLoaded = ClapPluginHost::loadPlugin(badClap, 48000.0, 512);
+    REQUIRE_FALSE(clapLoaded.ok());
+    REQUIRE_FALSE(clapLoaded.error.empty());
+
+    std::string vstErr;
+    const auto vstProbed = JucePluginHost::probeBinary("/nonexistent/missing.vst3", PluginFormat::Vst3, vstErr);
+    REQUIRE(vstProbed.empty());
+    REQUIRE_FALSE(vstErr.empty());
+
+    PluginDescriptor badVst;
+    badVst.id = "bad.vst3";
+    badVst.name = "MissingVst3";
+    badVst.path = "/nonexistent/missing.vst3";
+    badVst.format = PluginFormat::Vst3;
+    const auto vstLoaded = JucePluginHost::loadPlugin(badVst, 48000.0, 512);
+    REQUIRE_FALSE(vstLoaded.ok());
+    REQUIRE_FALSE(vstLoaded.error.empty());
+}
+
+TEST_CASE("PluginCatalog caches valid scans and blacklists crashing plugins via MockPluginScanner", "[plugins][scanner]")
+{
+    const auto tempDir = std::filesystem::temp_directory_path() / "leeos_test_plugin_scan";
+    std::filesystem::remove_all(tempDir);
+    std::filesystem::create_directories(tempDir / "plugins");
+
+    const auto goodPath = tempDir / "plugins" / "good_synth.clap";
+    const auto crashPath = tempDir / "plugins" / "bad_crash.clap";
+    {
+        std::ofstream(goodPath) << "dummy";
+        std::ofstream(crashPath) << "dummy";
+    }
+
+    const auto cachePath = tempDir / "cache.json";
+    const auto blacklistPath = tempDir / "blacklist.json";
+
+    auto mock = std::make_unique<MockPluginScanner>();
+    auto* mockPtr = mock.get();
+
+    PluginDescriptor goodDesc;
+    goodDesc.id = "com.test.goodsynth";
+    goodDesc.name = "GoodSynth";
+    goodDesc.vendor = "LeeOsTest";
+    goodDesc.path = goodPath.string();
+    goodDesc.format = PluginFormat::Clap;
+    goodDesc.isInstrument = true;
+
+    mockPtr->setProbeResult(goodPath.string(), ScanProbeResult{true, false, {goodDesc}, {}});
+    mockPtr->setProbeResult(crashPath.string(), ScanProbeResult{false, true, {}, "SIGABRT"});
+
+    PluginCatalog catalog(cachePath, blacklistPath, std::move(mock));
+    const int found = catalog.scanDirectory(tempDir / "plugins");
+    REQUIRE(found == 1);
+    REQUIRE(catalog.isBlacklisted(crashPath.string()));
+    REQUIRE(catalog.findByQuery("goodsynth", true).has_value());
+    REQUIRE(mockPtr->probeCallCount() == 2);
+
+    // Second scan on unchanged directory must hit cache & skip blacklist -> 0 probes!
+    mockPtr->resetCallCount();
+    const int foundSecond = catalog.scanDirectory(tempDir / "plugins");
+    REQUIRE(foundSecond == 1);
+    REQUIRE(mockPtr->probeCallCount() == 0);
+
+    // Reload from disk cache in a fresh catalog
+    auto mock2 = std::make_unique<MockPluginScanner>();
+    auto* mock2Ptr = mock2.get();
+    PluginCatalog reloaded(cachePath, blacklistPath, std::move(mock2));
+    REQUIRE(reloaded.isBlacklisted(crashPath.string()));
+    REQUIRE(reloaded.findByQuery("GoodSynth").has_value());
+    REQUIRE(reloaded.scanDirectory(tempDir / "plugins") == 1);
+    REQUIRE(mock2Ptr->probeCallCount() == 0);
+
+    std::filesystem::remove_all(tempDir);
+}
+
+TEST_CASE("SubprocessPluginScanner quarantines crashing scanner subprocess without crashing DAW", "[plugins][scanner]")
+{
+    const auto tempDir = std::filesystem::temp_directory_path() / "leeos_test_subprocess_crash";
+    std::filesystem::remove_all(tempDir);
+    std::filesystem::create_directories(tempDir);
+
+    const auto cachePath = tempDir / "cache.json";
+    const auto blacklistPath = tempDir / "blacklist.json";
+
+    auto subScanner = std::make_unique<SubprocessPluginScanner>(LEEOS_SCANNER_EXECUTABLE);
+    PluginCatalog catalog(cachePath, blacklistPath, std::move(subScanner));
+
+    const auto res = catalog.probeSingle("__self_test_crash__", PluginFormat::Clap);
+    REQUIRE_FALSE(res.ok);
+    REQUIRE(res.crashed);
+    REQUIRE(catalog.isBlacklisted("__self_test_crash__"));
+    REQUIRE(std::filesystem::exists(blacklistPath));
+
+    std::filesystem::remove_all(tempDir);
+}
