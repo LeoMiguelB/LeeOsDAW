@@ -77,6 +77,7 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `gr` | **Reload** a crashed or active sandboxed plugin on the focused Channel Rack channel or Mixer FX slot from cached state |
 | `gs` | Cycle timeline **Grid Snap** (`bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none`) on the active pane |
 | `gv` | Toggle **Channel Rack** Piano Roll mini-preview vs. raw step-button grid (`:stepview`) |
+| `gF` | **Fill preset**: hits every **2** steps on the focused channel (same as bare `F`; use `<count>F` or `:fill` for other intervals) |
 | `R` (`Shift+r`) | Prefill `:rename <ch> ` in the Command Bar for the focused channel |
 | `0` / `^` | Jump to **start** of row/timeline/strip/list (`0` extends count if a count is active) |
 | `$` | Jump to **end** of row/timeline/strip/list (also extends selection in `VISUAL` mode) |
@@ -129,6 +130,7 @@ Examples:
 | `m` | Toggle **Mute** on channel | Toggle **Mute** on active channel | Toggle **Mute** on clip at cursor | Toggle **Mute** on strip | *(no-op)* | No |
 | `s` | Toggle **Solo** on channel | Toggle **Solo** on active channel | *(no-op)* | Toggle **Solo** on strip | *(no-op)* | No |
 | `c` | Toggle **Cut Self** on channel | *(no-op)* | *(no-op)* | *(no-op)* | *(no-op)* | No |
+| `F` (`Shift+f`) / `gF` | **Fill preset**: hits every **2** steps on the focused channel (FL-style; `3F` = every 3, `4F` = every 4). See `:fill` | *(no-op)* | *(no-op)* | *(no-op)* | *(no-op)* | Yes |
 | `-` / `=` (or `+`) | Nudge channel gain `±0.5 dB` | Nudge note velocity `±0.05` | *(no-op)* | Nudge strip fader `±0.5 dB` | *(no-op)* | Yes |
 | `[` / `]` | Nudge channel pan `±0.05` | Nudge active channel pan `±0.05` | *(no-op)* | Nudge strip pan `±0.05` | *(no-op)* | Yes |
 | `<` / `>` | Cycle target mixer insert (`M` ↔ `I1`..`I16`) | Shrink / extend note duration by 1 grid snap | Shrink / extend clip duration by 1 Playlist snap | *(no-op)* | *(no-op)* | Piano Roll & Playlist |
@@ -158,6 +160,7 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 | `[count]h` / `l` / `j` / `k` | Expand/shrink rectangular step selection | Expand/shrink time & pitch note selection | Expand/shrink track & timeline clip selection |
 | `0` / `^` / `$` | Extend selection to start / end of row | Extend selection to start / end of pattern | Extend selection to start / end of song |
 | `[count]<` / `>` | *(no-op)* | **Shorten / prolong** all highlighted notes (stays in `VISUAL`) | **Shorten / prolong** all highlighted clips (stays in `VISUAL`) |
+| `[count]F` | **Fill preset** inside the selection: hits every `<count>` steps (default **2**) starting at the selection's first step, all selected channels (stays in `VISUAL`) | *(no-op)* | *(no-op)* |
 | `y` | **Yank (copy)** selected steps -> `NORMAL` | **Yank (copy)** selected notes -> `NORMAL` | **Yank (copy)** selected clips -> `NORMAL` |
 | `d` or `x` | **Clear** all selected steps -> `NORMAL` | **Delete** all selected notes -> `NORMAL` | **Delete** all selected clips -> `NORMAL` |
 | `K` / `J` (`Shift+k/j`) | *(no-op)* | **Transpose** selection `+1` / `-1` semitone -> `NORMAL` | *(no-op)* |

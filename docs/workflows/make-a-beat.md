@@ -1,7 +1,7 @@
 ---
 title: Make a Beat
 description: Load drum samples, program steps rapidly, duplicate bars, and keep 808s clean with Cut Self.
-keywords: [beat, drums, kick, snare, hat, 808, load, sample, step, insert, copy, yank, paste, duplicate, repeat, cutself, cut self, choke, add, rename, stepview, mini-preview, loop, steps]
+keywords: [beat, drums, kick, snare, hat, 808, load, sample, picker, pick, roots, audition, preview, paste, clipboard, step, insert, copy, yank, paste, duplicate, repeat, cutself, cut self, choke, add, rename, stepview, mini-preview, loop, steps, fill, fillsteps, preset, hihat]
 ---
 
 # Make a Beat
@@ -14,8 +14,11 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 | :--- | :--- | :--- |
 | Add a channel | Anywhere (`COMMAND`) | `:add [name]` |
 | Rename a channel | Channel Rack (`NORMAL`) | `R` or `:rename [ch] <name>` |
-| Load a sample | Anywhere (`COMMAND`) | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG) |
+| Pick a sample (fuzzy / tree, with audition) | Channel Rack (`NORMAL`) | `gf`, `:pick`, or `:load` (no path) |
+| Load a sample by path | Anywhere (`COMMAND`) | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG); paste with `Ctrl-v` |
+| Use the OS file dialog | Anywhere | `:load!` or `Ctrl-o` inside the picker |
 | Toggle one step | Channel Rack (`NORMAL`) | `Enter` (or click step) |
+| Fill steps with a preset (FL-style) | Channel Rack (`NORMAL`) | `F` (every 2), `3F` (every 3), right-click row, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` |
 | Rapid step entry | Channel Rack (`INSERT`) | `i`, then `Space` / `Enter` |
 | Set pattern length | Anywhere (`COMMAND`) | `:steps <1..64>` (default `16`) |
 | Choke overlapping 808s | Channel Rack (`NORMAL`) | `c`, `C` button, or `:cutself <ch> on` |
@@ -26,7 +29,15 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 ## Steps
 
 ### 1. Add channels & load samples
-1. Press `:` to open the Command Bar.
+**Fastest: the Sample Picker.** Focus a channel and press **`gf`** (or run `:pick` / `:load`) to open the floating picker:
+- **`Tab`** toggles **FUZZY** (type `snare tight`, all words must match) and **TREE** (`j`/`k`, `l`/`Enter` open, `h`/`-` parent, `/` filter).
+- **`Ctrl-Space`** auditions the highlighted sample (in `TREE`, plain `Space` too); **`Ctrl-a`** toggles auto-audition.
+- **`Enter`** loads into the focused channel and closes; **`Ctrl-Enter`** loads and stays open; **`Shift-Enter`** creates a new channel named after the file.
+- **`Ctrl-0`..`Ctrl-9`** switch library root; **`Ctrl-b`** bookmarks the current folder (`:roots add <dir>` also works).
+- **`Ctrl-o`** (or `:load!`) opens the native OS file dialog instead. **`Ctrl-v`** pastes a file or folder path to jump straight to it.
+
+**By path:**
+1. Press `:` to open the Command Bar (`Ctrl-v` pastes from the clipboard; `Ctrl-u` clears the line, `Ctrl-w` deletes a word).
 2. Load samples into the default channels (`1` Kick, `2` Snare, `3` Hat, `4` 808):
    ```text
    :load 1 /path/to/kick.wav
@@ -41,6 +52,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 ### 2. Program a basic groove (`NORMAL` mode)
 - Move with `h` / `l` (steps) and `j` / `k` (channels). Use counts like `4l` to jump 4 steps (1 beat).
 - Press **`Enter`** to toggle the step under the cursor (or click it directly).
+- **Fast preset (FL-style fill):** focus a free-hat channel and press **`F`** — hits land on every 2 steps (classic 8th-note hats), replacing that channel's pattern. Use a count for other feels (`3F` triplet steps, `4F` quarter notes), add an offset with `:fill <ch> 2 1 add` for offbeats, or **right-click** the channel row to pick a fill from the menu. Press **`u`** to undo a fill.
 
 ### 3. Rapid-fire entry (`INSERT` mode)
 1. Press **`i`** in the Channel Rack.
@@ -62,6 +74,7 @@ Channel 4 (`808`) starts with **Cut Self** on so each new hit chokes the previou
 ---
 
 ## Tips
+- **Fill presets:** `F` (every 2 steps) is the fastest closed-hat pattern; `3F` gives triplet steps, `:fill <ch> 4 2` starts on step 3, `add` keeps your existing hits, and `:fill <ch> clear` empties a channel. In `VISUAL`, `F` fills just the highlighted range.
 - **Change pattern length:** `:steps 32` for 2 bars, `:steps 64` for 4 bars, `:steps 12` for triplet/3-beat feels.
 - **Change tempo:** `:bpm 140` or click/drag **BPM** in the Transport Bar.
 - **Mini-preview vs step buttons:** Once a channel has Piano Roll notes, its row shows an FL-style mini-preview. Press **`Enter`** on it to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.

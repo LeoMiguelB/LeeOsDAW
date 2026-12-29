@@ -151,6 +151,57 @@ TEST_CASE("Mouse interactions maintain exact command parity with Vim keystrokes"
     REQUIRE(workspace.router().cursor().mixerStrip == vimRouter.cursor().mixerStrip);
 }
 
+TEST_CASE("Step fill presets: mouse menu path and Vim F key reach identical step masks", "[ui][fill][parity]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine mouseEngine;
+    mouseEngine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader mouseLoader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState mouseState(mouseEngine, mouseLoader);
+
+    leeos::WorkspaceComponent workspace(mouseEngine, mouseState, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Mouse path: the same dispatch the right-click "Fill each 2 steps" menu item uses.
+    workspace.simulateFillSteps(0, 2, leeos::StepFillMode::Replace);
+    REQUIRE(mouseState.channels()[0].stepMask == 0x5555u);
+    REQUIRE(mouseState.lastStatusMessage().find("Fill every 2") != std::string::npos);
+
+    leeos::AudioEngine vimEngine;
+    vimEngine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader vimLoader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState vimState(vimEngine, vimLoader);
+    leeos::ModalInputRouter vimRouter;
+
+    leeos::GridContext ctx;
+    ctx.numChannels = vimState.channelCount();
+    ctx.patternLength = vimState.patternLength();
+    ctx.readStep = [&vimState](int ch, int st) { return vimState.stepAt(ch, st); };
+
+    leeos::KeyInput fKey;
+    fKey.ch = 'F';
+    fKey.shift = true;
+    for (const auto& cmd : vimRouter.handleKey(fKey, ctx))
+        vimState.applyCommand(cmd);
+
+    REQUIRE(vimState.channels()[0].stepMask == mouseState.channels()[0].stepMask);
+
+    // <count>F parity: 3F == simulateFillSteps(..., 3, ...).
+    workspace.simulateFillSteps(1, 3, leeos::StepFillMode::Replace);
+
+    leeos::KeyInput three;
+    three.ch = '3';
+    for (const auto& cmd : vimRouter.handleKey(three, ctx))
+        vimState.applyCommand(cmd);
+    for (const auto& cmd : vimRouter.handleKey(fKey, ctx))
+        vimState.applyCommand(cmd);
+
+    REQUIRE(vimState.channels()[0].stepMask == 0x9249u);
+    REQUIRE(mouseState.channels()[1].stepMask == 0x9249u);
+}
+
 TEST_CASE("Phase 2 UI: PianoRollPane, BrowserPane, FuzzyPaletteOverlay offscreen render and mouse-to-Vim parity", "[ui][phase2][smoke]")
 {
     juce::ScopedJuceInitialiser_GUI juceGui;

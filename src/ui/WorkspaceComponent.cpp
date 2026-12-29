@@ -413,6 +413,11 @@ void WorkspaceComponent::simulateStepClick(int channel, int step)
     channelRackPane_.simulateStepClick(channel, step);
 }
 
+void WorkspaceComponent::simulateFillSteps(int channel, int every, StepFillMode mode)
+{
+    channelRackPane_.simulateFillSteps(channel, every, mode);
+}
+
 void WorkspaceComponent::simulateMiniPreviewClick(int channel)
 {
     channelRackPane_.simulateMiniPreviewClick(channel);
@@ -468,6 +473,11 @@ void WorkspaceComponent::rebuildFuzzyEntries()
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill1", "Fill Channel Steps: Every 1 Step (F)", "Steps", "action:fill1"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps (F)", "Steps", "action:fill2"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill3", "Fill Channel Steps: Every 3 Steps (3F)", "Steps", "action:fill3"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps (4F)", "Steps", "action:fill4"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill_clear", "Clear Channel Steps", "Steps", "action:fill_clear"});
 
     if (pluginCatalog_ != nullptr)
     {
@@ -521,6 +531,16 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::Redo{});
     else if (entry.payload == "action:scan")
         dispatchCommand(cmd::ScanPlugins{});
+    else if (entry.payload == "action:fill1")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 1, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:fill2")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 2, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:fill3")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 3, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:fill4")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 4, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:fill_clear")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 0, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload.rfind("inst:", 0) == 0)
         dispatchCommand(cmd::LoadInstrumentPlugin{router_.cursor().channel, entry.payload.substr(5)});
     else if (entry.payload.rfind("fx:", 0) == 0)

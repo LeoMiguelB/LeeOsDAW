@@ -137,6 +137,16 @@ enum class CutSelfAction : uint8_t
     Toggle
 };
 
+// FL Studio-style step fill presets ("Fill each 2 steps", etc.).
+// Replace: hits on, other steps in range off. Add: hits on, others kept.
+// Toggle: hits flip. every == 0 clears the whole range.
+enum class StepFillMode : uint8_t
+{
+    Replace,
+    Add,
+    Toggle
+};
+
 namespace cmd
 {
 
@@ -178,6 +188,22 @@ struct PasteSteps
     int startStep = 0;
     int repeatCount = 1;
     YankBuffer buffer;
+};
+
+// Fill a channel (or channel range) with a periodic step preset, FL-style:
+// hits land at minStep + offset, then every `every` steps, within
+// [minStep, maxStep] (maxStep < minStep means "to the end of the pattern").
+// `every == 0` clears all steps in range.
+struct FillChannelSteps
+{
+    int minChannel = 0;          // 0-based, inclusive
+    int maxChannel = 0;          // 0-based, inclusive
+    bool useFocusedChannel = false; // true: ignore min/max, use the focused cursor channel
+    int every = 2;               // 1..64 (0 = clear)
+    int offset = 0;              // 0-based phase relative to minStep, normalized mod every
+    StepFillMode mode = StepFillMode::Replace;
+    int minStep = 0;             // 0-based, inclusive
+    int maxStep = -1;            // 0-based, inclusive; -1 = pattern end
 };
 
 struct SetChannelInsert
@@ -664,6 +690,7 @@ using ProjectCommand = std::variant<
     cmd::SetStep,
     cmd::ClearStepsRange,
     cmd::PasteSteps,
+    cmd::FillChannelSteps,
     cmd::SetChannelInsert,
     cmd::CycleChannelInsert,
     cmd::RouteMixerNode,

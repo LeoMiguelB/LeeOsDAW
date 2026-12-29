@@ -253,6 +253,86 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::SetPatternLength{steps}, {}};
     }
 
+    if (cmdName == "fill")
+    {
+        // :fill [<ch>] <every|clear> [<offset>] [replace|add|toggle]
+        // FL-style preset: :fill 2 -> focused channel every 2 steps (hats),
+        // :fill 3 4 -> channel 3 every 4 steps, :fill 2 4 1 add -> ch2, offbeat.
+        const std::string usage = "Usage: :fill [<ch>] <every|clear> [<offset>] [replace|add|toggle]";
+        if (tokens.size() < 2)
+            return {std::nullopt, usage};
+
+        size_t argCount = tokens.size() - 1;
+        StepFillMode mode = StepFillMode::Replace;
+        {
+            const std::string last = toLowerAscii(tokens.back());
+            if (last == "replace" || last == "add" || last == "toggle")
+            {
+                if (argCount < 2)
+                    return {std::nullopt, usage};
+                mode = (last == "add") ? StepFillMode::Add
+                    : (last == "toggle") ? StepFillMode::Toggle
+                                         : StepFillMode::Replace;
+                --argCount;
+            }
+        }
+
+        const auto focusedFill = [mode](int every, int offset) {
+            return ParseResult{cmd::FillChannelSteps{0, 0, true, every, offset, mode, 0, -1}, {}};
+        };
+        const auto channelFill = [mode](int chZeroBased, int every, int offset) {
+            return ParseResult{cmd::FillChannelSteps{chZeroBased, chZeroBased, false, every, offset, mode, 0, -1}, {}};
+        };
+
+        const std::string firstLower = toLowerAscii(tokens[1]);
+        if (firstLower == "clear")
+        {
+            if (argCount != 1)
+                return {std::nullopt, usage};
+            return focusedFill(0, 0);
+        }
+        if (argCount == 2 && toLowerAscii(tokens[2]) == "clear")
+        {
+            int ch = 0;
+            if (!parseChannelIndex(tokens[1], ch))
+                return {std::nullopt, "Channel index must be in [1, 32]"};
+            return channelFill(ch, 0, 0);
+        }
+
+        int values[3] = {0, 0, 0};
+        if (argCount > 3)
+            return {std::nullopt, usage};
+        for (size_t i = 0; i < argCount; ++i)
+        {
+            if (!parseInt(tokens[1 + i], values[i]))
+                return {std::nullopt, usage};
+        }
+
+        int every = 0;
+        int offset = 0;
+        int ch = 0;
+        bool useFocused = true;
+        if (argCount == 1)
+        {
+            every = values[0];
+        }
+        else
+        {
+            if (!parseChannelIndex(tokens[1], ch))
+                return {std::nullopt, "Channel index must be in [1, 32]"};
+            useFocused = false;
+            every = values[1];
+            offset = (argCount == 3) ? values[2] : 0;
+        }
+
+        if (every < 0 || every > kMaxSteps)
+            return {std::nullopt, "Fill interval (every) must be in [0, 64] (0 = clear)"};
+        if (offset < 0 || (every > 0 && offset >= every) || (every == 0 && offset != 0))
+            return {std::nullopt, "Fill offset must satisfy 0 <= offset < every"};
+
+        return useFocused ? focusedFill(every, offset) : channelFill(ch, every, offset);
+    }
+
     if (cmdName == "add")
     {
         std::string name;

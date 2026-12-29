@@ -420,6 +420,56 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
         REQUIRE_FALSE(CommandParser::parse(":rename 99 Boom").ok());
 
         REQUIRE(std::holds_alternative<cmd::ToggleStepView>(*CommandParser::parse(":stepview").command));
+
+        // Ex command: :fill presets (focused / explicit channel, offset, modes, clear)
+        {
+            auto f1 = CommandParser::parse(":fill 2");
+            REQUIRE(f1.ok());
+            const auto& fc1 = std::get<cmd::FillChannelSteps>(*f1.command);
+            REQUIRE(fc1.useFocusedChannel);
+            REQUIRE(fc1.every == 2);
+            REQUIRE(fc1.offset == 0);
+            REQUIRE(fc1.mode == StepFillMode::Replace);
+
+            auto f2 = CommandParser::parse(":fill 3 4");
+            REQUIRE(f2.ok());
+            const auto& fc2 = std::get<cmd::FillChannelSteps>(*f2.command);
+            REQUIRE_FALSE(fc2.useFocusedChannel);
+            REQUIRE(fc2.minChannel == 2);
+            REQUIRE(fc2.maxChannel == 2);
+            REQUIRE(fc2.every == 4);
+
+            auto f3 = CommandParser::parse(":fill 2 4 1 add");
+            REQUIRE(f3.ok());
+            const auto& fc3 = std::get<cmd::FillChannelSteps>(*f3.command);
+            REQUIRE(fc3.minChannel == 1);
+            REQUIRE(fc3.every == 4);
+            REQUIRE(fc3.offset == 1);
+            REQUIRE(fc3.mode == StepFillMode::Add);
+
+            auto f4 = CommandParser::parse(":fill 2 toggle");
+            REQUIRE(f4.ok());
+            REQUIRE(std::get<cmd::FillChannelSteps>(*f4.command).mode == StepFillMode::Toggle);
+
+            auto f5 = CommandParser::parse(":fill clear");
+            REQUIRE(f5.ok());
+            const auto& fc5 = std::get<cmd::FillChannelSteps>(*f5.command);
+            REQUIRE(fc5.useFocusedChannel);
+            REQUIRE(fc5.every == 0);
+
+            auto f6 = CommandParser::parse(":fill 3 clear");
+            REQUIRE(f6.ok());
+            const auto& fc6 = std::get<cmd::FillChannelSteps>(*f6.command);
+            REQUIRE(fc6.minChannel == 2);
+            REQUIRE(fc6.every == 0);
+
+            REQUIRE_FALSE(CommandParser::parse(":fill").ok());
+            REQUIRE_FALSE(CommandParser::parse(":fill 99").ok());
+            REQUIRE_FALSE(CommandParser::parse(":fill 2 99").ok());
+            REQUIRE_FALSE(CommandParser::parse(":fill x").ok());
+            REQUIRE_FALSE(CommandParser::parse(":fill 2 4 4").ok()); // offset must be < every
+            REQUIRE_FALSE(CommandParser::parse(":fill 33 2").ok());  // channel out of range
+        }
     }
 
     ModalInputRouter router;
@@ -477,6 +527,57 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
     REQUIRE(std::holds_alternative<cmd::SetGridSnap>(router.handleKey(KeyInput{'s'}, ctx)[0]));
     router.handleKey(KeyInput{'g'}, ctx);
     REQUIRE(std::holds_alternative<cmd::ToggleStepView>(router.handleKey(KeyInput{'v'}, ctx)[0]));
+
+    // F fill presets in Normal (Channel Rack): bare F = every 2, <count>F, and gF alias
+    {
+        const int focusedCh = router.cursor().channel;
+
+        auto fCmds = router.handleKey(kChar('F', true), ctx);
+        REQUIRE(fCmds.size() == 1);
+        const auto& fc = std::get<cmd::FillChannelSteps>(fCmds[0]);
+        REQUIRE_FALSE(fc.useFocusedChannel);
+        REQUIRE(fc.minChannel == focusedCh);
+        REQUIRE(fc.maxChannel == focusedCh);
+        REQUIRE(fc.every == 2);
+        REQUIRE(fc.mode == StepFillMode::Replace);
+        REQUIRE(fc.minStep == 0);
+        REQUIRE(fc.maxStep == -1);
+
+        router.handleKey(kChar('3'), ctx);
+        auto f3Cmds = router.handleKey(kChar('F', true), ctx);
+        REQUIRE(f3Cmds.size() == 1);
+        REQUIRE(std::get<cmd::FillChannelSteps>(f3Cmds[0]).every == 3);
+
+        router.handleKey(kChar('g'), ctx);
+        auto gfCmds = router.handleKey(kChar('F', true), ctx);
+        REQUIRE(gfCmds.size() == 1);
+        REQUIRE(std::get<cmd::FillChannelSteps>(gfCmds[0]).every == 2);
+
+        // F is a no-op outside the Channel Rack pane.
+        ModalInputRouter mixerRouter;
+        mixerRouter.syncFocusAndCursor(FocusedPane::Mixer, CursorPos{0, 0, 1, 0, 60}, ctx);
+        REQUIRE(mixerRouter.handleKey(kChar('F', true), ctx).empty());
+    }
+
+    // VISUAL F fills the selected step range and stays in Visual mode
+    {
+        ModalInputRouter fr;
+        fr.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{1, 2, 1, 0, 60}, ctx);
+        fr.handleKey(kChar('v'), ctx);
+        fr.handleKey(kChar('l'), ctx);
+        fr.handleKey(kChar('l'), ctx); // selection: channel 2, steps 2..4
+        fr.handleKey(kChar('3'), ctx);
+        auto vf = fr.handleKey(kChar('F', true), ctx);
+        REQUIRE(fr.mode() == InputMode::Visual);
+        REQUIRE(vf.size() == 1);
+        const auto& vfc = std::get<cmd::FillChannelSteps>(vf[0]);
+        REQUIRE(vfc.every == 3);
+        REQUIRE(vfc.minChannel == 1);
+        REQUIRE(vfc.maxChannel == 1);
+        REQUIRE(vfc.minStep == 2);
+        REQUIRE(vfc.maxStep == 4);
+        fr.handleKey(kEsc(), ctx);
+    }
 
     // Ctrl-w > / < / + / - / = emit ResizePane
     KeyInput ctrlW;

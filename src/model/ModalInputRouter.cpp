@@ -443,6 +443,12 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             samplePickerQuery_.clear();
             cmds.push_back(cmd::OpenSamplePicker{cursor_.channel, false, false});
         }
+        else if (key.ch == 'F' && focusedPane_ == FocusedPane::ChannelRack)
+        {
+            // gF: FL-style "Fill each 2 steps" preset on the focused channel.
+            cmds.push_back(cmd::FillChannelSteps{cursor_.channel, cursor_.channel, false, 2, 0,
+                                                 StepFillMode::Replace, 0, -1});
+        }
         else if (key.ch == 'a')
         {
             cmds.push_back(cmd::TogglePlaylist{});
@@ -800,6 +806,16 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         {
             cmds.push_back(cmd::SetStep{cursor_.channel, cursor_.step, false});
         }
+        return cmds;
+    }
+
+    // FL-style fill presets: F = every 2 steps (hats), <count>F = every <count> steps.
+    if (!key.ctrl && (key.ch == 'F' || (key.shift && key.ch == 'f')) &&
+        focusedPane_ == FocusedPane::ChannelRack)
+    {
+        const int every = consumeCountOrDefault(2);
+        cmds.push_back(cmd::FillChannelSteps{cursor_.channel, cursor_.channel, false, every, 0,
+                                             StepFillMode::Replace, 0, -1});
         return cmds;
     }
 
@@ -1210,6 +1226,16 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     const int maxCh = std::max(visual_.anchorChannel, visual_.endChannel);
     const int minSt = std::min(visual_.anchorStep, visual_.endStep);
     const int maxSt = std::max(visual_.anchorStep, visual_.endStep);
+
+    // VISUAL F: fill each selected channel in range, hits start at the
+    // selection's first step; stays in Visual like </> resize operators.
+    if (!key.ctrl && (key.ch == 'F' || (key.shift && key.ch == 'f')))
+    {
+        const int every = consumeCountOrDefault(2);
+        cmds.push_back(cmd::FillChannelSteps{minCh, maxCh, false, every, 0,
+                                             StepFillMode::Replace, minSt, maxSt});
+        return cmds;
+    }
 
     if (key.ch == 'y')
     {

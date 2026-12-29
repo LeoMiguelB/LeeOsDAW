@@ -397,6 +397,97 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     pushChannelSteps(ch);
             }
         },
+        [this](const cmd::FillChannelSteps& c)
+        {
+            if (channels_.empty())
+            {
+                lastError_ = "No channels to fill";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            if (c.every < 0)
+            {
+                lastError_ = "Fill interval must be >= 0";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+
+            const int numCh = static_cast<int>(channels_.size());
+            int minCh = 0;
+            int maxCh = 0;
+            if (c.useFocusedChannel)
+            {
+                minCh = maxCh = std::clamp(focusedCursor_.channel, 0, numCh - 1);
+            }
+            else
+            {
+                minCh = std::clamp(std::min(c.minChannel, c.maxChannel), 0, numCh - 1);
+                maxCh = std::clamp(std::max(c.minChannel, c.maxChannel), 0, numCh - 1);
+            }
+
+            const int lastStep = std::max(0, patternLength_ - 1);
+            const int minSt = std::clamp(c.minStep, 0, lastStep);
+            const int maxSt = (c.maxStep < c.minStep) ? lastStep : std::clamp(c.maxStep, minSt, lastStep);
+
+            const int every = std::min(c.every, kMaxSteps);
+            int offset = 0;
+            if (every > 0)
+            {
+                offset = c.offset % every;
+                if (offset < 0)
+                    offset += every;
+            }
+
+            for (int ch = minCh; ch <= maxCh; ++ch)
+            {
+                uint64_t mask = channels_[static_cast<std::size_t>(ch)].stepMask;
+                for (int st = minSt; st <= maxSt; ++st)
+                {
+                    const uint64_t bit = uint64_t{1} << st;
+                    const bool hit = (every > 0) && (((st - minSt) % every) == offset);
+                    if (every == 0 || !hit)
+                    {
+                        if (c.mode == StepFillMode::Replace || every == 0)
+                            mask &= ~bit;
+                    }
+                    else if (hit)
+                    {
+                        // clang-format off
+                        switch (c.mode)
+                        {
+                        case StepFillMode::Replace:
+                        case StepFillMode::Add: mask |= bit; break;
+                        case StepFillMode::Toggle: mask ^= bit; break;
+                        }
+                        // clang-format on
+                    }
+                }
+                channels_[static_cast<std::size_t>(ch)].stepMask = mask;
+                pushChannelSteps(ch);
+            }
+
+            const std::string label = formatTargetLabel(
+                channels_, CommandTarget{TargetKind::Channel, minCh});
+            if (every == 0)
+            {
+                lastStatusMessage_ = label + " Steps cleared ("
+                    + std::to_string(minSt + 1) + ".." + std::to_string(maxSt + 1) + ")";
+            }
+            else
+            {
+                std::string msg = label + " Fill every " + std::to_string(every) + " step"
+                    + (every == 1 ? "" : "s");
+                if (offset != 0)
+                    msg += " (offset " + std::to_string(offset) + ")";
+                if (c.mode == StepFillMode::Add)
+                    msg += " [add]";
+                else if (c.mode == StepFillMode::Toggle)
+                    msg += " [toggle]";
+                if (maxCh > minCh)
+                    msg += " (Ch " + std::to_string(minCh + 1) + ".." + std::to_string(maxCh + 1) + ")";
+                lastStatusMessage_ = msg;
+            }
+        },
         [this](const cmd::SetChannelInsert& c)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))

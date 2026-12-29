@@ -1,7 +1,7 @@
 ---
 title: Navigate & Manage Workspace
-description: Master the 6 modes, pause vs stop transport, jump to start/end, exit or resize panes, use the Fuzzy Palette and Browser, undo/redo, save/load, and play live with QWERTY/MIDI.
-keywords: [navigate, mode, esc, cancel, stuck note, pause, stop, play, rewind, space, ctrl+space, jump, beginning, start, end, 0, ^, $, count, exit pane, close pane, hide pane, switch pane, focus, resize pane, split, ctrl-w, palette, fuzzy, search, browser, rename, undo, redo, save, open, project, leeos, quit, qwerty, midi, play mode]
+description: Master the 7 modes, pause vs stop transport, jump to start/end, exit or resize panes, use the Fuzzy Palette and Browser, undo/redo, save/load, and play live with QWERTY/MIDI.
+keywords: [navigate, picker, gf, roots, clipboard, paste, ctrl-v, mode, esc, cancel, stuck note, pause, stop, play, rewind, space, ctrl+space, jump, beginning, start, end, 0, ^, $, count, exit pane, close pane, hide pane, switch pane, focus, resize pane, split, ctrl-w, palette, fuzzy, search, browser, rename, undo, redo, save, open, project, leeos, quit, qwerty, midi, play mode, fill, preset, hihat]
 ---
 
 # Navigate & Manage Workspace
@@ -16,11 +16,16 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Play / **Stop & rewind** to `1:1:1` | `Space` |
 | Play / **Pause in place** (resume from playhead) | `Ctrl+Space` |
 | Jump to **beginning** / **end** of row, timeline, strip, or list | `0` or `^` / `$` |
-| Move or act by N units (Vim counts) | `[1..9999]` before `h/j/k/l`, `p`, `<`, `>`, `-`, `=`, `[`, `]` |
+| Move or act by N units (Vim counts) | `[1..9999]` before `h/j/k/l`, `p`, `<`, `>`, `-`, `=`, `[`, `]`, `F` |
 | Switch pane focus (`NORMAL` / `VISUAL`) | `Ctrl-w w` (cycle), `h` / `l` (left/right), `j` (PR), `k` (Rack) |
 | **Hide / reopen** toggleable panes | `gp` (Piano Roll), `ga` (Playlist), `gb` (Browser) |
 | **Resize** focused pane | `Ctrl-w <` / `>` (width), `Ctrl-w -` / `+` (height), `Ctrl-w =` (equalize) |
 | Fuzzy-search actions, plugins, params, samples | `/` (`PALETTE` mode) |
+| Fill focused channel steps with a preset (FL-style) | `F` = every 2 steps, `<count>F` = every `<count>` steps (`NORMAL` Channel Rack, `VISUAL` range fill), `gF`, or `:fill [<ch>] <every> [offset] [add\|toggle]` |
+| Open the floating Sample Picker | `gf`, `:pick`, or `:load` (`PICKER` mode) |
+| Paste from the clipboard into a prompt | `Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert` (`COMMAND`, `PALETTE`, `PICKER`) |
+| Clear / delete word in a prompt | `Ctrl-u` / `Ctrl-w` |
+| Manage sample library roots | `:roots`, `:roots add <dir>`, `:roots rm <n>` |
 | Rename focused channel | `R` (`Shift+r`) or `:rename [ch] <name>` |
 | Undo / Redo (128 steps) | `u` / `Ctrl-r` |
 | Save / Open `.leeos` project | `:w [path]` / `:e <path>` |
@@ -52,6 +57,11 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 ### Fuzzy Palette (`/`) & Browser (`gb`)
 - Press **`/`** in `NORMAL` mode to search across **Actions**, **Plugins**, **Parameters**, and **Samples**. Press `Enter` to run, `Esc` to close.
 - Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Use `j`/`k` to move.
+
+### Sample Picker (`gf`) & Clipboard
+- Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Enter` / `Ctrl-Enter` / `Shift-Enter` load, load and stay open, or load into a new channel; `Ctrl-o` opens the native OS file dialog; `Esc` closes. Details in [Make a Beat](make-a-beat.md).
+- Library roots persist across sessions. Add one with **`Ctrl-b`** in `TREE` mode or `:roots add <dir>`; the Browser pane (`gb`) shows them too.
+- **`Ctrl-v`** pastes clipboard text into `COMMAND`, `PALETTE`, and `PICKER` prompts. `file://` links are decoded and spaced paths are auto-quoted in the Command Bar.
 
 ### Play Live: QWERTY & Hardware MIDI
 - **Hardware MIDI keyboards** work immediately in *every* mode.

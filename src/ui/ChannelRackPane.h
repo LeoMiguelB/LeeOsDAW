@@ -25,6 +25,7 @@ public:
 
     void simulateStepClick(int channel, int step);
     void simulateMiniPreviewClick(int channel);
+    void simulateFillSteps(int channel, int every, StepFillMode mode);
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;

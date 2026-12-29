@@ -55,6 +55,7 @@ public:
     void setFileDialogBackend(std::unique_ptr<IFileDialogBackend> backend) { fileDialogBackend_ = std::move(backend); }
 
     void simulateStepClick(int channel, int step);
+    void simulateFillSteps(int channel, int every, StepFillMode mode);
     void simulateMiniPreviewClick(int channel);
     void simulateSplitterDrag(PaneSplitterId splitter, int x, int y);
     void simulateMixerFaderDrag(int stripIndex, float gainDb);

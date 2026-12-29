@@ -394,6 +394,103 @@ TEST_CASE("ProjectState FL transport stop-rewind vs pause, rename undo/save, sna
     REQUIRE(state.stepViewOverride());
 }
 
+TEST_CASE("ProjectState FL-style step fill presets (every 2/3/4, offset, add/toggle/clear, range, undo)",
+          "[model][state][fill]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    REQUIRE(state.patternLength() == 16);
+    REQUIRE(state.channelCount() >= 2);
+
+    const auto mask = [&state](int ch) {
+        return state.channels()[static_cast<std::size_t>(ch)].stepMask;
+    };
+    const auto setMask = [&state](int ch, uint64_t m) {
+        state.channelsMutable()[static_cast<std::size_t>(ch)].stepMask = m;
+    };
+    using Mode = leeos::StepFillMode;
+    const auto fill = [&state](int ch, int every, int offset = 0,
+                               Mode mode = Mode::Replace, int minStep = 0, int maxStep = -1) {
+        state.applyCommand(leeos::cmd::FillChannelSteps{ch, ch, false, every, offset, mode, minStep, maxStep});
+    };
+
+    // Replace presets (FL "Fill each N steps"), starting from a dirty pattern.
+    setMask(0, 0xFFFFu);
+    fill(0, 2);
+    REQUIRE(mask(0) == 0x5555u); // steps 1,3,5,... (1-based odd positions)
+    REQUIRE(state.lastStatusMessage().find("Fill every 2") != std::string::npos);
+    REQUIRE(state.lastError().empty());
+
+    fill(0, 3);
+    REQUIRE(mask(0) == 0x9249u); // steps 0,3,6,9,12,15
+
+    fill(0, 4, 1);
+    REQUIRE(mask(0) == 0x2222u); // steps 1,5,9,13 (offbeat)
+
+    fill(0, 1);
+    REQUIRE(mask(0) == 0xFFFFu);
+
+    // Add keeps existing steps; Toggle flips only the hits.
+    setMask(0, uint64_t{1} << 1);
+    fill(0, 4, 0, Mode::Add);
+    REQUIRE(mask(0) == ((uint64_t{1} << 1) | 0x1111u));
+
+    setMask(0, 0xFFFFu);
+    fill(0, 2, 0, Mode::Toggle);
+    REQUIRE(mask(0) == 0xAAAAu);
+
+    // Range replace only touches [minStep, maxStep]; outside steps survive.
+    setMask(0, 0xFFFFu);
+    fill(0, 2, 0, Mode::Replace, 4, 11);
+    REQUIRE(mask(0) == 0xF55Fu); // 4,6,8,10 stay on in range; 5,7,9,11 forced off
+
+    // Clear range (every == 0) and clear whole channel.
+    fill(0, 0, 0, Mode::Replace, 0, 7);
+    REQUIRE(mask(0) == 0xF500u);
+    fill(0, 0);
+    REQUIRE(mask(0) == 0u);
+
+    // Multi-channel range fill.
+    setMask(0, 0u);
+    setMask(1, 0u);
+    state.applyCommand(leeos::cmd::FillChannelSteps{0, 1, false, 4, 0, Mode::Replace, 0, -1});
+    REQUIRE(mask(0) == 0x1111u);
+    REQUIRE(mask(1) == 0x1111u);
+
+    // Focused-channel resolution (used by bare :fill and the / palette).
+    leeos::CursorPos focused{};
+    focused.channel = 1;
+    state.setFocusedCursorForReload(focused);
+    setMask(0, 0u);
+    setMask(1, 0u);
+    state.applyCommand(leeos::cmd::FillChannelSteps{0, 0, true, 2, 0, Mode::Replace, 0, -1});
+    REQUIRE(mask(0) == 0u);
+    REQUIRE(mask(1) == 0x5555u);
+
+    // Undo/redo around a fill.
+    setMask(0, 0u);
+    fill(0, 2);
+    REQUIRE(mask(0) == 0x5555u);
+    REQUIRE(state.undo());
+    REQUIRE(mask(0) == 0u);
+    REQUIRE(state.redo());
+    REQUIRE(mask(0) == 0x5555u);
+
+    // Invalid interval is rejected without touching the pattern.
+    const uint64_t before = mask(0);
+    state.applyCommand(leeos::cmd::FillChannelSteps{0, 0, false, -1, 0, Mode::Replace, 0, -1});
+    REQUIRE_FALSE(state.lastError().empty());
+    REQUIRE(mask(0) == before);
+
+    // Fill respects a longer pattern length.
+    state.applyCommand(leeos::cmd::SetPatternLength{32});
+    REQUIRE(state.patternLength() == 32);
+    fill(0, 2);
+    REQUIRE(mask(0) == 0x55555555u);
+}
+
 TEST_CASE("RT audition voice is alloc-free, independent of transport/channels, fades out cleanly, and reclaims via TrashQ", "[engine][audition]")
 {
     leeos::AudioEngine engine;

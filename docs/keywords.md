@@ -24,7 +24,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `bounce` / `export` / `render` | `:export <path> [32f\|16b]` | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `bpm lock` / `origBpm` | `:stretch <id> on 1.0 0 <origBpm>` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
-| `browser` / `samples` | `gb` or `:browser [dir]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `browser` | `gb` or `:browser [dir]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `bus` / `submix` / `group` | `:route ins1 ins5` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `bypass` | `:bypass <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `choke` / `cutself` / `cut self` | `c`, `C` button, or `:cutself <ch> [on\|off\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
@@ -43,6 +43,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `exit pane` / `close pane` / `hide pane` | `gp` / `ga` / `gb` (hide) or `Ctrl-w w/h/j/k/l` (leave focus) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `insert plugin` / `decent sampler` | `/` Fuzzy Palette, `:plugin <ch> <query>`, or `:fx <strip> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `fader` / `volume` / `gain` | `-`/`=`, Mixer `j`/`k`, drag fader, `:vol <target> <dB>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
+| `fill` / `fillsteps` / `preset` | `F` (every 2 steps), `<count>F`, right-click row menu, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
 | `fuzzy` / `search` / `palette` | `/` — search Actions, Plugins, Parameters, Samples | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `fx` / `effect` / `insert fx` | `:fx <insN\|master> <query>` (up to 8 slots) | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `glide` / `portamento` / `slide` | `S` (`Shift+s`) on overlapping note in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
@@ -51,7 +52,13 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `insert mode` / `step entry` | `i` -> `Space`/`Enter` toggles & advances | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `instrument` / `synth` | `:plugin <ch> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `length` / `duration` / `resize` / `prolong` / `shorten` | `<` / `>` (also bulk resize in `VISUAL` mode) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Arrange a Song](workflows/arrange-a-song.md) |
-| `load` / `sample` | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG) | [Make a Beat](workflows/make-a-beat.md) |
+| `load` / `sample` | `gf` picker, `:load [ch] [path]` (WAV, AIFF, FLAC, OGG); `:load!` opens the OS dialog | [Make a Beat](workflows/make-a-beat.md) |
+| `picker` / `pick` / `gf` / `find sample` | `gf`, `:pick [ch\|os]`, `:samples` — floating Sample Picker (`FUZZY` / `TREE`) | [Make a Beat](workflows/make-a-beat.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `audition` / `preview` / `waveform` | `Ctrl-Space` (or `Space` in `TREE`), `Ctrl-a` auto-audition in the picker | [Make a Beat](workflows/make-a-beat.md) |
+| `roots` / `library` / `bookmark` | `:roots [list\|add <dir>\|rm <n>]`, `Ctrl-b`, `Ctrl-0..9` in the picker | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `paste` / `clipboard` / `ctrl-v` | `Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert` in `COMMAND`, `PALETTE`, `PICKER`; `Ctrl-u` clear, `Ctrl-w` delete word | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Make a Beat](workflows/make-a-beat.md) |
+| `file dialog` / `os dialog` / `file explorer` | `Ctrl-o` in the picker, `:load!`, `:pick os` | [Make a Beat](workflows/make-a-beat.md) |
+| `new channel from sample` | `Shift-Enter` in the picker | [Make a Beat](workflows/make-a-beat.md) |
 | `logs` / `diagnostics` | `~/.local/share/LeeOsDAW/logs/leeosdaw.log` & `crash.log` | [Plugins & Workflow](wiki/Plugins-and-Workflow.md) |
 | `loop` / `steps` / `pattern length` | `:steps <1..64>` | [Make a Beat](workflows/make-a-beat.md) |
 | `midi` / `qwerty` / `play mode` | Hardware MIDI always live; `P` (`Shift+p`) for QWERTY piano | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |

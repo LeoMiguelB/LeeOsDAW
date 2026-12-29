@@ -35,6 +35,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Sample Picker** | `:pick [ch\|os]` / `:samples` | Open floating Neovim-style Sample Picker (`os` opens native OS file dialog) |
 | **Library Roots** | `:roots [list\|add [dir]\|rm <idx>]` | Manage persistent sample roots shared by Sample Picker & Browser (`browser_roots.json`) |
 | **Cut Self** | `:cutself <ch> [mode]` | `ch`: `1..32`; `mode`: `on`, `off`, or `toggle` (default) |
+| **Fill Steps** | `:fill [<ch>] <every\|clear> [<offset>] [mode]` | FL-style preset: `every`: `1..64` (`2` = hats); `offset`: `0..<every`; `mode`: `replace` (default), `add`, `toggle`; `clear` empties the channel. Undoable (`F`, right-click row, or `/` palette) |
 
 ### Playlist, Automation & STFT Stretch
 | Command | Syntax | Valid Ranges / Values |
@@ -428,6 +429,28 @@ Turns **Cut Self** on, off, or toggles it for channel `<ch>` (`1..32`). If you o
 :cutself 3 toggle    # Toggle Cut Self on Hat
 :cutself 3           # Same as toggle
 :cutself 1 off       # Allow Kick tails to overlap
+```
+
+---
+
+### `:fill` — FL-Style Step Fill Presets
+
+```text
+:fill [<ch>] <every | clear> [<offset>] [replace | add | toggle]
+```
+
+Fills a channel's step grid with a periodic preset, mirroring FL Studio's Channel Rack **Fill each N steps** menu. `<every>` is the interval in steps (`1` = every step, `2` = classic closed-hat 8ths in 16 steps, `3` = triplet feel, `4` = quarter notes). Without `<ch>` the **focused channel** is filled. `<offset>` (0-based, `0 <= offset < every`) shifts the hits for offbeat patterns. Modes: `replace` (default — other steps in the pattern turn off), `add` (existing steps are kept), `toggle` (hits flip). `clear` empties the channel. All forms are **undoable** (`u`).
+
+The same presets are available without typing: **`F`** in `NORMAL` (Channel Rack) fills every **2** steps, **`<count>F`** fills every `<count>` steps (e.g. `3F`), **`F`** in `VISUAL` fills the selected channel/step range starting at the selection's first step, **right-click** a channel row for the menu, or pick **Fill Channel Steps** in the `/` fuzzy palette.
+
+**Examples:**
+```text
+:fill 2              # Focused channel: hits on every 2 steps (hats)
+:fill 3 2            # Channel 3: every 2 steps
+:fill 3 4            # Channel 3: every 4 steps (quarter notes)
+:fill 2 4 2 add      # Channel 2: every 4 steps starting on step 3, keep existing steps
+:fill 3 clear        # Channel 3: empty grid
+:fill 2 toggle       # Focused channel: flip every 2nd step
 ```
 
 ---
