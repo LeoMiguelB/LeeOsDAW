@@ -14,7 +14,8 @@ Shape your mix in the **16-insert DAG Mixer** (`M` Master + Inserts `1`–`16`).
 | :--- | :--- | :--- |
 | Focus the Mixer | Anywhere (`NORMAL` / `VISUAL`) | `Ctrl-w l` (or click any strip) |
 | Switch mixer strip | Mixer (`NORMAL`) | `h` / `l` (`0`/`^` Master, `$` Insert 16) |
-| Adjust volume (`±0.5 dB`) | Mixer `j`/`k`, Rack `-`/`=`, or drag fader | `:vol <target> <-60..+6>` |
+| Adjust volume (`±0.5 dB`) | Mixer `j`/`k`, Rack `-`/`=`, or drag fader | `:vol <target> <-60..+6>` (fader drags coalesce to 1 undo step) |
+| Manage 8-slot FX inspector | Mixer (`NORMAL` / mouse) | `1`–`8`/`Ctrl-j`/`Ctrl-k` select, `b` bypass, `x` remove, `J`/`K` reorder, `go` open, `gr` reload |
 | Adjust stereo pan (`±0.05`) | Mixer / Rack / PR (`NORMAL`) | `[` / `]` or `:pan <target> <-1..+1>` |
 | Mute / Solo | Mixer / Rack (`NORMAL`) | `m` / `s` (or `M` / `S` buttons) |
 | Route channel to insert | Channel Rack (`NORMAL`) | `<` / `>` or `:route <ch> <dest>` |

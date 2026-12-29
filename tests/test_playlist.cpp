@@ -246,3 +246,46 @@ TEST_CASE("PlaylistGridGeometry, snapDraggedClipTick, moveClip, and Master defau
 
     REQUIRE_FALSE(pl.moveClip(99999, 1, 0));
 }
+
+TEST_CASE("PlaylistViewport scroll, zoom, auto-follow, and scrolled geometry", "[playlist][viewport]")
+{
+    PlaylistViewport vp;
+    REQUIRE(vp.firstVisibleTrack == 0);
+    REQUIRE(vp.visibleTracks == 8);
+    REQUIRE(vp.firstVisibleBar == 0);
+    REQUIRE(vp.visibleBars == 8);
+
+    // Follow cursor to Track 12 (idx 11), Bar 24 (idx 23)
+    vp.followCursor(11, int64_t{23} * kTicksPerBar);
+    REQUIRE(vp.firstVisibleTrack == 4);
+    REQUIRE(vp.firstVisibleBar == 16);
+
+    // Zoom cycle: 8 -> 16 -> 32 -> clamped 32, then 16 -> 8 -> 4 -> clamped 4
+    vp.zoomBars(1);
+    REQUIRE(vp.visibleBars == 16);
+    vp.zoomBars(1);
+    REQUIRE(vp.visibleBars == 32);
+    vp.zoomBars(1);
+    REQUIRE(vp.visibleBars == 32);
+    vp.zoomBars(-1);
+    vp.zoomBars(-1);
+    vp.zoomBars(-1);
+    REQUIRE(vp.visibleBars == 4);
+
+    // Scroll bars clamp at [0, 256 - visibleBars]
+    vp.scrollBars(500);
+    REQUIRE(vp.firstVisibleBar == 256 - 4);
+    vp.scrollBars(-500);
+    REQUIRE(vp.firstVisibleBar == 0);
+
+    // Scrolled PlaylistGridGeometry maps clicks & ruler ticks accurately
+    PlaylistGridGeometry geom{100, 50, 800, 400, 4, 8, 16, 8};
+    const auto slot = geom.pointToSlot(150, 110, kTicksPerBar);
+    REQUIRE(slot.has_value());
+    REQUIRE(slot->trackIndex == 5); // firstVisibleTrack(4) + local(1)
+    REQUIRE(slot->startTick == int64_t{16} * kTicksPerBar);
+
+    const auto rulerTick = geom.pointToRulerTick(500, kTicksPerBar); // halfway across 8 bars starting at bar 16
+    REQUIRE(rulerTick.has_value());
+    REQUIRE(*rulerTick == int64_t{20} * kTicksPerBar);
+}

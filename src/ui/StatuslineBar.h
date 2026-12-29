@@ -22,12 +22,17 @@ public:
 
     void paint(juce::Graphics& g) override;
 
+    const std::string& displayedFuzzyQuery() const noexcept { return fuzzyQuery_; }
+    const std::string& displayedPendingOp() const noexcept { return pendingOp_; }
+
 private:
     InputMode mode_ = InputMode::Normal;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
     CursorPos cursor_{};
     std::string pendingCount_;
+    std::string pendingOp_;
     std::string commandBuffer_;
+    std::string fuzzyQuery_;
     std::string message_;
     bool isError_ = false;
     DeviceStatus deviceStatus_{};

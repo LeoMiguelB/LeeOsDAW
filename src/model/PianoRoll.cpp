@@ -1,6 +1,7 @@
 #include "model/PianoRoll.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <tuple>
 #include <utility>
@@ -298,6 +299,148 @@ int PianoRollClip::resizeRange(int64_t minTick,
         if (noteInRect(note, minTick, maxTick, minPitch, maxPitch))
         {
             note.durationTicks = std::max<int64_t>(clampedMin, note.durationTicks + deltaTicks);
+            ++affected;
+        }
+    }
+    return affected;
+}
+
+void PianoRollViewport::clamp(int64_t patternTotalTicks) noexcept
+{
+    visibleNotes = std::clamp(visibleNotes, 1, 128);
+    baseMidiNote = std::clamp(baseMidiNote, 0, std::max(0, 128 - visibleNotes));
+
+    const int64_t total = std::max<int64_t>(4 * static_cast<int64_t>(kTicksPerSixteenth), patternTotalTicks);
+    const int64_t minVis = 4 * static_cast<int64_t>(kTicksPerSixteenth);
+    visibleTicks = std::clamp(visibleTicks, minVis, total);
+    const int64_t maxFirstTick = std::max<int64_t>(0, total - visibleTicks);
+    firstVisibleTick = std::clamp(firstVisibleTick, int64_t{0}, maxFirstTick);
+}
+
+void PianoRollViewport::followCursor(int midiNote, int64_t tick, int64_t patternTotalTicks) noexcept
+{
+    clamp(patternTotalTicks);
+    const int note = std::clamp(midiNote, kMinMidiNote, kMaxMidiNote);
+    if (note < baseMidiNote)
+        baseMidiNote = note;
+    else if (note >= baseMidiNote + visibleNotes)
+        baseMidiNote = note - visibleNotes + 1;
+
+    const int64_t total = std::max<int64_t>(1, patternTotalTicks);
+    const int64_t t = std::clamp(tick, int64_t{0}, total - 1);
+    if (t < firstVisibleTick)
+        firstVisibleTick = t;
+    else if (t >= firstVisibleTick + visibleTicks)
+        firstVisibleTick = t - visibleTicks + static_cast<int64_t>(kTicksPerSixteenth);
+    clamp(patternTotalTicks);
+}
+
+void PianoRollViewport::scrollPitch(int deltaSemitones) noexcept
+{
+    baseMidiNote = std::clamp(baseMidiNote + deltaSemitones, 0, std::max(0, 128 - visibleNotes));
+}
+
+void PianoRollViewport::scrollTicks(int64_t deltaTicks, int64_t patternTotalTicks) noexcept
+{
+    firstVisibleTick += deltaTicks;
+    clamp(patternTotalTicks);
+}
+
+void PianoRollViewport::zoomTicks(int dir, int64_t patternTotalTicks) noexcept
+{
+    if (dir == 0)
+        return;
+    const int64_t minVis = 4 * static_cast<int64_t>(kTicksPerSixteenth);
+    const int64_t maxVis = std::max<int64_t>(minVis, patternTotalTicks);
+    if (dir < 0)
+        visibleTicks = std::max(minVis, visibleTicks / 2);
+    else
+        visibleTicks = std::min(maxVis, visibleTicks * 2);
+    clamp(patternTotalTicks);
+}
+
+float PianoRollGridGeometry::rowHeight() const noexcept
+{
+    return (visibleNotes > 0) ? (static_cast<float>(height) / static_cast<float>(visibleNotes)) : 0.0f;
+}
+
+int64_t PianoRollGridGeometry::tickToX(int64_t tick) const noexcept
+{
+    if (visibleTicks <= 0 || width <= 0)
+        return x;
+    const double rel = static_cast<double>(tick - firstVisibleTick) / static_cast<double>(visibleTicks);
+    return x + static_cast<int64_t>(std::llround(rel * static_cast<double>(width)));
+}
+
+int PianoRollGridGeometry::pitchToY(int midiNote) const noexcept
+{
+    const float rowH = rowHeight();
+    const int rowFromTop = (baseMidiNote + visibleNotes - 1) - midiNote;
+    return y + static_cast<int>(std::floor(static_cast<float>(rowFromTop) * rowH));
+}
+
+std::optional<PianoRollCell> PianoRollGridGeometry::pointToCell(int px, int py, int64_t snapTicks) const noexcept
+{
+    if (width <= 0 || height <= 0 || visibleNotes <= 0 || visibleTicks <= 0)
+        return std::nullopt;
+    if (px < x || px >= x + width || py < y || py >= y + height)
+        return std::nullopt;
+
+    const float rowH = rowHeight();
+    const int rowFromTop = std::clamp(
+        static_cast<int>(static_cast<float>(py - y) / std::max(1.0f, rowH)),
+        0,
+        visibleNotes - 1);
+    const int midiNote = std::clamp((baseMidiNote + visibleNotes - 1) - rowFromTop, kMinMidiNote, kMaxMidiNote);
+
+    const double relX = static_cast<double>(px - x) / static_cast<double>(width);
+    const int64_t relTick = std::clamp(
+        static_cast<int64_t>(std::floor(relX * static_cast<double>(visibleTicks))),
+        int64_t{0},
+        std::max<int64_t>(0, visibleTicks - 1));
+    const int64_t rawTick = firstVisibleTick + relTick;
+    const int64_t snap = std::max<int64_t>(1, snapTicks);
+    const int64_t startTick = std::max<int64_t>(0, (rawTick / snap) * snap);
+    return PianoRollCell{startTick, rawTick, midiNote};
+}
+
+std::optional<int64_t> PianoRollGridGeometry::pointToRulerTick(int px, int64_t snapTicks) const noexcept
+{
+    if (width <= 0 || visibleTicks <= 0)
+        return std::nullopt;
+    if (px < x || px >= x + width)
+        return std::nullopt;
+
+    const double relX = static_cast<double>(px - x) / static_cast<double>(width);
+    const int64_t relTick = std::clamp(
+        static_cast<int64_t>(std::floor(relX * static_cast<double>(visibleTicks))),
+        int64_t{0},
+        std::max<int64_t>(0, visibleTicks - 1));
+    const int64_t rawTick = firstVisibleTick + relTick;
+    const int64_t snap = std::max<int64_t>(1, snapTicks);
+    return std::max<int64_t>(0, (rawTick / snap) * snap);
+}
+
+bool PianoRollGridGeometry::hitTestNoteEdge(int px, int noteRightX, int rightEdgePx) const noexcept
+{
+    const int zone = std::max(1, rightEdgePx);
+    return px >= noteRightX - zone && px <= noteRightX + 2;
+}
+
+int PianoRollClip::nudgeVelocityRange(int64_t minTick,
+                                      int64_t maxTick,
+                                      int minPitch,
+                                      int maxPitch,
+                                      float deltaVelocity)
+{
+    normalizeBounds(minTick, maxTick, minPitch, maxPitch);
+
+    int affected = 0;
+    for (auto& note : notes_)
+    {
+        if (noteInRect(note, minTick, maxTick, minPitch, maxPitch))
+        {
+            note.velocity = std::clamp(note.velocity + deltaVelocity, 0.0f, 1.0f);
             ++affected;
         }
     }

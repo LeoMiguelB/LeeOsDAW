@@ -50,7 +50,11 @@ Every note stores:
 | `h` / `l` | Move time cursor left / right by 1 grid snap | Yes (`4l` = 1 beat) |
 | `j` / `k` | Move pitch cursor **down** / **up** by 1 semitone | Yes (`12k` = +1 octave) |
 | `Enter` | Insert a note at cursor (or delete if one is already there) | No |
-| `x` | Delete note at cursor | No |
+| `x` | Delete note **overlapping** cursor (works from anywhere inside a sustained note) | No |
+| `[count]K` / `[count]J` | Transpose note overlapping cursor up/down by `count` semitones (with audition) | Yes |
+| `]c` / `[c` | Switch active Piano Roll channel next / prev | No |
+| `g<Space>` | Seek playhead to cursor tick and start playback immediately | No |
+| `gg` / `G` | Jump to top / bottom pitch row | No |
 | `<` / `>` | Shrink / extend note duration by 1 grid snap | Yes (`3>` = +3 snaps) |
 | `-` / `=` (or `+`) | Nudge note velocity `-0.05` / `+0.05` | Yes (`4-`) |
 | `S` (`Shift+s`) | Toggle **FL-Style Slide** flag on note at cursor | No |
@@ -72,10 +76,22 @@ Press **`v`** inside the Piano Roll to anchor a time/pitch selection box:
 - **`[count]>` / `[count]<`:** **Prolong or shorten** all highlighted notes by `±count * snap` ticks (stays in `VISUAL` mode for iterative tweaking; undoable).
 - **`y`:** Yank (copy) all notes inside the selection and return to `NORMAL`.
 - **`d` or `x`:** Delete all notes inside the selection and return to `NORMAL`.
-- **`K` / `J` (`Shift+k` / `Shift+j`):** Transpose selected notes **`+1` / `-1` semitone** and return to `NORMAL`.
-- **`Ctrl-k` / `Ctrl-j`:** Transpose selected notes **`+12` / `-12` semitones (1 octave)** and return to `NORMAL`.
+- **`[count]K` / `[count]J` (`Shift+k` / `Shift+j`):** Transpose selected notes **`+count` / `-count` semitones** and **stay in `VISUAL` mode** (pitch bounds follow the moved notes).
+- **`Ctrl-k` / `Ctrl-j`:** Transpose selected notes **`+12` / `-12` semitones (1 octave)** and **stay in `VISUAL` mode**.
+- **`[count]-` / `[count]=` (or `+`):** Nudge velocity on all selected notes by `±0.05 * count` (**stays in `VISUAL` mode**).
 - **`Q` (`Shift+q`):** Quantize selected notes to the current grid snap and return to `NORMAL`.
 - **`Esc`:** Cancel selection and return to `NORMAL`.
+
+---
+
+## Mouse Interactions, Audition, Scroll/Zoom & Ruler Seek
+
+- **Timed Note Audition:** Clicking the left piano **key strip**, placing a new note, or transposing notes triggers a brief audition (`~180 ms` auto-release `NoteOff`) with zero stuck notes.
+- **Drag to Move:** Left-drag an existing note's body (`4 px` threshold) to move pitch and snapped start tick via `cmd::MovePianoRollNote`.
+- **Drag Right Edge to Resize:** Left-drag within `6 px` of a note's right edge to resize duration via `cmd::ResizeNote`.
+- **Right-Click Delete:** Right-click anywhere on an existing note to delete it cleanly.
+- **Viewport Scroll & Zoom:** `Wheel` scrolls pitch vertically, `Shift+Wheel` scrolls timeline horizontally, and `Ctrl+Wheel` zooms the horizontal tick window (auto-follows keyboard cursor).
+- **Clickable Bar/Beat Ruler:** Click anywhere on the top bar/beat ruler to seek the playhead immediately (`cmd::SetPlayheadTick`) with zero RT allocations.
 
 ---
 

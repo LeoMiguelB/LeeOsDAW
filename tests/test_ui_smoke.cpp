@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/AudioEngine.h"
@@ -896,4 +897,119 @@ TEST_CASE("Playlist/ChannelRack DnD, waveforms, clip drag-to-move, pure click pr
     engine.clearActivePlanForTeardown();
     std::error_code ec;
     fs::remove_all(tmpDir, ec);
+}
+
+TEST_CASE("Pass 1 offscreen UI smoke: viewport scroll/zoom, ruler seek, FX inspector, undo coalescing, audition, fuzzy palette", "[ui][pass1]")
+{
+    juce::ScopedJuceInitialiser_GUI guiInit;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.setPluginFactory([](const std::string& id, bool isInst, std::string&) -> std::shared_ptr<leeos::IPluginNode> {
+        return std::make_shared<leeos::TestPluginNode>(
+            isInst ? leeos::TestPluginMode::Synth : leeos::TestPluginMode::Effect, id, 0);
+    });
+
+    // Add extra channels so Channel Rack must scroll
+    for (int i = 0; i < 12; ++i)
+        state.applyCommand(leeos::cmd::AddChannel{"Extra " + std::to_string(i + 1)});
+    REQUIRE(state.channelCount() == 16);
+
+    // 2-bar pattern length stamping
+    state.applyCommand(leeos::cmd::SetPatternLength{32});
+
+    leeos::WorkspaceComponent workspace(engine, state);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Open Piano Roll and Playlist
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('p', juce::ModifierKeys{}, 'p')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a', juce::ModifierKeys{}, 'a')));
+
+    // Playlist: stamp 2-bar Pattern clip via click (durationTicks = 0 sentinel)
+    workspace.simulatePlaylistClick(0, 0);
+    REQUIRE(state.playlist().clips().size() == 1);
+    REQUIRE(state.playlist().clips()[0].durationTicks == 32 * leeos::kTicksPerSixteenth);
+
+    // Overlap x delete from bar 2 of the 2-bar clip
+    state.applyCommand(leeos::cmd::DeleteClipAtCursor{0, leeos::kTicksPerBar});
+    REQUIRE(state.playlist().clips().empty());
+
+    // Playlist scroll/zoom + ruler seek
+    workspace.playlistPane().simulateWheelScroll(-1.0f, false, true); // zoom out 8 -> 16
+    REQUIRE(workspace.playlistPane().viewport().visibleBars == 16);
+    workspace.playlistPane().simulateWheelScroll(-1.0f, true, false); // scroll right
+    REQUIRE(workspace.playlistPane().viewport().firstVisibleBar == 1);
+    workspace.playlistPane().simulateRulerClick(leeos::kTicksPerBar * 4);
+    std::vector<float> bufL(512), bufR(512);
+    engine.processBlock(bufL.data(), bufR.data(), 512);
+    REQUIRE(engine.telemetry().songTick.load() == Catch::Approx(leeos::kTicksPerBar * 4).margin(1e-2));
+
+    // Channel Rack vertical scroll follows cursor & wheel
+    workspace.channelRackPane().simulateWheelScroll(-1.0f);
+    REQUIRE(workspace.channelRackPane().scrollRow() >= 1);
+
+    // Piano Roll audition auto-release, drag move/resize, right-click delete, scroll/zoom, ruler seek
+    workspace.pianoRollPane().simulateKeyStripClick(67);
+    REQUIRE(workspace.pendingAuditionCount() == 1);
+    workspace.simulateAuditionTicks(6);
+    REQUIRE(workspace.pendingAuditionCount() == 0);
+    workspace.simulatePianoRollClick(0, 60);
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1);
+    const uint32_t noteId = state.channels()[0].pianoRoll.notes()[0].id;
+    workspace.pianoRollPane().simulateNoteDragMove(noteId, 480, 64);
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(480, 64) != nullptr);
+    workspace.pianoRollPane().simulateNoteResizeDrag(480, 64, 480);
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(480, 64)->durationTicks == 720);
+    workspace.pianoRollPane().simulateRightClickDelete(600, 64);
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+
+    // Mixer 8-slot FX inspector + reorder + single-undo fader drag
+    state.applyCommand(leeos::cmd::AppendFxPlugin{leeos::CommandTarget{leeos::TargetKind::MixerInsert, 1}, "CompFX"});
+    state.applyCommand(leeos::cmd::AppendFxPlugin{leeos::CommandTarget{leeos::TargetKind::MixerInsert, 1}, "RevFX"});
+    workspace.refreshViews();
+    workspace.mixerPane().simulateFxBypassClick(0);
+    REQUIRE(state.mixerFxSlots()[1][0].bypassed);
+    state.applyCommand(leeos::cmd::ReorderMixerFx{leeos::CommandTarget{leeos::TargetKind::MixerInsert, 1}, 0, 1});
+    REQUIRE(state.mixerFxSlots()[1][0].pluginName == "RevFX");
+    REQUIRE(state.mixerFxSlots()[1][1].pluginName == "CompFX");
+
+    const size_t undoBeforeFader = state.undoDepth();
+    workspace.mixerPane().simulateFaderDragSequence(1, {-3.0f, -6.0f, -9.0f, -12.0f});
+    REQUIRE(state.undoDepth() == undoBeforeFader + 1);
+    REQUIRE(state.undo());
+    REQUIRE(state.mixerNodes()[1].gainLinear == Catch::Approx(1.0f).margin(1e-3f));
+
+    // TransportBar single-undo BPM drag
+    const double startBpm = state.bpm();
+    const size_t undoBeforeBpm = state.undoDepth();
+    workspace.transportBar().simulateBpmDragSequence({125.0, 130.0, 135.0, 140.0});
+    REQUIRE(state.undoDepth() == undoBeforeBpm + 1);
+    REQUIRE(state.undo());
+    REQUIRE(state.bpm() == Catch::Approx(startBpm).margin(1e-3));
+
+    // StatuslineBar fuzzyQuery & showcmd + FuzzyPalette mouse click
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.statuslineBar().displayedPendingOp() == "g");
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('/', juce::ModifierKeys{}, '/')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('p', juce::ModifierKeys{}, 'p')));
+    REQUIRE(workspace.statuslineBar().displayedFuzzyQuery() == "p");
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    // Offscreen paint check of entire 1280x720 workspace with all panes + FX inspector visible
+    workspace.refreshViews();
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    engine.clearActivePlanForTeardown();
 }

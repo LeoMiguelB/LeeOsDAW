@@ -140,10 +140,25 @@ TEST_CASE("Phase 3 system soak: 2-minute Song with Multi-Pattern, STFT Stretch, 
         runner.reapTrash();
     }
 
-    // Segment 6: final 20s + complete TrashQ reclamation
+    // Segment 6: repeated SetPlayheadTick seeks + ReorderMixerFx + complete TrashQ reclamation
     {
-        auto a = runner.renderFrames(kSegmentFrames, {128}, true);
-        for (float s : a.left) peak = std::max(peak, std::abs(s));
+        runner.applyCommand(cmd::AppendFxPlugin{CommandTarget{TargetKind::MixerInsert, 1}, "CleanFX"});
+        runner.applyCommand(cmd::AppendFxPlugin{CommandTarget{TargetKind::MixerInsert, 1}, "GainFX"});
+        runner.applyCommand(cmd::ReorderMixerFx{CommandTarget{TargetKind::MixerInsert, 1}, 0, 1});
+        runner.applyCommand(cmd::SetPlayheadTick{kTicksPerBar, true});
+        auto a = runner.renderFrames(kSegmentFrames / 2, {128}, true);
+        for (float s : a.left)
+        {
+            REQUIRE(std::isfinite(s));
+            peak = std::max(peak, std::abs(s));
+        }
+        runner.applyCommand(cmd::SetPlayheadTick{0, true});
+        auto b = runner.renderFrames(kSegmentFrames / 2, {128}, true);
+        for (float s : b.left)
+        {
+            REQUIRE(std::isfinite(s));
+            peak = std::max(peak, std::abs(s));
+        }
         rendered += kSegmentFrames;
         runner.reapTrash();
     }

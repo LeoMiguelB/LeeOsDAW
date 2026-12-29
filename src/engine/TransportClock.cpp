@@ -59,6 +59,18 @@ void TransportClock::reset() noexcept
     lastFiredStepTotalIndex_ = -1;
 }
 
+void TransportClock::seekToTick(int64_t tick) noexcept
+{
+    const double clampedTick = static_cast<double>(std::max<int64_t>(0, tick));
+    totalTicks_ = clampedTick;
+    lastBlockStartTotalTicks_ = clampedTick;
+    lastBlockEndTotalTicks_ = clampedTick;
+    segmentStartTicks_ = clampedTick;
+    segmentStartSample_ = totalSamples_;
+    activeBpm_ = bpm_.load(std::memory_order_relaxed);
+    lastFiredStepTotalIndex_ = static_cast<int64_t>(std::ceil((clampedTick - 1e-9) / kTicksPerSixteenth)) - 1;
+}
+
 int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, int maxEvents) noexcept
 {
     lastBlockStartTotalTicks_ = totalTicks_;

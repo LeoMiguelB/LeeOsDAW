@@ -22,12 +22,16 @@ public:
     void setQuery(const std::string& query);
     void moveSelection(int delta);
     bool activateSelected();
+    bool simulateRowClick(int row);
 
     const FuzzyPaletteModel& model() const noexcept { return model_; }
 
     void paint(juce::Graphics& g) override;
+    void mouseMove(const juce::MouseEvent& e) override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
 private:
+    int rowAtY(int y) const noexcept;
     FuzzyPaletteModel model_;
     ActivateCallback onActivate_;
 };

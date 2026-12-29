@@ -15,11 +15,15 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
 | Open / hide Piano Roll | Anywhere (`NORMAL`) | `gp` or `:pr` |
 | Leave focus without hiding | Piano Roll (`NORMAL` / `VISUAL`) | `Ctrl-w k` (Rack) or `Ctrl-w w` |
 | Change grid snap | Piano Roll (`NORMAL`) | `gs` (cycle) or `:snap pr <val>` |
-| Add / remove note | Piano Roll (`NORMAL`) | `Enter` (`x` deletes) |
+| Add / remove / audition note | Piano Roll (`NORMAL` / mouse) | `Enter` / click (`x` overlap-deletes; right-click deletes; key-strip clicks audition) |
+| Move / resize note by mouse | Piano Roll (mouse) | Drag note body to move; drag right edge (`6 px`) to resize |
+| Scroll / zoom & seek | Piano Roll (mouse / keys) | `Wheel` pitch, `Shift+Wheel` time, `Ctrl+Wheel` zoom; click ruler or `g<Space>` to seek |
+| Switch channel | Piano Roll (`NORMAL`) | `]c` / `[c` |
 | Rapid note entry | Piano Roll (`INSERT`) | `i`, then `Space` / `Enter` |
 | Shorten / prolong a note | Piano Roll (`NORMAL`) | `[count]<` / `[count]>` |
 | Prolong a group of notes | Piano Roll (`VISUAL`) | `v`, select, `[count]<` / `[count]>` |
-| Transpose selected notes | Piano Roll (`VISUAL`) | `K`/`J` (`±1`), `Ctrl-k`/`Ctrl-j` (`±12`) |
+| Transpose selected notes | Piano Roll (`VISUAL` / `NORMAL`) | `[count]K`/`J` (`±count`), `Ctrl-k`/`Ctrl-j` (`±12`; stays in `VISUAL`) |
+| Nudge velocity | Piano Roll (`NORMAL` / `VISUAL`) | `[count]-` / `[count]=` (`±0.05 * count`; stays in `VISUAL`) |
 | Quantize selected notes | Piano Roll (`VISUAL`) | `Q` (`Shift+q`) |
 | Toggle FL-style Slide | Piano Roll (`NORMAL`) | `S` (`Shift+s`) |
 | Clear all PR notes on channel | Anywhere (`COMMAND`) | `:clearpr [<ch>]` (steps untouched; undoable) |

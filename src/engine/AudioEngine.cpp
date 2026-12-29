@@ -241,6 +241,27 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             }
             break;
         }
+        case AudioCommandType::SetPlayheadTick:
+        {
+            voicePool_.allNotesOff();
+            if (auto* pl = activePlaylistPlan_.load(std::memory_order_acquire))
+            {
+                for (auto& ac : pl->audioClips)
+                    ac.wasPlaying = false;
+            }
+            const int64_t targetTick = std::max<int64_t>(0, static_cast<int64_t>(std::llround(cmd.doubleValue)));
+            clock_.seekToTick(targetTick);
+            if (cmd.boolValue1)
+                clock_.setPlaying(true);
+
+            telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
+            telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
+            telemetry_.currentStep.store(clock_.currentStep(), std::memory_order_relaxed);
+            telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
+            telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
+            telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+            break;
+        }
         case AudioCommandType::SetBpm:
         {
             clock_.setBpm(cmd.doubleValue);
@@ -254,13 +275,13 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         case AudioCommandType::TriggerLiveNote:
         {
             const int ch = (cmd.channelIndex >= 0) ? cmd.channelIndex : armedChannel_;
-            if (cmd.boolValue1 && numMidiEvents < maxMidiEvents)
+            if (numMidiEvents < maxMidiEvents)
             {
                 midiEvents_[numMidiEvents++] = MidiNoteEvent{
                     ch,
                     cmd.intValue,
-                    cmd.floatValue1,
-                    true,
+                    cmd.boolValue1 ? cmd.floatValue1 : 0.0f,
+                    cmd.boolValue1,
                     0
                 };
             }

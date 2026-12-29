@@ -65,8 +65,12 @@ Press **`ga`** in `NORMAL` mode (or run `:playlist`) to toggle and focus the doc
 | :--- | :--- | :---: |
 | `h` / `l` | Move timeline cursor left / right by 1 Playlist snap (`1 bar` = `3840` ticks default) | Yes |
 | `j` / `k` | Move track cursor down / up across Tracks `1..16` | Yes |
-| `Enter` | Place (or remove) a **Pattern clip** of the active pattern at the cursor | No |
-| `x` | Delete clip at cursor | No |
+| `Enter` | Place (or remove) a **Pattern clip** of the active pattern at the cursor (uses active pattern length `lengthSteps * 240` ticks) | No |
+| `x` | Delete clip **overlapping** cursor (works from anywhere inside a multi-bar clip) | No |
+| `g<Space>` | **Seek & play** from the cursor bar/tick immediately | No |
+| `gg` / `G` | Jump to top (Track 1) / bottom (Track 16, or `<count>G`) | Yes |
+| Mouse wheel | `Wheel` vertical track scroll, `Shift+Wheel` horizontal bar scroll, `Ctrl+Wheel` horizontal zoom (`4` / `8` / `16` / `32` bars across all 16 tracks × 256 bars) | No |
+| Ruler click | Click any bar on the top timeline ruler to seek the playhead immediately (`cmd::SetPlayheadTick`) | No |
 | `m` | Toggle **Mute** on the clip at cursor | No |
 | `S` (`Shift+s`) | **Slice** the clip under the cursor into two clips at the cursor tick | No |
 | `<` / `>` | Shrink / extend clip duration by 1 Playlist snap | Yes |

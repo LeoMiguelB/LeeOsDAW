@@ -6,10 +6,53 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace leeos
 {
+
+struct PianoRollCell
+{
+    int64_t startTick = 0;
+    int64_t rawTick = 0;
+    int midiNote = 60;
+};
+
+struct PianoRollViewport
+{
+    int baseMidiNote = 48; // C3
+    int visibleNotes = 25;
+    int64_t firstVisibleTick = 0;
+    int64_t visibleTicks = 3840; // 1 bar default
+
+    void clamp(int64_t patternTotalTicks) noexcept;
+    void followCursor(int midiNote, int64_t tick, int64_t patternTotalTicks) noexcept;
+    void scrollPitch(int deltaSemitones) noexcept;
+    void scrollTicks(int64_t deltaTicks, int64_t patternTotalTicks) noexcept;
+    void zoomTicks(int dir, int64_t patternTotalTicks) noexcept; // dir < 0 zooms in, dir > 0 zooms out
+};
+
+struct PianoRollGridGeometry
+{
+    static constexpr int kRightEdgeHitPx = 6;
+
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int baseMidiNote = 48;
+    int visibleNotes = 25;
+    int64_t firstVisibleTick = 0;
+    int64_t visibleTicks = 3840;
+
+    std::optional<PianoRollCell> pointToCell(int px, int py, int64_t snapTicks) const noexcept;
+    std::optional<int64_t> pointToRulerTick(int px, int64_t snapTicks) const noexcept;
+    bool hitTestNoteEdge(int px, int noteRightX, int rightEdgePx = kRightEdgeHitPx) const noexcept;
+    int64_t tickToX(int64_t tick) const noexcept;
+    int pitchToY(int midiNote) const noexcept;
+    float rowHeight() const noexcept;
+};
 
 struct PianoRollNote
 {
@@ -107,6 +150,12 @@ public:
                     int maxPitch,
                     int64_t deltaTicks,
                     int64_t minDuration = 1);
+
+    int nudgeVelocityRange(int64_t minTick,
+                           int64_t maxTick,
+                           int minPitch,
+                           int maxPitch,
+                           float deltaVelocity);
 
     bool empty() const noexcept { return notes_.empty(); }
     size_t size() const noexcept { return notes_.size(); }

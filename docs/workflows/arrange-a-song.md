@@ -16,12 +16,14 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Clone / delete / rename pattern | Anywhere (`COMMAND`) | `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` |
 | Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
-| Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` or `:clip pat <trk> <bar> <pat> [bars]` |
+| Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` (uses active pattern length) or `:clip pat <trk> <bar> <pat> [bars]` |
 | Place Audio clip | Playlist or `COMMAND` | Drag-and-drop (OS/Browser), `gf` / `:pick`, or `:clip audio <trk> <bar> <path> [master\|ins]` |
 | Move existing clip | Playlist (mouse) | Drag clip (`4 px` threshold, snaps with grab offset, undoable) |
+| Scroll / zoom viewport | Playlist (mouse) | `Wheel` tracks, `Shift+Wheel` bars, `Ctrl+Wheel` zoom (`4`/`8`/`16`/`32` bars) |
+| Seek playhead | Playlist (mouse / keys) | Click top bar/beat ruler, or `g<Space>` to seek & play from cursor |
 | Add fade / pan automation ramp | Anywhere (`COMMAND`) | `:auto [pan] <trk> <bar> <bars> <target> <start> <end>` |
 | Slice clip at cursor | Playlist (`NORMAL`) | `S` (`Shift+s`) |
-| Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` |
+| Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` (deletes any clip overlapping cursor) |
 | Resize clip(s) | Playlist (`NORMAL` / `VISUAL`) | `[count]<` / `[count]>` |
 | Change Playlist grid snap | Playlist (`NORMAL`) | `gs` or `:snap pl <val>` |
 

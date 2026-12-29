@@ -42,6 +42,8 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    bool keyStateChanged(bool isKeyDown) override;
+    void focusLost(FocusChangeType cause) override;
     void mouseMove(const juce::MouseEvent& event) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
@@ -65,7 +67,10 @@ public:
     void simulatePlaylistFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick);
     void simulateChannelRackFileDrop(const std::vector<std::string>& paths, int targetRow);
     void simulatePlaylistClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick);
+    void simulateAuditionTicks(int ticks);
+    size_t pendingAuditionCount() const noexcept { return pendingAuditions_.size(); }
     bool activateFuzzyPaletteSelection();
+    bool simulateFuzzyRowClick(int row);
 
     void refreshViews();
     void pollPluginHealth();
@@ -78,6 +83,12 @@ public:
     const SamplePickerModel& samplePickerModel() const noexcept { return samplePickerModel_; }
     const SamplePickerOverlay& samplePickerOverlay() const noexcept { return samplePickerOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
+    PlaylistPane& playlistPane() noexcept { return playlistPane_; }
+    PianoRollPane& pianoRollPane() noexcept { return pianoRollPane_; }
+    ChannelRackPane& channelRackPane() noexcept { return channelRackPane_; }
+    MixerPane& mixerPane() noexcept { return mixerPane_; }
+    TransportBar& transportBar() noexcept { return transportBar_; }
+    StatuslineBar& statuslineBar() noexcept { return statuslineBar_; }
 
 private:
     void timerCallback() override;
@@ -95,12 +106,24 @@ private:
     std::string formatSamplePickerTargetLabel() const;
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
     void closePluginEditorWindow(IPluginNode* onlyIfMatching = nullptr);
+    void scheduleAuditionNote(int channel, int midiNote, float velocity);
+    void tickAuditions();
+    void clearAuditions();
+
+    struct PendingAudition
+    {
+        int channel = 0;
+        int midiNote = 60;
+        int ticksRemaining = 6;
+    };
 
     AudioEngine& engine_;
     ProjectState& state_;
     DeviceController* deviceController_ = nullptr;
     PluginCatalog* pluginCatalog_ = nullptr;
     ModalInputRouter router_;
+    HeldKeyTracker heldKeys_;
+    std::vector<PendingAudition> pendingAuditions_;
     std::function<void()> onQuitRequested_;
 
     TransportBar transportBar_;

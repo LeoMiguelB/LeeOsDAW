@@ -293,3 +293,39 @@ TEST_CASE("PianoRollClip resizeRange prolongs and shrinks highlighted notes with
     REQUIRE(clip.findNoteAt(0, 64)->durationTicks == 1);
     REQUIRE(clip.findNoteAt(240, 67)->durationTicks == 1);
 }
+
+TEST_CASE("PianoRollViewport, PianoRollGridGeometry hitTestNoteEdge, and nudgeVelocityRange", "[piano_roll][viewport]")
+{
+    leeos::PianoRollViewport vp;
+    const int64_t pat64 = 64 * static_cast<int64_t>(leeos::kTicksPerSixteenth);
+    vp.visibleTicks = 3840;
+    vp.followCursor(75, 10000, pat64);
+    REQUIRE(vp.baseMidiNote <= 75);
+    REQUIRE(vp.baseMidiNote + vp.visibleNotes > 75);
+    REQUIRE(vp.firstVisibleTick <= 10000);
+    REQUIRE(vp.firstVisibleTick + vp.visibleTicks > 10000);
+
+    vp.zoomTicks(-1, pat64);
+    REQUIRE(vp.visibleTicks == 1920);
+    vp.scrollTicks(50000, pat64);
+    REQUIRE(vp.firstVisibleTick == pat64 - 1920);
+
+    leeos::PianoRollGridGeometry geom{50, 40, 800, 250, 48, 25, 1920, 3840};
+    REQUIRE(geom.hitTestNoteEdge(200, 200));
+    REQUIRE(geom.hitTestNoteEdge(194, 200));
+    REQUIRE_FALSE(geom.hitTestNoteEdge(193, 200));
+    const auto cell = geom.pointToCell(50, 40, 240);
+    REQUIRE(cell.has_value());
+    REQUIRE(cell->midiNote == 72);
+    REQUIRE(cell->startTick == 1920);
+    const auto rt = geom.pointToRulerTick(450, 240);
+    REQUIRE(rt.has_value());
+    REQUIRE(*rt == 3840);
+
+    leeos::PianoRollClip clip;
+    clip.addNote(0, 240, 60, 0.50f);
+    clip.addNote(240, 240, 64, 0.98f);
+    REQUIRE(clip.nudgeVelocityRange(0, 240, 60, 64, 0.10f) == 2);
+    REQUIRE(clip.findNoteAt(0, 60)->velocity == Catch::Approx(0.60f).margin(1e-4f));
+    REQUIRE(clip.findNoteAt(240, 64)->velocity == Catch::Approx(1.0f).margin(1e-4f));
+}

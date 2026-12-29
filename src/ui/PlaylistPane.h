@@ -33,6 +33,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
     // External OS file drag-and-drop
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
@@ -50,21 +51,25 @@ public:
     void simulateClipClick(int trackIndex, int64_t startTick);
     void simulateFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick);
     void simulateClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick);
+    void simulateRulerClick(int64_t tick);
+    void simulateWheelScroll(float deltaY, bool shift, bool ctrl);
 
     PlaylistGridGeometry currentGridGeometry() const noexcept;
+    const PlaylistViewport& viewport() const noexcept { return viewport_; }
 
 private:
     static constexpr int kHeaderHeight = 26;
+    static constexpr int kRulerHeight = 20;
     static constexpr int kTrackLabelWidth = 64;
-    static constexpr int kVisibleTracks = 8;
-    static constexpr int kVisibleBars = 8;
 
     void clearDropPreview() noexcept;
     void updateDropPreview(int x, int y, int fileCount);
+    juce::Rectangle<int> rulerBounds() const noexcept;
 
     CommandCallback dispatchCommand_;
     FocusSyncCallback onSyncFocus_;
 
+    PlaylistViewport viewport_{};
     bool focused_ = false;
     TransportMode transportMode_ = TransportMode::Pattern;
     int activePatternIndex_ = 0;

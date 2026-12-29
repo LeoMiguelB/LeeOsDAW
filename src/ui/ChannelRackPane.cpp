@@ -98,7 +98,39 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
     isFocused_ = (router.focusedPane() == FocusedPane::ChannelRack);
     cursor_ = router.cursor();
     visual_ = router.visualSelection();
+    const int visRows = visibleRowCount();
+    if (cursor_.channel < scrollRow_)
+        scrollRow_ = cursor_.channel;
+    else if (cursor_.channel >= scrollRow_ + visRows)
+        scrollRow_ = cursor_.channel - visRows + 1;
+    clampScrollRow();
     repaint();
+}
+
+int ChannelRackPane::visibleRowCount() const noexcept
+{
+    const int usableH = std::max(0, getHeight() - kHeaderHeight - 6);
+    return std::max(1, usableH / (kRowHeight + kRowPadding));
+}
+
+void ChannelRackPane::clampScrollRow() noexcept
+{
+    const int maxScroll = std::max(0, static_cast<int>(channels_.size()) - visibleRowCount());
+    scrollRow_ = std::clamp(scrollRow_, 0, maxScroll);
+}
+
+void ChannelRackPane::simulateWheelScroll(float deltaY)
+{
+    if (std::abs(deltaY) < 1e-4f)
+        return;
+    scrollRow_ += (deltaY > 0.0f) ? -1 : 1;
+    clampScrollRow();
+    repaint();
+}
+
+void ChannelRackPane::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    simulateWheelScroll(wheel.deltaY);
 }
 
 void ChannelRackPane::simulateStepClick(int channel, int step)
@@ -152,7 +184,7 @@ juce::Rectangle<int> ChannelRackPane::previewBounds(int ch) const noexcept
 
 juce::Rectangle<int> ChannelRackPane::rowBounds(int ch) const noexcept
 {
-    return {8, kHeaderHeight + 6 + ch * (kRowHeight + kRowPadding), getWidth() - 16, kRowHeight};
+    return {8, kHeaderHeight + 6 + (ch - scrollRow_) * (kRowHeight + kRowPadding), getWidth() - 16, kRowHeight};
 }
 
 juce::Rectangle<int> ChannelRackPane::muteButtonBounds(int ch) const noexcept
@@ -218,7 +250,7 @@ void ChannelRackPane::paint(juce::Graphics& g)
     const int minVisSt = std::min(visual_.anchorStep, visual_.endStep);
     const int maxVisSt = std::max(visual_.anchorStep, visual_.endStep);
 
-    for (int ch = 0; ch < static_cast<int>(channels_.size()); ++ch)
+    for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
     {
         const auto& channel = channels_[static_cast<size_t>(ch)];
         const auto row = rowBounds(ch);
@@ -382,8 +414,8 @@ void ChannelRackPane::paint(juce::Graphics& g)
 int ChannelRackPane::targetRowForY(int y) const noexcept
 {
     if (y < kHeaderHeight)
-        return 0;
-    const int row = (y - kHeaderHeight - kRowPadding) / (kRowHeight + kRowPadding);
+        return scrollRow_;
+    const int row = scrollRow_ + (y - kHeaderHeight - kRowPadding) / (kRowHeight + kRowPadding);
     return std::clamp(row, 0, static_cast<int>(channels_.size()));
 }
 
@@ -474,7 +506,7 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
     // FL Studio parity: right-clicking a channel row offers step fill presets.
     if (event.mods.isRightButtonDown())
     {
-        for (int ch = 0; ch < static_cast<int>(channels_.size()); ++ch)
+        for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
         {
             if (!rowBounds(ch).contains(pos))
                 continue;
@@ -497,7 +529,7 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
         }
     }
 
-    for (int ch = 0; ch < static_cast<int>(channels_.size()); ++ch)
+    for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
     {
         if (muteButtonBounds(ch).contains(pos))
         {

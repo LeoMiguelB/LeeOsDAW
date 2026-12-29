@@ -115,6 +115,8 @@ struct KeyInput
     bool isKeyUp = false;
     bool isUp = false;
     bool isDown = false;
+    bool isLeft = false;
+    bool isRight = false;
 };
 
 enum class TargetKind : uint8_t
@@ -727,6 +729,58 @@ struct LoadSampleNewChannel
     std::string path;
 };
 
+struct SetPlayheadTick
+{
+    int64_t tick = 0;
+    bool startPlaying = false;
+};
+
+struct BeginUndoTransaction
+{
+};
+
+struct CommitUndoTransaction
+{
+};
+
+struct ReorderMixerFx
+{
+    CommandTarget target;
+    int fromSlot = 0;
+    int toSlot = 0;
+};
+
+struct MovePianoRollNote
+{
+    int channel = 0;
+    uint32_t noteId = 0;
+    int64_t newStartTick = 0;
+    int newMidiNote = 60;
+};
+
+struct NudgePianoRollVelocityRange
+{
+    int channel = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int minMidiNote = 0;
+    int maxMidiNote = 127;
+    float delta = 0.05f;
+};
+
+struct DeleteNoteAtCursor
+{
+    int channel = 0;
+    int64_t tick = 0;
+    int midiNote = 60;
+};
+
+struct DeleteClipAtCursor
+{
+    int trackIndex = 0;
+    int64_t tick = 0;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -817,6 +871,14 @@ using ProjectCommand = std::variant<
     cmd::ListLibraryRoots,
     cmd::AuditionSample,
     cmd::StopAudition,
-    cmd::LoadSampleNewChannel>;
+    cmd::LoadSampleNewChannel,
+    cmd::SetPlayheadTick,
+    cmd::BeginUndoTransaction,
+    cmd::CommitUndoTransaction,
+    cmd::ReorderMixerFx,
+    cmd::MovePianoRollNote,
+    cmd::NudgePianoRollVelocityRange,
+    cmd::DeleteNoteAtCursor,
+    cmd::DeleteClipAtCursor>;
 
 } // namespace leeos

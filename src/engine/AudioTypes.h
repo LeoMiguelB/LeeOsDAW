@@ -52,6 +52,7 @@ enum class AudioCommandType : uint8_t
     SetChannelParams,
     SetPluginParam,
     SetTransportPlaying,
+    SetPlayheadTick,
     SetBpm,
     SetArmedChannel,
     TriggerLiveNote,

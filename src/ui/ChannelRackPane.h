@@ -29,9 +29,12 @@ public:
     void simulateMiniPreviewClick(int channel);
     void simulateFillSteps(int channel, int every, StepFillMode mode);
     void simulateFileDrop(const std::vector<std::string>& paths, int targetRow);
+    void simulateWheelScroll(float deltaY);
+    int scrollRow() const noexcept { return scrollRow_; }
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragMove(const juce::StringArray& files, int x, int y) override;
@@ -45,6 +48,8 @@ public:
 
 private:
     int targetRowForY(int y) const noexcept;
+    int visibleRowCount() const noexcept;
+    void clampScrollRow() noexcept;
     struct MiniNote
     {
         int64_t startTick = 0;
@@ -91,6 +96,7 @@ private:
     bool isFocused_ = true;
     bool stepViewOverride_ = false;
     int dropHoverRow_ = -1;
+    int scrollRow_ = 0;
     CursorPos cursor_{};
     VisualSelection visual_{};
 };

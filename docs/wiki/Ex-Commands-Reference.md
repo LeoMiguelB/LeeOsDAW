@@ -75,8 +75,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Load Instrument** | `:plugin <ch> <query>` | `ch`: `1..32`; `query`: plugin name or substring |
 | **Append Mixer FX** | `:fx <strip> <query>` | `strip`: `ins1..ins16` or `master`; up to 8 FX slots |
 | **Toggle FX Bypass** | `:bypass <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` |
-| **Remove FX** | `:rmfx <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` |
-| **Set Plugin Param** | `:param <target> <slot> <param> <val>` | `slot`: `0` (instrument) or `1..8` (FX); `val`: `0.0` .. `1.0` |
+| **Remove FX** | `:rmfx <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` (also `x` in Mixer; `J`/`K` reorder via `cmd::ReorderMixerFx`) |
+| **Set Plugin Param** | `:param <target> <slot> <param> <val>` | `slot`: `0` (instrument) or `1..8` (FX); `val`: `0.0` .. `1.0` (selecting a `param:` item in `/` prefills this command) |
 | **Plugin Sandbox Mode** | `:sandbox <per-plugin\|shared\|off>` | Default `per-plugin` (applies to newly loaded plugins) |
 | **Reload Plugin** | `:reload [target [slot]]` | Focused target if omitted, or `<ch>`, `ins1..ins16`, `master` |
 

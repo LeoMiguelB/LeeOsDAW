@@ -93,6 +93,10 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
         refreshViews();
     });
 
+    pianoRollPane_.setAuditionCallback([this](int ch, int midiNote, float vel) {
+        scheduleAuditionNote(ch, midiNote, vel);
+    });
+
     refreshViews();
     startTimerHz(30);
 }
@@ -254,6 +258,10 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
         input.isUp = true;
     else if (code == juce::KeyPress::downKey)
         input.isDown = true;
+    else if (code == juce::KeyPress::leftKey)
+        input.isLeft = true;
+    else if (code == juce::KeyPress::rightKey)
+        input.isRight = true;
     else if (input.ctrl && (code >= 'A' && code <= 'Z'))
         input.ch = static_cast<char>(code - 'A' + 'a');
     else if (input.ctrl && (code >= 'a' && code <= 'z'))
@@ -269,8 +277,42 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
             input.ch = static_cast<char>(code);
     }
 
+    if (router_.mode() == InputMode::PlayQwerty && !input.isEscape && !input.isSpace && input.ch != 0)
+    {
+        if (!heldKeys_.onKeyDown(code, input.ch))
+            return true; // Suppress OS key auto-repeat NoteOn
+    }
+
     handleKeyInput(input);
     return true;
+}
+
+bool WorkspaceComponent::keyStateChanged(bool)
+{
+    if (router_.mode() != InputMode::PlayQwerty)
+        return false;
+
+    const auto released = heldKeys_.pollReleased([](int keyCode) {
+        return juce::KeyPress::isKeyCurrentlyDown(keyCode);
+    });
+    for (const auto& entry : released)
+    {
+        KeyInput up;
+        up.ch = entry.second;
+        up.isKeyUp = true;
+        handleKeyInput(up);
+    }
+    return !released.empty();
+}
+
+void WorkspaceComponent::focusLost(FocusChangeType)
+{
+    state_.commitUndoTransaction();
+    if (router_.mode() == InputMode::PlayQwerty)
+    {
+        heldKeys_.clear();
+        dispatchCommand(cmd::AllNotesOff{});
+    }
 }
 
 void WorkspaceComponent::handlePasteText(std::string_view rawText)
@@ -339,7 +381,10 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
         return;
     }
 
+    const InputMode prevMode = router_.mode();
     const auto cmds = router_.handleKey(key, makeGridContext());
+    if (prevMode == InputMode::PlayQwerty && router_.mode() != InputMode::PlayQwerty)
+        heldKeys_.clear();
     state_.setFocusedCursorForReload(router_.cursor());
     for (const auto& cmd : cmds)
         dispatchCommand(cmd);
@@ -390,6 +435,25 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
     const bool prevPl = state_.playlistVisible();
 
     state_.applyCommand(cmd);
+
+    if (std::holds_alternative<cmd::AllNotesOff>(cmd))
+        clearAuditions();
+    else if (const auto* prToggle = std::get_if<cmd::TogglePianoRollNote>(&cmd))
+    {
+        if (prToggle->channel >= 0 && prToggle->channel < state_.channelCount()
+            && state_.channels()[static_cast<std::size_t>(prToggle->channel)].pianoRoll.findNoteAt(prToggle->tick, prToggle->midiNote) != nullptr)
+        {
+            scheduleAuditionNote(prToggle->channel, prToggle->midiNote, prToggle->velocity);
+        }
+    }
+    else if (const auto* tr = std::get_if<cmd::TransposePianoRollRange>(&cmd))
+    {
+        if (tr->channel >= 0 && tr->channel < state_.channelCount())
+        {
+            const int previewNote = std::clamp(router_.cursor().midiNote, 0, 127);
+            scheduleAuditionNote(tr->channel, previewNote, 0.8f);
+        }
+    }
 
     if (std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd))
         router_.syncFocusAndCursor(FocusedPane::PianoRoll, router_.cursor(), makeGridContext());
@@ -473,7 +537,18 @@ void WorkspaceComponent::simulatePlaylistClipDrag(uint32_t clipId, int newTrack,
 bool WorkspaceComponent::activateFuzzyPaletteSelection()
 {
     const bool ok = fuzzyPalette_.activateSelected();
-    router_.closeFuzzyPalette();
+    if (router_.mode() == InputMode::FuzzyPalette)
+        router_.closeFuzzyPalette();
+    fuzzyPalette_.setVisible(false);
+    refreshViews();
+    return ok;
+}
+
+bool WorkspaceComponent::simulateFuzzyRowClick(int row)
+{
+    const bool ok = fuzzyPalette_.simulateRowClick(row);
+    if (router_.mode() == InputMode::FuzzyPalette)
+        router_.closeFuzzyPalette();
     fuzzyPalette_.setVisible(false);
     refreshViews();
     return ok;
@@ -483,8 +558,15 @@ void WorkspaceComponent::rebuildFuzzyEntries()
 {
     std::vector<FuzzyEntry> entries;
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_play", "Toggle Play / Stop", "Transport", "action:toggle_play"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_transport_mode", "Toggle Pattern / Song Mode (Ctrl-t)", "Transport", "action:toggle_transport_mode"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_pr", "Toggle Piano Roll (gp)", "View", "action:toggle_pr"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_playlist", "Toggle Playlist (ga)", "View", "action:toggle_playlist"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_browser", "Toggle Browser (gb)", "View", "action:toggle_browser"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clone_pattern", "Clone Active Pattern (:pat clone)", "Pattern", "action:clone_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern", "Pattern", "action:next_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern", "Pattern", "action:prev_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording (:rec)", "Audio", "action:toggle_recording"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "export_wav", "Export WAV (:export)", "Audio", "action:export_wav"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
@@ -535,10 +617,24 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
 {
     if (entry.payload == "action:toggle_play")
         dispatchCommand(cmd::TogglePlay{});
+    else if (entry.payload == "action:toggle_transport_mode")
+        dispatchCommand(cmd::SetTransportMode{TransportMode::Pattern, true});
     else if (entry.payload == "action:toggle_pr")
         dispatchCommand(cmd::TogglePianoRoll{});
+    else if (entry.payload == "action:toggle_playlist")
+        dispatchCommand(cmd::TogglePlaylist{});
     else if (entry.payload == "action:toggle_browser")
         dispatchCommand(cmd::ToggleBrowser{});
+    else if (entry.payload == "action:clone_pattern")
+        dispatchCommand(cmd::ClonePattern{0, true, {}});
+    else if (entry.payload == "action:next_pattern")
+        dispatchCommand(cmd::SelectPattern{state_.activePatternIndex() + 1, {}});
+    else if (entry.payload == "action:prev_pattern")
+        dispatchCommand(cmd::SelectPattern{std::max(0, state_.activePatternIndex() - 1), {}});
+    else if (entry.payload == "action:toggle_recording")
+        dispatchCommand(cmd::ToggleRecording{});
+    else if (entry.payload == "action:export_wav")
+        router_.openCommandBarWithText("export ");
     else if (entry.payload == "action:undo")
         dispatchCommand(cmd::Undo{});
     else if (entry.payload == "action:redo")
@@ -561,6 +657,15 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
             ? CommandTarget{TargetKind::Master, 0}
             : CommandTarget{TargetKind::MixerInsert, router_.cursor().mixerStrip};
         dispatchCommand(cmd::AppendFxPlugin{target, entry.payload.substr(3)});
+    }
+    else if (entry.payload.rfind("param:", 0) == 0)
+    {
+        const int ch = std::clamp(router_.cursor().channel, 0, std::max(0, state_.channelCount() - 1));
+        std::string paramName = entry.label;
+        const auto sep = paramName.find(": ");
+        if (sep != std::string::npos)
+            paramName = paramName.substr(sep + 2);
+        router_.openCommandBarWithText("param " + std::to_string(ch + 1) + " 0 " + paramName + " ");
     }
 }
 
@@ -819,6 +924,54 @@ void WorkspaceComponent::pollPluginHealth()
     refreshViews();
 }
 
+void WorkspaceComponent::scheduleAuditionNote(int channel, int midiNote, float velocity)
+{
+    constexpr int kAuditionDurationTicks = 6; // ~180 ms at 30 Hz
+    const int ch = std::clamp(channel, 0, std::max(0, state_.channelCount() - 1));
+    const int note = std::clamp(midiNote, 0, 127);
+
+    state_.applyCommand(cmd::TriggerLiveNote{ch, note, std::clamp(velocity, 0.0f, 1.0f), true});
+
+    for (auto& pa : pendingAuditions_)
+    {
+        if (pa.channel == ch && pa.midiNote == note)
+        {
+            pa.ticksRemaining = kAuditionDurationTicks;
+            return;
+        }
+    }
+    pendingAuditions_.push_back(PendingAudition{ch, note, kAuditionDurationTicks});
+}
+
+void WorkspaceComponent::tickAuditions()
+{
+    if (pendingAuditions_.empty())
+        return;
+
+    std::vector<PendingAudition> remaining;
+    remaining.reserve(pendingAuditions_.size());
+    for (auto& pa : pendingAuditions_)
+    {
+        --pa.ticksRemaining;
+        if (pa.ticksRemaining <= 0)
+            state_.applyCommand(cmd::TriggerLiveNote{pa.channel, pa.midiNote, 0.0f, false});
+        else
+            remaining.push_back(pa);
+    }
+    pendingAuditions_ = std::move(remaining);
+}
+
+void WorkspaceComponent::clearAuditions()
+{
+    pendingAuditions_.clear();
+}
+
+void WorkspaceComponent::simulateAuditionTicks(int ticks)
+{
+    for (int i = 0; i < ticks; ++i)
+        tickAuditions();
+}
+
 void WorkspaceComponent::timerCallback()
 {
     state_.reapTrashQueue();
@@ -826,6 +979,7 @@ void WorkspaceComponent::timerCallback()
     if (state_.pollLibraryIndex() && router_.mode() == InputMode::SamplePicker)
         samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
     state_.pollPluginHealth();
+    tickAuditions();
     Logger::instance().drainRtEvents();
     refreshViews();
 }

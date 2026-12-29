@@ -6,10 +6,60 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace leeos
 {
+
+class HeldKeyTracker
+{
+public:
+    bool onKeyDown(int keyCode, char ch)
+    {
+        for (const auto& entry : held_)
+        {
+            if (entry.first == keyCode)
+                return false;
+        }
+        held_.emplace_back(keyCode, ch);
+        return true;
+    }
+
+    std::vector<std::pair<int, char>> pollReleased(const std::function<bool(int)>& isDownFn)
+    {
+        std::vector<std::pair<int, char>> released;
+        if (!isDownFn)
+            return released;
+
+        std::vector<std::pair<int, char>> stillHeld;
+        stillHeld.reserve(held_.size());
+        for (const auto& entry : held_)
+        {
+            if (isDownFn(entry.first))
+                stillHeld.push_back(entry);
+            else
+                released.push_back(entry);
+        }
+        held_ = std::move(stillHeld);
+        return released;
+    }
+
+    void clear() noexcept { held_.clear(); }
+    bool isHeld(int keyCode) const noexcept
+    {
+        for (const auto& entry : held_)
+        {
+            if (entry.first == keyCode)
+                return true;
+        }
+        return false;
+    }
+    size_t size() const noexcept { return held_.size(); }
+
+private:
+    std::vector<std::pair<int, char>> held_;
+};
 
 std::string sanitizeClipboardText(std::string_view raw, bool quoteIfSpaces = false);
 
@@ -54,6 +104,25 @@ public:
     const PlaylistYankBuffer& playlistYankBuffer() const noexcept { return plYankBuffer_; }
     bool ctrlWPending() const noexcept { return ctrlWPending_; }
     bool gPrefixPending() const noexcept { return gPrefixPending_; }
+    char bracketPrefix() const noexcept { return bracketPrefix_; }
+    std::string pendingOperatorString() const
+    {
+        if (ctrlWPending_) return "Ctrl-w";
+        if (gPrefixPending_) return "g";
+        if (bracketPrefix_ != 0) return std::string(1, bracketPrefix_);
+        return {};
+    }
+
+    void openCommandBarWithText(std::string_view text)
+    {
+        mode_ = InputMode::CommandBar;
+        clearPendingCount();
+        ctrlWPending_ = false;
+        gPrefixPending_ = false;
+        bracketPrefix_ = 0;
+        visual_.active = false;
+        commandBuffer_.assign(text);
+    }
 
     void pasteText(std::string_view rawText);
 
@@ -107,6 +176,7 @@ private:
     int pendingCount_ = 0;
     bool ctrlWPending_ = false;
     bool gPrefixPending_ = false;
+    char bracketPrefix_ = 0;
     std::string commandBuffer_;
     std::string fuzzyQuery_;
     std::string samplePickerQuery_;

@@ -29,6 +29,7 @@ public:
     int patternSteps() const noexcept;
 
     void reset() noexcept;
+    void seekToTick(int64_t tick) noexcept;
 
     int advanceBlock(int numSamples, StepCrossingEvent* outEvents, int maxEvents) noexcept;
 

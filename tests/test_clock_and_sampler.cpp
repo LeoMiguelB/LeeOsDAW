@@ -350,6 +350,37 @@ TEST_CASE("TransportClock pause preserves tick while reset rewinds to 1:1:1", "[
     REQUIRE(clock.currentStep() == 0);
 }
 
+TEST_CASE("TransportClock seekToTick aligns step boundaries and clamps negative ticks", "[clock][seek]")
+{
+    leeos::TransportClock clock;
+    clock.prepare(48000.0);
+    clock.setBpm(120.0);
+    clock.setPatternSteps(16);
+
+    clock.seekToTick(-500);
+    REQUIRE(clock.totalTicks() == 0.0);
+    REQUIRE(clock.currentBar() == 1);
+    REQUIRE(clock.currentBeat() == 1);
+
+    // Seek directly to Bar 3 (tick 7680 = step 32)
+    clock.seekToTick(7680);
+    REQUIRE(clock.totalTicks() == Catch::Approx(7680.0));
+    REQUIRE(clock.currentBar() == 3);
+    REQUIRE(clock.currentBeat() == 1);
+
+    clock.setPlaying(true);
+    std::array<leeos::StepCrossingEvent, 16> events{};
+    const int n = clock.advanceBlock(512, events.data(), 16);
+    REQUIRE(n >= 1);
+    REQUIRE(events[0].stepIndex == 0); // 32 % 16 == 0
+    REQUIRE(events[0].sampleOffset == 0);
+
+    // Seek mid-step (tick 120, between step 0 and step 1) does NOT re-fire step 0
+    clock.seekToTick(120);
+    const int nMid = clock.advanceBlock(512, events.data(), 16);
+    REQUIRE(nMid == 0);
+}
+
 TEST_CASE("SampleLoader loadPreviewAsync computes 64 waveform bins, bitsPerSample, and peak dBFS", "[sample_loader][preview]")
 {
     auto wavPath = std::filesystem::temp_directory_path() / "leeos_preview_test.wav";

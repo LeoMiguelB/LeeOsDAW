@@ -17,13 +17,13 @@ LeeOsDAW is a keyboard-first, mouse-friendly Digital Audio Workstation. Use the 
 | Goal | Go To | Jump Keywords |
 | :--- | :--- | :--- |
 | Build a drum beat from samples | [Make a Beat](workflows/make-a-beat.md) | `kick`, `snare`, `step`, `insert`, `cutself`, `load`, `picker`, `audition`, `fill`, `pitch` |
-| Write chords, melodies, or 808 glides | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) | `piano roll`, `slide`, `chord`, `transpose`, `quantize`, `velocity`, `clearpr`, `step-notes` |
-| Turn patterns into a full track | [Arrange a Song](workflows/arrange-a-song.md) | `playlist`, `pattern`, `patclone`, `patdel`, `patrename`, `song`, `clip`, `drag and drop`, `move clip`, `waveform`, `gf`, `slice`, `automation`, `pan auto`, `fade` |
+| Write chords, melodies, or 808 glides | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) | `piano roll`, `slide`, `chord`, `transpose`, `quantize`, `velocity`, `audition`, `ruler`, `drag`, `clearpr`, `step-notes` |
+| Turn patterns into a full track | [Arrange a Song](workflows/arrange-a-song.md) | `playlist`, `scroll`, `zoom`, `seek`, `ruler`, `g<Space>`, `pattern`, `patclone`, `patdel`, `patrename`, `song`, `clip`, `drag and drop`, `move clip`, `waveform`, `gf`, `slice`, `automation`, `pan auto`, `fade` |
 | Fit a loop to your project tempo | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) | `stretch`, `bpm lock`, `pitch`, `half-time`, `stft` |
-| Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |
+| Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `fx inspector`, `reorder`, `undo coalesce`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |
 | Add synths, FX & recover crashes | [Use & Recover Plugins](workflows/use-plugins.md) | `scan`, `vst3`, `clap`, `lv2`, `fx`, `param`, `sandbox`, `reload` |
 | Record a mic/line take or bounce WAV | [Record & Export](workflows/record-and-export.md) | `arm`, `rec`, `record`, `export`, `bounce`, `32f`, `16b`, `dither` |
-| Move fast, resize panes & save | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) | `ctrl-w`, `resize`, `palette`, `browser`, `picker`, `paste`, `roots`, `rename`, `undo`, `save`, `pause` |
+| Move fast, resize panes & save | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) | `ctrl-w`, `arrows`, `gg`, `G`, `showcmd`, `resize`, `palette`, `browser`, `picker`, `paste`, `roots`, `rename`, `undo`, `save`, `pause` |
 
 ---
 

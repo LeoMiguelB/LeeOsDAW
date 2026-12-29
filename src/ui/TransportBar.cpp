@@ -217,6 +217,8 @@ void TransportBar::mouseDown(const juce::MouseEvent& event)
         draggingBpm_ = true;
         dragStartBpm_ = bpm_;
         dragStartY_ = pos.y;
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::BeginUndoTransaction{});
     }
 }
 
@@ -228,6 +230,23 @@ void TransportBar::mouseDrag(const juce::MouseEvent& event)
     const int dy = dragStartY_ - event.getPosition().y;
     const double nextBpm = std::clamp(std::round(dragStartBpm_ + static_cast<double>(dy) * 0.5), 20.0, 999.0);
     dispatchCommand_(cmd::SetBpm{nextBpm});
+}
+
+void TransportBar::mouseUp(const juce::MouseEvent&)
+{
+    if (draggingBpm_ && dispatchCommand_)
+        dispatchCommand_(cmd::CommitUndoTransaction{});
+    draggingBpm_ = false;
+}
+
+void TransportBar::simulateBpmDragSequence(const std::vector<double>& bpms)
+{
+    if (bpms.empty() || !dispatchCommand_)
+        return;
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    for (double b : bpms)
+        dispatchCommand_(cmd::SetBpm{std::clamp(b, 20.0, 999.0)});
+    dispatchCommand_(cmd::CommitUndoTransaction{});
 }
 
 } // namespace leeos

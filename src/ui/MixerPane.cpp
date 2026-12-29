@@ -56,13 +56,17 @@ void MixerPane::updateViewState(const ProjectState& state,
         s.peakR = telemetry.peakRight[static_cast<size_t>(i)].load(std::memory_order_relaxed);
         s.fxCount = static_cast<int>(fxSlots[static_cast<size_t>(i)].size());
         s.hasCrashedFx = false;
-        for (const auto& fx : fxSlots[static_cast<size_t>(i)])
+        s.fx.fill(FxSlotSnapshot{});
+        for (size_t slot = 0; slot < fxSlots[static_cast<size_t>(i)].size() && slot < kMaxFxSlotsPerInsert; ++slot)
         {
-            if (fx.plugin != nullptr && fx.plugin->healthState() == PluginHealthState::Crashed)
-            {
+            const auto& fx = fxSlots[static_cast<size_t>(i)][slot];
+            auto& dst = s.fx[slot];
+            dst.occupied = true;
+            dst.name = fx.pluginName;
+            dst.bypassed = fx.bypassed;
+            dst.crashed = (fx.plugin != nullptr && fx.plugin->healthState() == PluginHealthState::Crashed);
+            if (dst.crashed)
                 s.hasCrashedFx = true;
-                break;
-            }
         }
     }
 
@@ -70,6 +74,24 @@ void MixerPane::updateViewState(const ProjectState& state,
     cursor_ = router.cursor();
     selectedStrip_ = std::clamp(cursor_.mixerStrip, 0, kNumMixerNodes - 1);
     repaint();
+}
+
+MixerFxInspectorLayout MixerPane::fxInspectorLayout() const noexcept
+{
+    if (getWidth() < 640)
+        return {};
+    const int w = MixerFxInspectorLayout::kDefaultWidth;
+    return MixerFxInspectorLayout{
+        getWidth() - w - 6,
+        kHeaderHeight + 6,
+        w,
+        std::max(0, getHeight() - kHeaderHeight - 12)};
+}
+
+int MixerPane::stripsAreaWidth() const noexcept
+{
+    const auto fx = fxInspectorLayout();
+    return fx.isVisible() ? std::max(kNumMixerNodes * 24, fx.x - 6) : getWidth();
 }
 
 CommandTarget MixerPane::targetForStrip(int stripIndex) noexcept
@@ -91,10 +113,44 @@ void MixerPane::simulateFaderDrag(int stripIndex, float gainDb)
         dispatchCommand_(cmd::SetFaderDb{targetForStrip(clampedStrip), clampedDb});
 }
 
+void MixerPane::simulateFaderDragSequence(int stripIndex, const std::vector<float>& gainDbs)
+{
+    if (gainDbs.empty() || !dispatchCommand_)
+        return;
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    for (float db : gainDbs)
+        simulateFaderDrag(stripIndex, db);
+    dispatchCommand_(cmd::CommitUndoTransaction{});
+}
+
+void MixerPane::simulateFxSlotClick(int slot)
+{
+    const int clampedSlot = std::clamp(slot, 0, kMaxFxSlotsPerInsert - 1);
+    CursorPos next = cursor_;
+    next.mixerStrip = selectedStrip_;
+    next.fxSlot = clampedSlot;
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::Mixer, next);
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::OpenPluginEditor{targetForStrip(selectedStrip_), clampedSlot});
+}
+
+void MixerPane::simulateFxBypassClick(int slot)
+{
+    const int clampedSlot = std::clamp(slot, 0, kMaxFxSlotsPerInsert - 1);
+    CursorPos next = cursor_;
+    next.mixerStrip = selectedStrip_;
+    next.fxSlot = clampedSlot;
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::Mixer, next);
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::ToggleFxBypass{targetForStrip(selectedStrip_), clampedSlot});
+}
+
 juce::Rectangle<int> MixerPane::stripBounds(int stripIndex) const noexcept
 {
     const int margin = 6;
-    const int availW = std::max(kNumMixerNodes * 24, getWidth() - margin * 2);
+    const int availW = std::max(kNumMixerNodes * 24, stripsAreaWidth() - margin * 2);
     const float w = static_cast<float>(availW) / static_cast<float>(kNumMixerNodes);
     const int x = margin + static_cast<int>(static_cast<float>(stripIndex) * w);
     return {x, kHeaderHeight + 6, std::max(18, static_cast<int>(w) - 3), getHeight() - kHeaderHeight - 12};
@@ -248,6 +304,52 @@ void MixerPane::paint(juce::Graphics& g)
         g.drawText(formatDb(ps.gainDb, false), pillRect, juce::Justification::centred);
     }
 
+    // 8-slot FX inspector column on right side for focused strip
+    const auto fx = fxInspectorLayout();
+    if (fx.isVisible())
+    {
+        const juce::Rectangle<int> panelRect(fx.x, fx.y, fx.width, fx.height);
+        g.setColour(theme::kBgHeader);
+        g.fillRoundedRectangle(panelRect.toFloat(), 4.0f);
+        g.setColour(theme::kBorderUnfocused);
+        g.drawRoundedRectangle(panelRect.toFloat(), 4.0f, 1.0f);
+
+        const auto& sel = strips_[static_cast<size_t>(std::clamp(selectedStrip_, 0, kNumMixerNodes - 1))];
+        g.setColour(theme::kAccent);
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        const juce::String stripTitle = (selectedStrip_ == 0) ? "MASTER FX" : ("INS " + juce::String(selectedStrip_) + " FX");
+        g.drawText(stripTitle, fx.x + 6, fx.y + 2, fx.width - 12, 18, juce::Justification::centredLeft);
+
+        for (int slot = 0; slot < kMaxFxSlotsPerInsert; ++slot)
+        {
+            const auto slotRect = fx.slotBounds(slot);
+            if (slotRect.getBottom() > fx.y + fx.height - 2)
+                break;
+            const auto& fxs = sel.fx[static_cast<size_t>(slot)];
+            const bool isSelected = isFocused_ && (cursor_.fxSlot == slot);
+
+            g.setColour(fxs.occupied ? theme::kBgControl : theme::kBgWindow);
+            g.fillRoundedRectangle(slotRect.toFloat(), 3.0f);
+            g.setColour(fxs.crashed ? theme::kError : (isSelected ? theme::kCursorBorder : theme::kBorderUnfocused));
+            g.drawRoundedRectangle(slotRect.toFloat(), 3.0f, isSelected ? 1.5f : 1.0f);
+
+            const juce::String label = fxs.occupied
+                ? (juce::String(slot + 1) + ". " + juce::String(fxs.name) + (fxs.crashed ? " [!]" : ""))
+                : (juce::String(slot + 1) + ". (empty)");
+            g.setColour(fxs.crashed ? theme::kError : (fxs.occupied ? (fxs.bypassed ? theme::kTextMuted : theme::kTextPrimary) : theme::kTextMuted));
+            g.setFont(juce::FontOptions(10.5f));
+            g.drawText(label, slotRect.getX() + 5, slotRect.getY(),
+                       std::max(10, slotRect.getWidth() - MixerFxInspectorLayout::kLedSize - 14),
+                       slotRect.getHeight(), juce::Justification::centredLeft, true);
+
+            const auto ledRect = fx.bypassLedBounds(slot);
+            g.setColour(fxs.occupied ? (fxs.bypassed ? theme::kTextMuted : theme::kMeterLow) : theme::kBgPane);
+            g.fillEllipse(ledRect.toFloat());
+            g.setColour(theme::kBorderUnfocused);
+            g.drawEllipse(ledRect.toFloat(), 1.0f);
+        }
+    }
+
     g.setColour(isFocused_ ? theme::kBorderFocused : theme::kBorderUnfocused);
     g.drawRect(getLocalBounds(), isFocused_ ? 2 : 1);
 }
@@ -256,6 +358,47 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
 {
     const auto pos = event.getPosition();
     draggingStrip_ = -1;
+
+    // Check 8-slot FX inspector first
+    const auto fx = fxInspectorLayout();
+    if (fx.isVisible() && pos.x >= fx.x && pos.x <= fx.x + fx.width)
+    {
+        for (int slot = 0; slot < kMaxFxSlotsPerInsert; ++slot)
+        {
+            const auto slotRect = fx.slotBounds(slot);
+            if (!slotRect.contains(pos))
+                continue;
+
+            if (event.mods.isRightButtonDown())
+            {
+                const int strip = selectedStrip_;
+                const auto target = targetForStrip(strip);
+                juce::PopupMenu menu;
+                menu.addItem(1, "Open GUI");
+                menu.addItem(2, "Toggle Bypass");
+                menu.addItem(3, "Move Up");
+                menu.addItem(4, "Move Down");
+                menu.addItem(5, "Remove");
+                menu.showMenuAsync(juce::PopupMenu::Options(), [dispatch = dispatchCommand_, target, slot](int result)
+                {
+                    if (!dispatch)
+                        return;
+                    if (result == 1) dispatch(cmd::OpenPluginEditor{target, slot});
+                    else if (result == 2) dispatch(cmd::ToggleFxBypass{target, slot});
+                    else if (result == 3 && slot > 0) dispatch(cmd::ReorderMixerFx{target, slot, slot - 1});
+                    else if (result == 4 && slot < kMaxFxSlotsPerInsert - 1) dispatch(cmd::ReorderMixerFx{target, slot, slot + 1});
+                    else if (result == 5) dispatch(cmd::RemoveFxPlugin{target, slot});
+                });
+                return;
+            }
+
+            if (fx.bypassLedBounds(slot).contains(pos))
+                simulateFxBypassClick(slot);
+            else
+                simulateFxSlotClick(slot);
+            return;
+        }
+    }
 
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
@@ -283,6 +426,8 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
         if (faderTrackBounds(i).contains(pos))
         {
             draggingStrip_ = i;
+            if (dispatchCommand_)
+                dispatchCommand_(cmd::BeginUndoTransaction{});
             simulateFaderDrag(i, gainDbFromY(i, pos.y));
             return;
         }
@@ -306,6 +451,8 @@ void MixerPane::mouseDrag(const juce::MouseEvent& event)
 
 void MixerPane::mouseUp(const juce::MouseEvent&)
 {
+    if (draggingStrip_ >= 0 && dispatchCommand_)
+        dispatchCommand_(cmd::CommitUndoTransaction{});
     draggingStrip_ = -1;
 }
 

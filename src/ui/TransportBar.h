@@ -7,6 +7,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
+#include <vector>
 
 namespace leeos
 {
@@ -17,10 +18,12 @@ public:
     explicit TransportBar(std::function<void(const ProjectCommand&)> dispatchCommand);
 
     void updateFromState(const ProjectState& state, const EngineTelemetry& telemetry);
+    void simulateBpmDragSequence(const std::vector<double>& bpms);
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
 
 private:
     juce::Rectangle<int> playButtonBounds() const noexcept;

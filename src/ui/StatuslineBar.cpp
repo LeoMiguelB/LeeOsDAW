@@ -19,7 +19,9 @@ void StatuslineBar::updateViewState(const ModalInputRouter& router,
     focusedPane_ = router.focusedPane();
     cursor_ = router.cursor();
     pendingCount_ = router.pendingCountString();
+    pendingOp_ = router.pendingOperatorString();
     commandBuffer_ = router.commandBuffer();
+    fuzzyQuery_ = router.fuzzyQuery();
     deviceStatus_ = deviceStatus;
 
     if (!state.lastError().empty())
@@ -89,7 +91,7 @@ void StatuslineBar::paint(juce::Graphics& g)
     else if (mode_ == InputMode::FuzzyPalette)
     {
         g.setColour(theme::kModePalette);
-        g.drawText("/ " + commandBuffer_, x, 0, 320, getHeight(), juce::Justification::centredLeft);
+        g.drawText("/ " + fuzzyQuery_, x, 0, 320, getHeight(), juce::Justification::centredLeft);
     }
     else if (mode_ == InputMode::SamplePicker)
     {
@@ -97,10 +99,11 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.drawText("PICKER active", x, 0, 140, getHeight(), juce::Justification::centredLeft);
         x += 144;
     }
-    else if (!pendingCount_.empty())
+    else if (!pendingCount_.empty() || !pendingOp_.empty())
     {
         g.setColour(theme::kCursorBorder);
-        g.drawText("count: " + pendingCount_, x, 0, 100, getHeight(), juce::Justification::centredLeft);
+        const std::string seq = pendingCount_ + (pendingCount_.empty() || pendingOp_.empty() ? "" : " ") + pendingOp_;
+        g.drawText(seq, x, 0, 100, getHeight(), juce::Justification::centredLeft);
         x += 104;
     }
 

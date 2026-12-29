@@ -320,14 +320,15 @@ TEST_CASE("ModalInputRouter Phase 2 bindings and 100,000-keystroke randomized fu
     auto cResize = router.handleKey(KeyInput{'>'}, ctx);
     REQUIRE(std::holds_alternative<cmd::ResizeNote>(cResize[0]));
 
-    // Visual transpose +12 (v, l, Ctrl-k)
+    // Visual transpose +12 (v, l, Ctrl-k) stays in Visual mode
     router.handleKey(KeyInput{'v'}, ctx);
     REQUIRE(router.mode() == InputMode::Visual);
     router.handleKey(KeyInput{'l'}, ctx);
     auto cTrans = router.handleKey(KeyInput{'k', false, false, false, false, false, true}, ctx);
-    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(router.mode() == InputMode::Visual);
     REQUIRE(std::holds_alternative<cmd::TransposePianoRollRange>(cTrans[0]));
     REQUIRE(std::get<cmd::TransposePianoRollRange>(cTrans[0]).semitones == 12);
+    router.handleKey(KeyInput{0, true}, ctx); // Esc back to Normal
 
     // 100,000-keystroke deterministic fuzz across all 4 panes & 6 modes
     std::mt19937 rng(1337);

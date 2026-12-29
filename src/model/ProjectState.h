@@ -118,16 +118,22 @@ public:
     bool appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> plugin);
     bool toggleMixerFxBypass(int nodeId, int slot);
     bool removeMixerFxPlugin(int nodeId, int slot);
+    bool reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot);
     bool setPluginParamNormalized(const CommandTarget& target, int slot, const std::string& paramQuery, float value);
     IPluginNode* resolvePlugin(const CommandTarget& target, int slot) const noexcept;
 
     // Undo / Redo & Serialization
+    void beginUndoTransaction();
+    void commitUndoTransaction();
+    void cancelUndoTransaction();
     ProjectSnapshot captureSnapshot() const;
     bool restoreSnapshot(const ProjectSnapshot& snapshot);
     bool undo();
     bool redo();
     bool canUndo() const noexcept { return undoStack_.canUndo(); }
     bool canRedo() const noexcept { return undoStack_.canRedo(); }
+    size_t undoDepth() const noexcept { return undoStack_.undoSize(); }
+    size_t redoDepth() const noexcept { return undoStack_.redoSize(); }
 
     SerializeResult saveToFile(const std::string& path = {});
     DeserializeResult loadFromFile(const std::string& path);
@@ -284,6 +290,10 @@ private:
     std::unordered_map<std::string, std::shared_ptr<const SampleData>> sampleCacheByPath_;
 
     UndoStack undoStack_;
+    bool inUndoTransaction_ = false;
+    bool transactionMutated_ = false;
+    std::optional<size_t> transactionCmdIndex_;
+    std::optional<ProjectSnapshot> pendingTransactionSnapshot_;
     std::string currentProjectPath_;
 
     PluginFactory pluginFactory_;

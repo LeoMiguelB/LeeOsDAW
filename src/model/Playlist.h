@@ -23,16 +23,36 @@ struct PlaylistSlot
     int64_t rawTick = 0;
 };
 
+struct PlaylistViewport
+{
+    static constexpr int kMaxBars = 256;
+    static constexpr std::array<int, 4> kZoomBarLevels = {4, 8, 16, 32};
+
+    int firstVisibleTrack = 0;
+    int visibleTracks = 8;
+    int firstVisibleBar = 0;
+    int visibleBars = 8;
+
+    void clamp() noexcept;
+    void followCursor(int track, int64_t tick) noexcept;
+    void scrollTracks(int delta) noexcept;
+    void scrollBars(int delta) noexcept;
+    void zoomBars(int dir) noexcept; // dir < 0 zooms in (fewer bars), dir > 0 zooms out (more bars)
+};
+
 struct PlaylistGridGeometry
 {
     int x = 0;
     int y = 0;
     int width = 0;
     int height = 0;
+    int firstVisibleTrack = 0;
     int visibleTracks = 8;
+    int firstVisibleBar = 0;
     int visibleBars = 8;
 
     std::optional<PlaylistSlot> pointToSlot(int px, int py, int64_t snapTicks) const noexcept;
+    std::optional<int64_t> pointToRulerTick(int px, int64_t snapTicks) const noexcept;
     static int64_t snapDraggedClipTick(int64_t rawTick, int64_t grabOffsetTicks, int64_t snapTicks) noexcept;
 };
 

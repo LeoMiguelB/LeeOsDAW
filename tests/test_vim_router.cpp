@@ -844,3 +844,121 @@ TEST_CASE("Clipboard sanitization, prompt editing, Ctrl guard, and Sample Picker
     REQUIRE(pickOsDialog.playlistTrack == 3);
     REQUIRE(pickOsDialog.playlistTick == kTicksPerBar * 2);
 }
+
+TEST_CASE("HeldKeyTracker deduplicates key repeats and polls releases", "[vim][play]")
+{
+    HeldKeyTracker tracker;
+    REQUIRE(tracker.onKeyDown('Z', 'z'));
+    REQUIRE_FALSE(tracker.onKeyDown('Z', 'z')); // repeat suppressed
+    REQUIRE(tracker.onKeyDown('X', 'x'));
+    REQUIRE(tracker.size() == 2);
+
+    auto rel1 = tracker.pollReleased([](int k) { return k == 'X'; });
+    REQUIRE(rel1.size() == 1);
+    REQUIRE((rel1[0].second == 'Z' || rel1[0].second == 'z'));
+    REQUIRE(tracker.size() == 1);
+
+    tracker.clear();
+    REQUIRE(tracker.size() == 0);
+}
+
+TEST_CASE("Pass 1 Vim router: Mixer FX keys, PR Visual ergonomics, Ctrl-w center stack, arrows, gg/G, g<Space>, showcmd", "[vim][pass1]")
+{
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 8;
+    ctx.patternLength = 16;
+    ctx.pianoRollVisible = true;
+    ctx.playlistVisible = true;
+    ctx.gridSnapTicks = 240;
+    ctx.playlistSnapTicks = kTicksPerBar;
+
+    // Ctrl-w j / k walks visible center stack [ChannelRack, PianoRoll, Playlist]
+    KeyInput ctrlW; ctrlW.ctrl = true; ctrlW.ch = 'w';
+    router.handleKey(ctrlW, ctx);
+    REQUIRE(router.pendingOperatorString() == "Ctrl-w");
+    router.handleKey(KeyInput{'j'}, ctx);
+    REQUIRE(router.focusedPane() == FocusedPane::PianoRoll);
+    router.handleKey(ctrlW, ctx);
+    router.handleKey(KeyInput{'j'}, ctx);
+    REQUIRE(router.focusedPane() == FocusedPane::Playlist);
+    router.handleKey(ctrlW, ctx);
+    router.handleKey(KeyInput{'k'}, ctx);
+    REQUIRE(router.focusedPane() == FocusedPane::PianoRoll);
+
+    // When PianoRoll is hidden, Ctrl-w j jumps ChannelRack -> Playlist directly
+    ctx.pianoRollVisible = false;
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{}, ctx);
+    router.handleKey(ctrlW, ctx);
+    router.handleKey(KeyInput{'j'}, ctx);
+    REQUIRE(router.focusedPane() == FocusedPane::Playlist);
+    ctx.pianoRollVisible = true;
+
+    // Arrow keys + gg / G + g<Space>
+    KeyInput down; down.isDown = true;
+    KeyInput right; right.isRight = true;
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{}, ctx);
+    router.handleKey(down, ctx);
+    router.handleKey(right, ctx);
+    REQUIRE(router.cursor().channel == 1);
+    REQUIRE(router.cursor().step == 1);
+    router.handleKey(KeyInput{'G'}, ctx);
+    REQUIRE(router.cursor().channel == 7);
+    router.handleKey(KeyInput{'g'}, ctx);
+    REQUIRE(router.pendingOperatorString() == "g");
+    router.handleKey(KeyInput{'g'}, ctx);
+    REQUIRE(router.cursor().channel == 0);
+
+    router.syncFocusAndCursor(FocusedPane::Playlist, CursorPos{0, 0, 1, 0, 60, 0, 0, 0, kTicksPerBar * 4}, ctx);
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto gsp = router.handleKey(KeyInput{0, false, false, false, true}, ctx);
+    REQUIRE(gsp.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::SetPlayheadTick>(gsp[0]));
+    REQUIRE(std::get<cmd::SetPlayheadTick>(gsp[0]).tick == kTicksPerBar * 4);
+    REQUIRE(std::get<cmd::SetPlayheadTick>(gsp[0]).startPlaying);
+
+    // Overlap x delete & Pattern active-length stamping (durationTicks = 0)
+    auto plEnter = router.handleKey(kEnter(), ctx);
+    REQUIRE(std::get<cmd::TogglePlaylistClip>(plEnter[0]).durationTicks == 0);
+    auto plX = router.handleKey(KeyInput{'x'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::DeleteClipAtCursor>(plX[0]));
+
+    // Mixer FX keys: 1-8, b, J, K, x
+    router.syncFocusAndCursor(FocusedPane::Mixer, CursorPos{0, 0, 1, 0, 60, 0, 0}, ctx);
+    router.handleKey(KeyInput{'2'}, ctx);
+    REQUIRE(router.cursor().fxSlot == 1);
+    auto mxB = router.handleKey(KeyInput{'b'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::ToggleFxBypass>(mxB[0]));
+    REQUIRE(std::get<cmd::ToggleFxBypass>(mxB[0]).slot == 1);
+    auto mxJ = router.handleKey(KeyInput{'J'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::ReorderMixerFx>(mxJ[0]));
+    REQUIRE(std::get<cmd::ReorderMixerFx>(mxJ[0]).fromSlot == 1);
+    REQUIRE(std::get<cmd::ReorderMixerFx>(mxJ[0]).toSlot == 2);
+    REQUIRE(router.cursor().fxSlot == 2);
+    auto mxX = router.handleKey(KeyInput{'x'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::RemoveFxPlugin>(mxX[0]));
+    REQUIRE(std::get<cmd::RemoveFxPlugin>(mxX[0]).slot == 2);
+
+    // Piano Roll: overlap x, VISUAL stay-in-mode transpose + count + velocity nudge, ]c / [c
+    router.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 960, 60}, ctx);
+    auto prX = router.handleKey(KeyInput{'x'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::DeleteNoteAtCursor>(prX[0]));
+    router.handleKey(KeyInput{'v'}, ctx);
+    router.handleKey(KeyInput{'3'}, ctx);
+    auto tr3 = router.handleKey(KeyInput{'K'}, ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(std::get<cmd::TransposePianoRollRange>(tr3[0]).semitones == 3);
+    REQUIRE(router.cursor().midiNote == 63);
+    router.handleKey(KeyInput{'2'}, ctx);
+    auto vel = router.handleKey(KeyInput{'='}, ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(std::get<cmd::NudgePianoRollVelocityRange>(vel[0]).delta == Catch::Approx(0.10f).margin(1e-4f));
+    router.handleKey(kEsc(), ctx);
+    router.handleKey(KeyInput{']'}, ctx);
+    REQUIRE(router.pendingOperatorString() == "]");
+    router.handleKey(KeyInput{'c'}, ctx);
+    REQUIRE(router.cursor().channel == 1);
+    router.handleKey(KeyInput{'['}, ctx);
+    router.handleKey(KeyInput{'c'}, ctx);
+    REQUIRE(router.cursor().channel == 0);
+}

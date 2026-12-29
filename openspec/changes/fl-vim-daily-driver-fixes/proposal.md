@@ -1,0 +1,44 @@
+# Proposal: FL Studio + Vim Daily-Driver Fixes (Pass 1)
+
+## Why
+
+A full FL Studio + Vim usability audit of LeeOsDAW revealed eight P0 daily-driver blockers and a set of tightly coupled P1/P2 ergonomics gaps that break core beat-making and arrangement workflows: Playlist timelines are frozen to 8 tracks × 8 bars with no scroll or zoom, `PLAY` mode (`P`) leaks stuck synth/808 notes because JUCE key-up events are never dispatched, Mixer FX chains are invisible and un-navigable in the UI, there is no way to seek/scrub the playhead to audition a middle bar, Channel Rack rows past the docked viewport height are unreachable, Piano Roll lacks mouse drag/resize/right-click-delete/audition/zoom, `Normal` mode `x` fails to delete clips or notes unless the cursor sits on their exact `startTick`, and continuous fader/BPM drags flood the 128-entry `UndoStack` while stalling on repeated plugin `saveStateBytes()` captures. Fixing these cohesive P0–P2 issues together makes LeeOsDAW immediately viable as a daily-driver FL + Vim DAW.
+
+## What Changes
+
+### P0 Daily-Driver Fixes
+1. **Playlist Viewport Scroll & Zoom**: Replace hardcoded `kVisibleTracks = 8` / `kVisibleBars = 8` in `PlaylistPane` with pure C++20 viewport state (`PlaylistViewport`: `firstVisibleTrack`, `firstVisibleBar`, `visibleBars` in `{4, 8, 16, 32}`) that auto-follows the Vim cursor (`h`/`l`/`j`/`k`, `0`/`^`/`$`, `gg`/`G`), updates `PlaylistGridGeometry` so clicks, OS/Browser DnD drops, and clip drag-to-move work cleanly across all 16 tracks and up to 256 bars, and supports mouse wheel (`Wheel` vertical track scroll, `Shift+Wheel` horizontal bar scroll, `Ctrl+Wheel` horizontal zoom) plus Vim scroll/zoom bindings.
+2. **`PLAY` Mode (`P`) Key-Up Wiring (No Stuck Notes)**: Override `keyStateChanged(bool)` in `WorkspaceComponent` backed by a pure C++20 `HeldKeyTracker` seam to track held QWERTY MIDI keys, deduplicate OS key-repeat `NoteOn`s, emit `KeyInput{..., isKeyUp = true}` on release, and flush held keys cleanly on mode exit so synth/808 notes stop cleanly without pressing `Esc`.
+3. **Mixer 8-Slot FX Inspector & `cursor_.fxSlot` Navigation**: Add a dedicated 8-slot FX inspector column on the right side of `MixerPane` for the focused strip displaying plugin name, bypass LED, and crashed badge (click slot to select + open GUI, click LED to toggle bypass, right-click context menu for open/bypass/remove). Add `cmd::ReorderMixerFx` and wire Mixer Vim FX keys: `1`–`8` or `Ctrl-j`/`Ctrl-k` to select slot, `b` to toggle bypass, `x` to remove FX, `J`/`K` to reorder slot down/up, `go` to open selected `cursor_.fxSlot`, and `gr` to reload selected slot.
+4. **Playhead Seeking / Scrubbing**: Add `cmd::SetPlayheadTick` and lock-free `AudioCommandType::SetPlayheadTick` (`TransportClock::seekToTick`) with `AllNotesOff`, a clickable bar/beat ruler at the top of both `PlaylistPane` and `PianoRollPane`, and Vim `g<Space>` ("seek & play from cursor") so users can audition any bar/beat without rewinding to `1:1:1`.
+5. **Channel Rack Vertical Scroll**: Add `scrollRow_` viewport tracking in `ChannelRackPane` that auto-follows `cursor_.channel` and responds to `mouseWheelMove` so all 32 channels remain accessible even when Piano Roll and Playlist are docked.
+6. **Piano Roll Audition, Mouse Drag/Resize, Right-Click Delete & Scroll/Zoom**: Audition notes via `cmd::TriggerLiveNote` (with timed NoteOff) on note placement, transposition, and clicking the left `keyStrip`. Add right-click delete on existing notes, left-drag body to move (pitch + snapped tick), left-drag right edge (`6 px` hit zone) to resize, and mouse-wheel vertical pitch scroll + `Shift+Wheel` horizontal scroll + `Ctrl+Wheel` horizontal zoom (so 64-step patterns stay readable).
+7. **`Normal` Mode `x` Overlap Delete**: Update `x` in `PianoRoll` and `Playlist` `Normal` mode to delete the note or clip overlapping the cursor (`findNoteAt` / `findClipAt`) rather than only matching `startTick == cursorTick`.
+8. **Undo Coalescing on Continuous Mouse Drags**: Add an explicit undo-transaction seam (`beginUndoTransaction()` / `commitUndoTransaction()`) on `ProjectState` so continuous mouse drags (`MixerPane` fader drags and `TransportBar` BPM drags) capture one snapshot on `mouseDown`, apply live updates without pushing intermediate undo snapshots during `mouseDrag`, and commit a single undo entry on `mouseUp`.
+
+### Bundled P1/P2 Ergonomics Fixes (Same Files)
+- **Piano Roll Ergonomics (#12)**: Keep `VISUAL` transpose (`K`/`J`/`Ctrl-k`/`Ctrl-j`) in `VISUAL` mode and support `<count>K`/`<count>J`; add `NORMAL` single-note `K`/`J` transpose; add `VISUAL` `-`/`=` velocity nudge; add `]c`/`[c` channel switching inside Piano Roll.
+- **Center-Stack Focus Navigation (#13)**: Make `Ctrl-w j` / `Ctrl-w k` walk the actual visible vertical center stack (`[ChannelRack, PianoRoll?, Playlist?]`) instead of hardcoding `PianoRoll` / `ChannelRack`.
+- **Fuzzy Palette Completeness (#16)**: Wire `"param:"` execution to prefill `:param <ch> 0 <name> ` in the Command Bar; fix `StatuslineBar` to display `router.fuzzyQuery()` instead of `commandBuffer_`; enable mouse hover and click activation in `FuzzyPaletteOverlay`; add missing Playlist, Pattern, Export, and Recording actions to `rebuildFuzzyEntries()`.
+- **P2 Quick Wins**: Map arrow keys (`Left`/`Right`/`Up`/`Down`) to `h`/`j`/`k`/`l` outside modals; render pending `showcmd` prefixes (`g`, `Ctrl-w`, `]`, `[`) in `StatuslineBar`; stamp newly placed Pattern clips using the active pattern's actual length (`patternLength * kTicksPerSixteenth`) instead of `playlistSnapTicks_`; add `gg`/`G` top/bottom motions across panes; fix the Browser `Enter` key documentation mismatch in `docs/wiki/Modes-and-Keybindings.md`.
+
+## Capabilities
+
+### New Capabilities
+<!-- None — all behaviors extend existing durable DAW capabilities. -->
+
+### Modified Capabilities
+- `playlist-arrangement`: Add Playlist viewport scroll & zoom across all 16 tracks and up to 256 bars, clickable bar/beat playhead ruler, `Normal` mode `x` overlap clip delete, and Pattern clip stamping using active pattern length.
+- `piano-roll`: Add note audition on placement/transpose/key-strip click, mouse drag-to-move/right-edge-resize/right-click-delete, mouse-wheel vertical/horizontal scroll and zoom, clickable bar/beat ruler, `Normal` mode `x` overlap delete, `VISUAL` transpose stay-in-mode with counts and velocity nudge, `NORMAL` single-note transpose, and `]c`/`[c` channel switching.
+- `mixer-dag`: Add 8-slot FX inspector column on `MixerPane`, `cmd::ReorderMixerFx` slot reordering, Mixer Vim FX slot navigation/bypass/remove/reorder/open/reload bindings, and undo coalescing for continuous fader drags.
+- `channel-rack`: Add vertical viewport scrolling (`scrollRow_`) auto-following `cursor_.channel` and mouse-wheel scrolling across all 32 channels.
+- `audio-engine`: Add lock-free `AudioCommandType::SetPlayheadTick` and `TransportClock::seekToTick` for sample-accurate playhead seeking with `AllNotesOff` and zero RT allocations.
+- `vim-workspace`: Add `PLAY` mode key-up tracking and repeat deduplication, visible center-stack `Ctrl-w j`/`k` traversal, `g<Space>` seek-and-play, `gg`/`G` top/bottom motions, arrow-key navigation outside modals, `StatuslineBar` `showcmd` prefix and `fuzzyQuery` fix, Fuzzy Palette `"param:"` prefill + mouse hover/click + expanded actions, and undo coalescing for continuous `TransportBar` BPM drags.
+
+## Impact
+
+- **Engine**: `src/engine/AudioTypes.h`, `src/engine/TransportClock.h/.cpp`, `src/engine/AudioEngine.cpp` (lock-free `SetPlayheadTick` seek path).
+- **Model**: `src/model/ProjectCommand.h`, `src/model/Playlist.h/.cpp`, `src/model/PianoRoll.h/.cpp`, `src/model/ModalInputRouter.h/.cpp`, `src/model/ProjectState.h/.cpp`, `src/model/CommandParser.cpp` (new pure viewport/geometry helpers, `HeldKeyTracker`, `cmd::SetPlayheadTick`, `cmd::ReorderMixerFx`, `cmd::MovePianoRollNote`, `cmd::NudgePianoRollVelocityRange`, undo transaction coalescing, overlap delete, Vim bindings).
+- **UI**: `src/ui/PlaylistPane.h/.cpp`, `src/ui/PianoRollPane.h/.cpp`, `src/ui/MixerPane.h/.cpp`, `src/ui/ChannelRackPane.h/.cpp`, `src/ui/TransportBar.h/.cpp`, `src/ui/StatuslineBar.h/.cpp`, `src/ui/FuzzyPaletteOverlay.h/.cpp`, `src/ui/WorkspaceComponent.h/.cpp`.
+- **Tests**: Unit, integration, headless system, and offscreen UI smoke tests in `tests/` (`test_playlist.cpp`, `test_piano_roll.cpp`, `test_vim_router.cpp`, `test_engine_and_state.cpp`, `test_fuzzy_palette.cpp`, `test_ui_smoke.cpp`), verified across all 4 sanitizer presets (`build`, `build-asan`, `build-tsan`, `build-rtsan`).
+- **Documentation**: Updates to BOTH `docs/wiki/` (`Modes-and-Keybindings.md`, `Piano-Roll.md`, `Playlist-and-Stretch.md`, `Mixer-and-Signal-Flow.md`, `Ex-Commands-Reference.md`) and task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`), plus `README.md`.

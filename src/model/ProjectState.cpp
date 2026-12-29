@@ -291,7 +291,45 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::RemoveLibraryRoot>(cmd)
         && !std::holds_alternative<cmd::ListLibraryRoots>(cmd)
         && !std::holds_alternative<cmd::AuditionSample>(cmd)
-        && !std::holds_alternative<cmd::StopAudition>(cmd);
+        && !std::holds_alternative<cmd::StopAudition>(cmd)
+        && !std::holds_alternative<cmd::SetPlayheadTick>(cmd)
+        && !std::holds_alternative<cmd::BeginUndoTransaction>(cmd)
+        && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd);
+}
+
+void ProjectState::beginUndoTransaction()
+{
+    if (!inUndoTransaction_)
+    {
+        pendingTransactionSnapshot_ = captureSnapshot();
+        inUndoTransaction_ = true;
+        transactionMutated_ = false;
+        transactionCmdIndex_.reset();
+    }
+}
+
+void ProjectState::commitUndoTransaction()
+{
+    if (!inUndoTransaction_)
+        return;
+
+    const bool mutated = transactionMutated_;
+    auto snap = std::move(pendingTransactionSnapshot_);
+    inUndoTransaction_ = false;
+    transactionMutated_ = false;
+    transactionCmdIndex_.reset();
+    pendingTransactionSnapshot_.reset();
+
+    if (mutated && snap.has_value())
+        undoStack_.pushUndo(std::move(*snap));
+}
+
+void ProjectState::cancelUndoTransaction()
+{
+    inUndoTransaction_ = false;
+    transactionMutated_ = false;
+    transactionCmdIndex_.reset();
+    pendingTransactionSnapshot_.reset();
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
@@ -300,7 +338,26 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         lastError_.clear();
 
     if (isUndoableCommand(cmd))
-        undoStack_.pushUndo(captureSnapshot());
+    {
+        if (inUndoTransaction_)
+        {
+            const size_t cmdIdx = cmd.index();
+            if (transactionCmdIndex_.has_value() && *transactionCmdIndex_ != cmdIdx)
+            {
+                commitUndoTransaction();
+                undoStack_.pushUndo(captureSnapshot());
+            }
+            else
+            {
+                transactionCmdIndex_ = cmdIdx;
+                transactionMutated_ = true;
+            }
+        }
+        else
+        {
+            undoStack_.pushUndo(captureSnapshot());
+        }
+    }
 
     std::visit(Overloaded{
         [this](const cmd::MoveCursor& c)
@@ -1176,11 +1233,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 clip.kind = PlaylistClipKind::Pattern;
                 clip.trackIndex = c.trackIndex;
                 clip.startTick = c.startTick;
-                clip.durationTicks = c.durationTicks;
                 clip.patternIndex = (c.patternIndex >= 0) ? c.patternIndex : activePatternIndex_;
                 if (clip.patternIndex >= static_cast<int>(patterns_.size()))
                     selectPattern(clip.patternIndex);
-                clip.label = patterns_[static_cast<std::size_t>(clip.patternIndex)].name;
+                const auto& pat = patterns_[static_cast<std::size_t>(clip.patternIndex)];
+                if (c.durationTicks <= 0)
+                    clip.durationTicks = std::max<int64_t>(kTicksPerSixteenth, static_cast<int64_t>(std::max(1, pat.lengthSteps)) * static_cast<int64_t>(kTicksPerSixteenth));
+                else
+                    clip.durationTicks = c.durationTicks;
+                clip.label = pat.name;
                 playlist_.addClip(std::move(clip));
             }
             rebuildAndPushPlaylistPlan();
@@ -1542,6 +1603,84 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             syncActivePatternFromChannels();
             loader_.loadAsync(newIdx, c.path);
             lastStatusMessage_ = "Created Ch " + std::to_string(newIdx + 1) + " (" + channels_.back().name + ")";
+        },
+        [this](const cmd::SetPlayheadTick& c)
+        {
+            const int64_t targetTick = std::max<int64_t>(0, c.tick);
+            AudioCommand ac;
+            ac.type = AudioCommandType::SetPlayheadTick;
+            ac.doubleValue = static_cast<double>(targetTick);
+            ac.boolValue1 = c.startPlaying;
+            engine_.commandQueue().tryPush(ac);
+            if (c.startPlaying)
+                isPlaying_ = true;
+            const int bar = static_cast<int>(targetTick / kTicksPerBar) + 1;
+            const int beat = static_cast<int>((targetTick % kTicksPerBar) / kPpqn) + 1;
+            lastStatusMessage_ = (c.startPlaying ? "Play from " : "Seek ")
+                + std::to_string(bar) + ":" + std::to_string(beat);
+        },
+        [this](const cmd::BeginUndoTransaction&)
+        {
+            beginUndoTransaction();
+        },
+        [this](const cmd::CommitUndoTransaction&)
+        {
+            commitUndoTransaction();
+        },
+        [this](const cmd::ReorderMixerFx& c)
+        {
+            const int nodeId = (c.target.kind == TargetKind::Master) ? kMasterNodeId : c.target.index;
+            reorderMixerFxPlugin(nodeId, c.fromSlot, c.toSlot);
+        },
+        [this](const cmd::MovePianoRollNote& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            if (channels_[static_cast<std::size_t>(c.channel)].pianoRoll.moveNoteById(c.noteId, c.newStartTick, c.newMidiNote))
+            {
+                rebuildAndPushNoteSchedule();
+                lastStatusMessage_ = "Moved note to " + formatMidiNoteName(c.newMidiNote);
+            }
+        },
+        [this](const cmd::NudgePianoRollVelocityRange& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            const int affected = channels_[static_cast<std::size_t>(c.channel)].pianoRoll.nudgeVelocityRange(
+                c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote, c.delta);
+            if (affected > 0)
+            {
+                rebuildAndPushNoteSchedule();
+                lastStatusMessage_ = "Velocity nudged on " + std::to_string(affected) + " note(s)";
+            }
+        },
+        [this](const cmd::DeleteNoteAtCursor& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            auto& ch = channels_[static_cast<std::size_t>(c.channel)];
+            if (auto* note = ch.pianoRoll.findNoteAt(c.tick, c.midiNote))
+            {
+                ch.pianoRoll.removeNoteById(note->id);
+                rebuildAndPushNoteSchedule();
+            }
+            else if (c.midiNote == 60 && c.tick >= 0)
+            {
+                const int step = static_cast<int>(c.tick / static_cast<int64_t>(kTicksPerSixteenth));
+                if (step >= 0 && step < kMaxSteps && (ch.stepMask & (uint64_t{1} << step)) != 0ULL)
+                {
+                    ch.stepMask &= ~(uint64_t{1} << step);
+                    pushChannelSteps(c.channel);
+                }
+            }
+        },
+        [this](const cmd::DeleteClipAtCursor& c)
+        {
+            if (auto* clip = playlist_.findClipAt(c.trackIndex, c.tick))
+            {
+                playlist_.removeClipById(clip->id);
+                rebuildAndPushPlaylistPlan();
+            }
         }
     }, cmd);
 }
@@ -1767,6 +1906,26 @@ bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
         "Removed FX node=" + std::to_string(nodeId)
         + " slot=" + std::to_string(slot)
         + " name='" + removedName + "'");
+    return rebuildAndPushPlan();
+}
+
+bool ProjectState::reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot)
+{
+    if (nodeId < 0 || nodeId >= kNumMixerNodes)
+        return false;
+    auto& slots = mixerFxSlots_[static_cast<std::size_t>(nodeId)];
+    const int n = static_cast<int>(slots.size());
+    if (fromSlot < 0 || fromSlot >= n || toSlot < 0 || toSlot >= n || fromSlot == toSlot)
+        return false;
+
+    std::swap(slots[static_cast<std::size_t>(fromSlot)], slots[static_cast<std::size_t>(toSlot)]);
+    syncMixerNodeFxSpecs(nodeId);
+    lastStatusMessage_ = "Moved FX slot " + std::to_string(fromSlot + 1)
+        + " -> " + std::to_string(toSlot + 1);
+    Logger::instance().logInfo("plugin",
+        "Reordered FX node=" + std::to_string(nodeId)
+        + " from=" + std::to_string(fromSlot)
+        + " to=" + std::to_string(toSlot));
     return rebuildAndPushPlan();
 }
 

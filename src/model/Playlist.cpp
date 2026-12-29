@@ -100,6 +100,73 @@ bool PlaylistModel::toggleMuteAt(int trackIndex, int64_t tick)
     return true;
 }
 
+void PlaylistViewport::clamp() noexcept
+{
+    visibleTracks = std::clamp(visibleTracks, 1, kMaxPlaylistTracks);
+    int maxFirstTrack = std::max(0, kMaxPlaylistTracks - visibleTracks);
+    firstVisibleTrack = std::clamp(firstVisibleTrack, 0, maxFirstTrack);
+
+    // Ensure visibleBars is one of kZoomBarLevels (nearest if out of range)
+    bool validZoom = false;
+    for (int z : kZoomBarLevels)
+        validZoom = validZoom || (visibleBars == z);
+    if (!validZoom)
+        visibleBars = 8;
+
+    int maxFirstBar = std::max(0, kMaxBars - visibleBars);
+    firstVisibleBar = std::clamp(firstVisibleBar, 0, maxFirstBar);
+}
+
+void PlaylistViewport::followCursor(int track, int64_t tick) noexcept
+{
+    clamp();
+    const int clampedTrack = std::clamp(track, 0, kMaxPlaylistTracks - 1);
+    if (clampedTrack < firstVisibleTrack)
+        firstVisibleTrack = clampedTrack;
+    else if (clampedTrack >= firstVisibleTrack + visibleTracks)
+        firstVisibleTrack = clampedTrack - visibleTracks + 1;
+
+    const int cursorBar = std::clamp(
+        static_cast<int>(std::max<int64_t>(0, tick) / kTicksPerBar),
+        0,
+        kMaxBars - 1);
+    if (cursorBar < firstVisibleBar)
+        firstVisibleBar = cursorBar;
+    else if (cursorBar >= firstVisibleBar + visibleBars)
+        firstVisibleBar = cursorBar - visibleBars + 1;
+    clamp();
+}
+
+void PlaylistViewport::scrollTracks(int delta) noexcept
+{
+    firstVisibleTrack += delta;
+    clamp();
+}
+
+void PlaylistViewport::scrollBars(int delta) noexcept
+{
+    firstVisibleBar += delta;
+    clamp();
+}
+
+void PlaylistViewport::zoomBars(int dir) noexcept
+{
+    if (dir == 0)
+        return;
+    int idx = 1; // default 8 bars
+    for (int i = 0; i < static_cast<int>(kZoomBarLevels.size()); ++i)
+    {
+        if (kZoomBarLevels[static_cast<std::size_t>(i)] == visibleBars)
+        {
+            idx = i;
+            break;
+        }
+    }
+    const int nextIdx = std::clamp(idx + (dir > 0 ? 1 : -1), 0, static_cast<int>(kZoomBarLevels.size()) - 1);
+    visibleBars = kZoomBarLevels[static_cast<std::size_t>(nextIdx)];
+    clamp();
+}
+
 std::optional<PlaylistSlot> PlaylistGridGeometry::pointToSlot(int px, int py, int64_t snapTicks) const noexcept
 {
     if (width <= 0 || height <= 0 || visibleTracks <= 0 || visibleBars <= 0)
@@ -108,20 +175,43 @@ std::optional<PlaylistSlot> PlaylistGridGeometry::pointToSlot(int px, int py, in
         return std::nullopt;
 
     const float rowH = static_cast<float>(height) / static_cast<float>(visibleTracks);
-    const int track = std::clamp(
+    const int localTrack = std::clamp(
         static_cast<int>(static_cast<float>(py - y) / std::max(1.0f, rowH)),
         0,
         visibleTracks - 1);
+    const int track = std::clamp(firstVisibleTrack + localTrack, 0, kMaxPlaylistTracks - 1);
 
+    const int64_t baseTick = static_cast<int64_t>(std::max(0, firstVisibleBar)) * kTicksPerBar;
     const int64_t visibleTicks = static_cast<int64_t>(visibleBars) * kTicksPerBar;
     const float relX = static_cast<float>(px - x) / static_cast<float>(width);
-    const int64_t rawTick = std::clamp(
+    const int64_t relRawTick = std::clamp(
         static_cast<int64_t>(std::floor(relX * static_cast<float>(visibleTicks))),
         int64_t{0},
         std::max<int64_t>(0, visibleTicks - 1));
+    const int64_t rawTick = baseTick + relRawTick;
     const int64_t snap = std::max<int64_t>(1, snapTicks);
-    const int64_t startTick = std::clamp((rawTick / snap) * snap, int64_t{0}, std::max<int64_t>(0, visibleTicks - snap));
+    const int64_t maxBarEnd = static_cast<int64_t>(PlaylistViewport::kMaxBars) * kTicksPerBar;
+    const int64_t startTick = std::clamp((rawTick / snap) * snap, int64_t{0}, std::max<int64_t>(0, maxBarEnd - snap));
     return PlaylistSlot{track, startTick, rawTick};
+}
+
+std::optional<int64_t> PlaylistGridGeometry::pointToRulerTick(int px, int64_t snapTicks) const noexcept
+{
+    if (width <= 0 || visibleBars <= 0)
+        return std::nullopt;
+    if (px < x || px >= x + width)
+        return std::nullopt;
+
+    const int64_t baseTick = static_cast<int64_t>(std::max(0, firstVisibleBar)) * kTicksPerBar;
+    const int64_t visibleTicks = static_cast<int64_t>(visibleBars) * kTicksPerBar;
+    const float relX = static_cast<float>(px - x) / static_cast<float>(width);
+    const int64_t relRawTick = std::clamp(
+        static_cast<int64_t>(std::floor(relX * static_cast<float>(visibleTicks))),
+        int64_t{0},
+        std::max<int64_t>(0, visibleTicks - 1));
+    const int64_t rawTick = baseTick + relRawTick;
+    const int64_t snap = std::max<int64_t>(1, snapTicks);
+    return std::max<int64_t>(0, (rawTick / snap) * snap);
 }
 
 int64_t PlaylistGridGeometry::snapDraggedClipTick(int64_t rawTick, int64_t grabOffsetTicks, int64_t snapTicks) noexcept

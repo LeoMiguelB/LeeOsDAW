@@ -59,8 +59,8 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `Ctrl-w w` | Cycle forward through all visible panes (`Browser` -> `Channel Rack` -> `Piano Roll` -> `Playlist` -> `Mixer` -> wrap) |
 | `Ctrl-w h` | Move focus left to the previous visible pane |
 | `Ctrl-w l` | Move focus right to the next visible pane |
-| `Ctrl-w j` | Focus **Piano Roll** (when visible) |
-| `Ctrl-w k` | Focus **Channel Rack** |
+| `Ctrl-w j` | Walk down the visible center stack (`Channel Rack` -> `Piano Roll?` -> `Playlist?`) |
+| `Ctrl-w k` | Walk up the visible center stack (`Playlist?` -> `Piano Roll?` -> `Channel Rack`) |
 | `Ctrl-w <` / `>` | Narrow / widen focused pane (or drag mouse splitter) |
 | `Ctrl-w -` / `+` | Shrink / grow height of focused center-stack pane |
 | `Ctrl-w =` | Equalize all pane split ratios to balanced defaults |
@@ -79,6 +79,9 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `gv` | Toggle **Channel Rack** Piano Roll mini-preview vs. raw step-button grid (`:stepview`) |
 | `gF` | **Fill preset**: hits every **2** steps on the focused channel (same as bare `F`; use `<count>F` or `:fill` for other intervals) |
 | `R` (`Shift+r`) | Prefill `:rename <ch> ` in the Command Bar for the focused channel |
+| `gg` / `G` | Jump to top / bottom row of the focused pane (`<count>G` jumps to 1-based row) |
+| `g<Space>` | **Seek & play** from the current cursor tick (`Playlist`, `Piano Roll`, or `Channel Rack`) |
+| `Arrow keys` | Map `Left`/`Right`/`Up`/`Down` to `h`/`l`/`k`/`j` outside text-entry modals |
 | `0` / `^` | Jump to **start** of row/timeline/strip/list (`0` extends count if a count is active) |
 | `$` | Jump to **end** of row/timeline/strip/list (also extends selection in `VISUAL` mode) |
 | `Ctrl-t` | Toggle transport mode between **Pattern (`PAT`)** and **Song (`SONG`)** |
@@ -123,8 +126,12 @@ Examples:
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | `h` / `l` | Move left / right across steps | Move left / right by grid snap (`240` ticks default) | Move left / right by Playlist snap (`1 bar` = `3840` ticks default) | Select previous / next strip (`M`, `1`..`16`) | *(no-op)* | Yes |
 | `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Move down / up across Playlist tracks (`1..16`) | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
-| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor; if a muted **step-note** (pitch 60) is there instead, toggle that **step** off | Place / remove clip of active Pattern at cursor | *(no-op)* | *(no-op)* | No |
-| `x` | Clear step at cursor | Delete note at cursor | Delete clip at cursor | *(no-op)* | *(no-op)* | No |
+| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor; if a muted **step-note** (pitch 60) is there instead, toggle that **step** off | Place / remove clip of active Pattern at cursor (uses active pattern length) | *(no-op)* | Activate / open selected directory or load sample | No |
+| `x` | Clear step at cursor | Delete note **overlapping** cursor | Delete clip **overlapping** cursor | **Remove** selected FX slot (`cursor_.fxSlot`) | *(no-op)* | No |
+| `b` | *(no-op)* | *(no-op)* | *(no-op)* | Toggle **bypass** on selected FX slot | *(no-op)* | No |
+| `1`–`8` / `Ctrl-j` / `Ctrl-k` | *(count prefix)* | *(count prefix)* | *(count prefix)* | Select FX slot `1`–`8` / step FX slot down/up | *(count prefix)* | No |
+| `J` / `K` (`Shift+j/k`) | *(no-op)* | Transpose note overlapping cursor `-1`/`+1` semitone (supports count) | *(no-op)* | **Reorder** selected FX slot down / up | *(no-op)* | Piano Roll |
+| `]c` / `[c` | *(no-op)* | Switch active Piano Roll channel next / prev | *(no-op)* | *(no-op)* | *(no-op)* | No |
 | `p` | Paste yanked step block | Paste yanked Piano Roll notes | Paste yanked Playlist clips | *(no-op)* | *(no-op)* | Yes |
 | `S` (`Shift+s`) | *(no-op)* | Toggle FL-style **Slide** flag on note at cursor | **Slice** clip at cursor position into two clips | *(no-op)* | *(no-op)* | No |
 | `m` | Toggle **Mute** on channel | Toggle **Mute** on active channel | Toggle **Mute** on clip at cursor | Toggle **Mute** on strip | *(no-op)* | No |
@@ -163,8 +170,9 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 | `[count]F` | **Fill preset** inside the selection: hits every `<count>` steps (default **2**) starting at the selection's first step, all selected channels (stays in `VISUAL`) | *(no-op)* | *(no-op)* |
 | `y` | **Yank (copy)** selected steps -> `NORMAL` | **Yank (copy)** selected notes -> `NORMAL` | **Yank (copy)** selected clips -> `NORMAL` |
 | `d` or `x` | **Clear** all selected steps -> `NORMAL` | **Delete** all selected notes -> `NORMAL` | **Delete** all selected clips -> `NORMAL` |
-| `K` / `J` (`Shift+k/j`) | *(no-op)* | **Transpose** selection `+1` / `-1` semitone -> `NORMAL` | *(no-op)* |
-| `Ctrl-k` / `Ctrl-j` | *(no-op)* | **Transpose** selection `+12` / `-12` semitones (1 octave) -> `NORMAL` | *(no-op)* |
+| `K` / `J` (`Shift+k/j`) | *(no-op)* | **Transpose** selection `+[count]` / `-[count]` semitones (**stays in `VISUAL`**) | *(no-op)* |
+| `Ctrl-k` / `Ctrl-j` | *(no-op)* | **Transpose** selection `+12` / `-12` semitones (**stays in `VISUAL`**) | *(no-op)* |
+| `[count]-` / `[count]=` | *(no-op)* | **Nudge velocity** on selected notes `±0.05 * count` (**stays in `VISUAL`**) | *(no-op)* |
 | `Q` (`Shift+q`) | *(no-op)* | **Quantize** selected notes to current grid snap -> `NORMAL` | *(no-op)* |
 | `Space` | Play / Stop transport | Play / Stop transport | Play / Stop transport |
 | `Ctrl-w h/j/k/l/w` | Switch focused pane | Switch focused pane | Switch focused pane |
@@ -176,7 +184,7 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 
 ## `PLAY` Mode (2-Row QWERTY Piano)
 
-Press **`P`** (`Shift+p`) from `NORMAL` mode to jam live on whichever channel your cursor is currently on (sampler or hosted instrument plugin). Holding a key sends Note On (velocity `1.0`); releasing it sends Note Off.
+Press **`P`** (`Shift+p`) from `NORMAL` mode to jam live on whichever channel your cursor is currently on (sampler or hosted instrument plugin). OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker`) so sustained synth and 808 notes stop cleanly without pressing `Esc`.
 
 - **`Space`** still toggles Play/Stop so you can jam along with your beat.
 - **`Esc`** sends All Notes Off and returns to `NORMAL` mode.
@@ -230,7 +238,10 @@ Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and S
 - **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste clipboard text into the query
 - **`Ctrl-w` / `Ctrl-u`:** Delete previous word / clear query
 - **`Backspace`:** Delete last query character
-- **`Enter`:** Execute the selected match and return to `NORMAL`
+- **`Enter`:** Execute the selected match (`param:` entries open `COMMAND` mode prefilled with `:param <ch> 0 <paramName> `).
+- **Mouse support:** Hover highlights a match row and left-click activates it immediately.
+- **Statusline feedback:** Displays the live `/ <fuzzyQuery>` query in `PALETTE` mode and any pending `showcmd` operator prefix (`g`, `Ctrl-w`, `]`, `[`) in `NORMAL` mode.
+- **Expanded actions:** Includes Playlist toggle, Pattern/Song mode toggle, Clone/Next/Prev Pattern, Recording toggle, and WAV export prefill.
 - **`Esc`:** Close overlay and return to `NORMAL`
 
 ### `PICKER` Mode (Floating Neovim-Style Sample Picker)
