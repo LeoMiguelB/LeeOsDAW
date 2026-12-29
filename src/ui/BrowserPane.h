@@ -38,6 +38,8 @@ public:
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
 
 private:
     static constexpr int kHeaderHeight = 26;
@@ -55,6 +57,9 @@ private:
 
     bool focused_ = false;
     CursorPos cursor_{};
+    int pressedRow_ = -1;
+    juce::Point<int> pressPos_{};
+    bool didDrag_ = false;
 };
 
 } // namespace leeos

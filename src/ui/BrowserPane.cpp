@@ -165,6 +165,9 @@ void BrowserPane::paint(juce::Graphics& g)
 
 void BrowserPane::mouseDown(const juce::MouseEvent& e)
 {
+    pressedRow_ = -1;
+    didDrag_ = false;
+
     auto listArea = getLocalBounds().withTrimmedTop(kHeaderHeight).reduced(4);
     if (!listArea.contains(e.getPosition()))
         return;
@@ -173,11 +176,40 @@ void BrowserPane::mouseDown(const juce::MouseEvent& e)
     if (row < 0 || row >= static_cast<int>(items_.size()))
         return;
 
+    pressedRow_ = row;
+    pressPos_ = e.getPosition();
+
     CursorPos next = cursor_;
     next.browserIndex = row;
     if (onSyncFocus_)
         onSyncFocus_(FocusedPane::Browser, next);
-    activateItem(row);
+}
+
+void BrowserPane::mouseDrag(const juce::MouseEvent& e)
+{
+    if (pressedRow_ < 0 || pressedRow_ >= static_cast<int>(items_.size()) || didDrag_)
+        return;
+
+    const auto& item = items_[static_cast<std::size_t>(pressedRow_)];
+    if (item.isPlugin)
+        return;
+
+    if (e.getPosition().getDistanceFrom(pressPos_) < 4)
+        return;
+
+    didDrag_ = true;
+    if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor(this))
+    {
+        container->startDragging(juce::String("leeos_audio:") + juce::String(item.pathOrId), this);
+    }
+}
+
+void BrowserPane::mouseUp(const juce::MouseEvent&)
+{
+    if (pressedRow_ >= 0 && !didDrag_)
+        activateItem(pressedRow_);
+    pressedRow_ = -1;
+    didDrag_ = false;
 }
 
 } // namespace leeos

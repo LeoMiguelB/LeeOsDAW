@@ -37,7 +37,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Grid Snap** | `:snap [pr\|pl] <val>` | `bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none` |
 | **Toggle Step View** | `:stepview` | Toggle Channel Rack auto PR mini-preview vs. raw step grid (`gv`) |
 | **Load Sample** | `:load [ch] [path]` | No path opens **Sample Picker**; `:load! [ch]` opens native OS dialog; supports WAV, AIFF, FLAC, OGG |
-| **Sample Picker** | `:pick [ch\|os]` / `:samples` | Open floating Neovim-style Sample Picker (`os` opens native OS file dialog) |
+| **Sample Picker** | `:pick [ch\|os]` / `:samples` | Open floating Neovim-style Sample Picker targeting focused channel, or focused Playlist track & bar when Playlist is focused (`os` opens native OS file dialog) |
 | **Library Roots** | `:roots [list\|add [dir]\|rm <idx>]` | Manage persistent sample roots shared by Sample Picker & Browser (`browser_roots.json`) |
 | **Cut Self** | `:cutself <ch> [mode]` | `ch`: `1..32`; `mode`: `on`, `off`, or `toggle` (default) |
 | **Fill Steps** | `:fill [<ch>] <every\|clear> [<offset>] [mode]` | FL-style preset: `every`: `1..64` (`2` = hats); `offset`: `0..<every`; `mode`: `replace` (default), `add`, `toggle`; `clear` empties the channel. Undoable (`F`, right-click row, or `/` palette) |
@@ -47,7 +47,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Toggle Playlist** | `:playlist` | No arguments (same as `ga`) |
 | **Place Pattern Clip** | `:clip pat <track> <bar> <patIdx> [bars]` | `track`: `1..16`; `bar`: `1..999`; `patIdx`: `1..64`; `bars`: `1..256` (default `1`) |
-| **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `ins1..ins16` or `master` (default `ins1`) |
+| **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `master` or `ins1..ins16` (default `master`) |
 | **Add Automation Clip** | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | Gain ramp by default; `pan` prefix creates a pan lane. `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
 | **Configure Stretch** | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | `clipId`: `>= 1`; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
 
@@ -179,13 +179,13 @@ Places (or toggles off if identical) a Pattern clip referencing `<patIdx>` on `<
 
 #### 2. Place an Audio Clip
 ```text
-:clip audio <track 1..16> <bar 1..999> <path> [ins1..ins16 | master]
+:clip audio <track 1..16> <bar 1..999> <path> [master | ins1..ins16]
 ```
-Loads an audio file (WAV, AIFF, FLAC, OGG) into RAM and places it as an Audio clip on `<track>` at `<bar>`, routed to the specified mixer insert (defaults to `ins1`).
+Decodes an audio file (WAV, AIFF, FLAC, OGG) asynchronously into RAM, inserts an immediate placeholder clip with `[Loading...]`, renders a normalized 64-bin waveform once decoded, and routes it to the specified mixer insert (defaults to `master` / `0`, matching FL Studio).
 
 **Examples:**
 ```text
-:clip audio 2 1 /path/to/drum_loop.wav ins5
+:clip audio 2 1 /path/to/drum_loop.wav
 :clip audio 3 9 "/home/user/vocals/chorus lead.wav" ins6
 ```
 
@@ -304,7 +304,7 @@ Toggles between FL-style automatic Piano Roll mini-previews on channels containi
 :pick [ch | os]
 :samples [ch | os]
 ```
-Opens the Neovim-style floating **Sample Picker** modal targeting the focused channel (or `<ch>`), or launches the native OS file dialog directly with `os`. Equivalent to **`gf`** in `NORMAL` mode.
+Opens the Neovim-style floating **Sample Picker** modal targeting the focused channel (or `<ch>`), or targeting the **Playlist** cursor (`Master` routing) when the Playlist is focused; `os` launches the native OS file dialog directly. Equivalent to **`gf`** in `NORMAL` mode.
 
 ---
 

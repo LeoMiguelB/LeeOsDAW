@@ -441,7 +441,8 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         {
             mode_ = InputMode::SamplePicker;
             samplePickerQuery_.clear();
-            cmds.push_back(cmd::OpenSamplePicker{cursor_.channel, false, false});
+            const bool forPlaylist = (focusedPane_ == FocusedPane::Playlist);
+            cmds.push_back(cmd::OpenSamplePicker{cursor_.channel, false, false, forPlaylist, cursor_.playlistTrack, cursor_.playlistTick});
         }
         else if (key.ch == 'F' && focusedPane_ == FocusedPane::ChannelRack)
         {
@@ -1351,15 +1352,18 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
             if (const auto* pick = std::get_if<cmd::OpenSamplePicker>(&*res.command))
             {
                 const int targetCh = pick->useFocusedChannel ? cursor_.channel : pick->targetChannel;
+                const bool forPlaylist = pick->forPlaylist || (pick->useFocusedChannel && focusedPane_ == FocusedPane::Playlist);
+                const int plTrk = pick->forPlaylist ? pick->playlistTrack : cursor_.playlistTrack;
+                const int64_t plTick = pick->forPlaylist ? pick->playlistTick : cursor_.playlistTick;
                 if (pick->openOsDialog)
                 {
-                    cmds.push_back(cmd::OpenFileDialog{targetCh, false});
+                    cmds.push_back(cmd::OpenFileDialog{targetCh, false, forPlaylist, plTrk, plTick});
                 }
                 else
                 {
                     mode_ = InputMode::SamplePicker;
                     samplePickerQuery_.clear();
-                    cmds.push_back(cmd::OpenSamplePicker{targetCh, false, false});
+                    cmds.push_back(cmd::OpenSamplePicker{targetCh, false, false, forPlaylist, plTrk, plTick});
                 }
             }
             else

@@ -846,7 +846,7 @@ ParseResult CommandParser::parse(std::string_view input)
         }
         if (kind == "audio")
         {
-            int ins = 1;
+            int ins = kMasterNodeId;
             if (tokens.size() >= 6 && !parseInsertOrMaster(tokens[5], ins, true))
                 return {std::nullopt, "Target insert must be master or ins1..ins16"};
             return {cmd::AddAudioClip{track1 - 1, startTick, tokens[4], ins}, {}};

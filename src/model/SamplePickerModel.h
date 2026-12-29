@@ -19,6 +19,12 @@ enum class SamplePickerMode : uint8_t
     Tree
 };
 
+enum class SamplePickerTargetKind : uint8_t
+{
+    Channel,
+    Playlist
+};
+
 struct PickerRow
 {
     bool isDirectory = false;
@@ -51,6 +57,12 @@ public:
               const std::vector<IndexedSample>& indexed,
               const std::string& initialTreeDir = {});
 
+    void openForPlaylist(int trackIndex,
+                         int64_t startTick,
+                         const std::vector<std::string>& roots,
+                         const std::vector<IndexedSample>& indexed,
+                         const std::string& initialTreeDir = {});
+
     void setRootsAndIndex(const std::vector<std::string>& roots,
                           const std::vector<IndexedSample>& indexed);
     void setTargetChannel(int ch) noexcept { targetChannel_ = ch; }
@@ -67,7 +79,10 @@ public:
     void ensureVisible(int visibleRows) noexcept;
 
     SamplePickerMode mode() const noexcept { return mode_; }
+    SamplePickerTargetKind targetKind() const noexcept { return targetKind_; }
     int targetChannel() const noexcept { return targetChannel_; }
+    int targetPlaylistTrack() const noexcept { return targetPlaylistTrack_; }
+    int64_t targetPlaylistTick() const noexcept { return targetPlaylistTick_; }
     int activeRootScope() const noexcept { return activeRootScope_; }
     const std::vector<std::string>& roots() const noexcept { return roots_; }
     std::size_t totalIndexedCount() const noexcept { return indexedSamples_.size(); }
@@ -92,7 +107,10 @@ private:
     void navigateToParentDir();
 
     SamplePickerMode mode_ = SamplePickerMode::Fuzzy;
+    SamplePickerTargetKind targetKind_ = SamplePickerTargetKind::Channel;
     int targetChannel_ = 0;
+    int targetPlaylistTrack_ = 0;
+    int64_t targetPlaylistTick_ = 0;
     int activeRootScope_ = 0; // 0 = All roots, 1..9 = specific root index
     std::vector<std::string> roots_;
     std::vector<IndexedSample> indexedSamples_;

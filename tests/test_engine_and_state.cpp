@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <juce_audio_formats/juce_audio_formats.h>
 
 #include <cstdint>
 #include <cstring>
@@ -798,4 +799,83 @@ TEST_CASE("ProjectState persists browser_roots.json, discards stale previews, an
 
     std::error_code ec;
     fs::remove_all(tmpDir, ec);
+}
+
+TEST_CASE("ProjectState async AddAudioClip placeholder, cached fast path, error cleanup, and undoable MovePlaylistClip", "[state][playlist][async]")
+{
+    namespace fs = std::filesystem;
+    const auto tmpWav = fs::temp_directory_path() / "leeos_async_clip_state.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(tmpWav.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 48000); // 1.0 s => 2 beats @ 120 BPM => 1920 ticks
+        for (int i = 0; i < 48000; ++i)
+        {
+            const float val = (i < 24000) ? 0.6f : 0.2f;
+            buf.setSample(0, i, val);
+            buf.setSample(1, i, val);
+        }
+        writer->writeFromAudioSampleBuffer(buf, 0, 48000);
+    }
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.applyCommand(leeos::cmd::SetBpm{120.0});
+
+    // Cold cache miss inserts placeholder clip immediately routed to Master (0)
+    state.applyCommand(leeos::cmd::AddAudioClip{1, leeos::kTicksPerBar, tmpWav.string()});
+    REQUIRE(state.playlist().clips().size() == 1);
+    const uint32_t firstId = state.playlist().clips()[0].id;
+    REQUIRE(state.playlist().clips()[0].pendingDecode);
+    REQUIRE_FALSE(state.playlist().clips()[0].hasWaveformPeaks);
+    REQUIRE(state.playlist().clips()[0].targetInsert == leeos::kMasterNodeId);
+    REQUIRE(state.playlist().clips()[0].durationTicks == leeos::kTicksPerBar);
+
+    // Resolve via ManualSampleExecutor: keeps clipId, computes peaks & durationTicks
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    const auto* resolved = state.playlist().findClipById(firstId);
+    REQUIRE(resolved != nullptr);
+    REQUIRE_FALSE(resolved->pendingDecode);
+    REQUIRE(resolved->hasWaveformPeaks);
+    REQUIRE(resolved->durationTicks == 1920);
+    REQUIRE(resolved->waveformPeaks.front() > resolved->waveformPeaks.back());
+
+    // Cached fast path resolves immediately without pendingDecode
+    state.applyCommand(leeos::cmd::AddAudioClip{2, 0, tmpWav.string()});
+    REQUIRE(state.playlist().clips().size() == 2);
+    const auto& cached = state.playlist().clips()[1];
+    REQUIRE_FALSE(cached.pendingDecode);
+    REQUIRE(cached.hasWaveformPeaks);
+    REQUIRE(cached.targetInsert == leeos::kMasterNodeId);
+    REQUIRE(cached.durationTicks == 1920);
+
+    // Undoable MovePlaylistClip
+    state.applyCommand(leeos::cmd::MovePlaylistClip{firstId, 4, leeos::kTicksPerBar * 3});
+    REQUIRE(state.playlist().findClipById(firstId)->trackIndex == 4);
+    REQUIRE(state.playlist().findClipById(firstId)->startTick == leeos::kTicksPerBar * 3);
+    REQUIRE(state.undo());
+    REQUIRE(state.playlist().findClipById(firstId)->trackIndex == 1);
+    REQUIRE(state.playlist().findClipById(firstId)->startTick == leeos::kTicksPerBar);
+    REQUIRE(state.redo());
+    REQUIRE(state.playlist().findClipById(firstId)->trackIndex == 4);
+    REQUIRE(state.playlist().findClipById(firstId)->startTick == leeos::kTicksPerBar * 3);
+
+    // Decode failure removes placeholder and surfaces error
+    state.applyCommand(leeos::cmd::AddAudioClip{5, 0, "/nonexistent/does_not_exist.wav"});
+    REQUIRE(state.playlist().clips().size() == 3);
+    REQUIRE(state.playlist().clips()[2].pendingDecode);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.playlist().clips().size() == 2);
+    REQUIRE_FALSE(state.lastError().empty());
+
+    std::error_code ec;
+    fs::remove(tmpWav, ec);
 }

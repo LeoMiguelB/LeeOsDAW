@@ -100,12 +100,54 @@ bool PlaylistModel::toggleMuteAt(int trackIndex, int64_t tick)
     return true;
 }
 
+std::optional<PlaylistSlot> PlaylistGridGeometry::pointToSlot(int px, int py, int64_t snapTicks) const noexcept
+{
+    if (width <= 0 || height <= 0 || visibleTracks <= 0 || visibleBars <= 0)
+        return std::nullopt;
+    if (px < x || px >= x + width || py < y || py >= y + height)
+        return std::nullopt;
+
+    const float rowH = static_cast<float>(height) / static_cast<float>(visibleTracks);
+    const int track = std::clamp(
+        static_cast<int>(static_cast<float>(py - y) / std::max(1.0f, rowH)),
+        0,
+        visibleTracks - 1);
+
+    const int64_t visibleTicks = static_cast<int64_t>(visibleBars) * kTicksPerBar;
+    const float relX = static_cast<float>(px - x) / static_cast<float>(width);
+    const int64_t rawTick = std::clamp(
+        static_cast<int64_t>(std::floor(relX * static_cast<float>(visibleTicks))),
+        int64_t{0},
+        std::max<int64_t>(0, visibleTicks - 1));
+    const int64_t snap = std::max<int64_t>(1, snapTicks);
+    const int64_t startTick = std::clamp((rawTick / snap) * snap, int64_t{0}, std::max<int64_t>(0, visibleTicks - snap));
+    return PlaylistSlot{track, startTick, rawTick};
+}
+
+int64_t PlaylistGridGeometry::snapDraggedClipTick(int64_t rawTick, int64_t grabOffsetTicks, int64_t snapTicks) noexcept
+{
+    const int64_t snap = std::max<int64_t>(1, snapTicks);
+    const int64_t proposed = std::max<int64_t>(0, rawTick - grabOffsetTicks);
+    return std::max<int64_t>(0, ((proposed + snap / 2) / snap) * snap);
+}
+
+bool PlaylistModel::moveClip(uint32_t id, int newTrackIndex, int64_t newStartTick)
+{
+    auto* c = findClipById(id);
+    if (c == nullptr)
+        return false;
+    c->trackIndex = std::clamp(newTrackIndex, 0, kMaxPlaylistTracks - 1);
+    c->startTick = std::max<int64_t>(0, newStartTick);
+    return true;
+}
+
 bool PlaylistModel::resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTicks)
 {
     auto* c = findClipAt(trackIndex, tick);
     if (c == nullptr)
         return false;
     c->durationTicks = std::max<int64_t>(240, c->durationTicks + deltaTicks);
+    c->durationManuallyEdited = true;
     return true;
 }
 
@@ -180,6 +222,7 @@ int PlaylistModel::resizeRange(int minTrack, int maxTrack, int64_t minTick, int6
         if (c.trackIndex >= loT && c.trackIndex <= hiT && c.startTick >= loTick && c.startTick <= hiTick)
         {
             c.durationTicks = std::max<int64_t>(clampedMin, c.durationTicks + deltaTicks);
+            c.durationManuallyEdited = true;
             ++affected;
         }
     }

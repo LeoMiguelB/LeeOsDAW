@@ -673,6 +673,8 @@ TEST_CASE("System soak: 2-minute session survives mid-playback worker crash and 
     runner.applyCommand(cmd::SetStep{0, 12, true});
 
     runner.applyCommand(cmd::AddAudioClip{1, 0, loopPath.string(), 2});
+    runner.pumpLoader();
+    state.pollSampleLoader();
     runner.applyCommand(cmd::SetClipStretch{1u, true, 1.25f, 2.0f, 120.0});
     runner.applyCommand(cmd::AddAutomationClip{2, 0, kTicksPerBar * 4, AutomationTargetKind::MixerGainDb, 2, 0.3f, 0.9f});
     runner.applyCommand(cmd::TogglePlaylistClip{0, 0, kTicksPerBar * 4, 0});

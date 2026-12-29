@@ -217,3 +217,55 @@ TEST_CASE("SamplePickerModel Fuzzy/Tree modes, multi-token space vs Ctrl+Space a
     model.handleKey(keyChar('a', true));
     REQUIRE_FALSE(model.autoAudition());
 }
+
+TEST_CASE("SamplePickerModel openForPlaylist emits Master-routed AddAudioClip for Enter, Ctrl+Enter, and Shift+Enter", "[sample_picker][playlist]")
+{
+    TempDirGuard tmp("playlist_picker");
+    const auto root = tmp.path / "Loops";
+    touchFile(root / "Break_128.wav");
+    const std::vector<std::string> roots{root.string()};
+    const auto indexed = SampleLibraryIndex::scanRootsSync(roots);
+    REQUIRE(indexed.size() == 1);
+
+    SamplePickerModel model;
+    model.openForPlaylist(2, 3840, roots, indexed, root.string());
+    REQUIRE(model.targetKind() == SamplePickerTargetKind::Playlist);
+    REQUIRE(model.targetPlaylistTrack() == 2);
+    REQUIRE(model.targetPlaylistTick() == 3840);
+
+    // Ctrl+Enter drops clip on track 2, advances to track 3, stays open
+    const auto stayRes = model.handleKey(keyEnter(true, false));
+    REQUIRE(stayRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::AddAudioClip>(*stayRes.command));
+    const auto& stayClip = std::get<cmd::AddAudioClip>(*stayRes.command);
+    REQUIRE(stayClip.trackIndex == 2);
+    REQUIRE(stayClip.startTick == 3840);
+    REQUIRE(stayClip.targetInsert == 0);
+    REQUIRE(stayClip.samplePath == (root / "Break_128.wav").string());
+    REQUIRE_FALSE(stayRes.closeModal);
+    REQUIRE_FALSE(stayRes.stopAudition);
+    REQUIRE(model.targetPlaylistTrack() == 3);
+
+    // Shift+Enter drops clip on next track (track 4) and closes
+    const auto nextRes = model.handleKey(keyEnter(false, true));
+    REQUIRE(nextRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::AddAudioClip>(*nextRes.command));
+    const auto& nextClip = std::get<cmd::AddAudioClip>(*nextRes.command);
+    REQUIRE(nextClip.trackIndex == 4);
+    REQUIRE(nextClip.startTick == 3840);
+    REQUIRE(nextClip.targetInsert == 0);
+    REQUIRE(nextRes.closeModal);
+    REQUIRE(nextRes.stopAudition);
+
+    // Plain Enter drops clip on current target track and closes
+    model.openForPlaylist(1, 7680, roots, indexed, root.string());
+    const auto enterRes = model.handleKey(keyEnter(false, false));
+    REQUIRE(enterRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::AddAudioClip>(*enterRes.command));
+    const auto& enterClip = std::get<cmd::AddAudioClip>(*enterRes.command);
+    REQUIRE(enterClip.trackIndex == 1);
+    REQUIRE(enterClip.startTick == 7680);
+    REQUIRE(enterClip.targetInsert == 0);
+    REQUIRE(enterRes.closeModal);
+    REQUIRE(enterRes.stopAudition);
+}

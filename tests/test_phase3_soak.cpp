@@ -63,6 +63,7 @@ TEST_CASE("Phase 3 system soak: 2-minute Song with Multi-Pattern, STFT Stretch, 
     runner.sendExCommand("clip pat 1 1 1 1");
     runner.sendExCommand("clip pat 1 2 2 1");
     runner.sendExCommand("clip audio 2 1 " + loopPath.string() + " ins2");
+    runner.pumpLoader();
     runner.sendExCommand("stretch 3 on 1.0 0 120");
     runner.sendExCommand("auto 3 1 2 ins5 0.3 0.9");
     runner.sendExCommand("mode song");

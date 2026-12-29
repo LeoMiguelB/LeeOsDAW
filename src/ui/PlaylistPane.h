@@ -15,7 +15,9 @@
 namespace leeos
 {
 
-class PlaylistPane : public juce::Component
+class PlaylistPane : public juce::Component,
+                     public juce::FileDragAndDropTarget,
+                     public juce::DragAndDropTarget
 {
 public:
     using CommandCallback = std::function<void(const ProjectCommand&)>;
@@ -29,15 +31,36 @@ public:
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
 
-    // Shared parity helper for headless UI tests and mouse clicks
+    // External OS file drag-and-drop
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    // Internal Browser drag-and-drop
+    bool isInterestedInDragSource(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDragMove(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDragExit(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDropped(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+
+    // Shared parity helpers for headless UI tests and mouse interactions
     void simulateClipClick(int trackIndex, int64_t startTick);
+    void simulateFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick);
+    void simulateClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick);
+
+    PlaylistGridGeometry currentGridGeometry() const noexcept;
 
 private:
     static constexpr int kHeaderHeight = 26;
     static constexpr int kTrackLabelWidth = 64;
     static constexpr int kVisibleTracks = 8;
     static constexpr int kVisibleBars = 8;
+
+    void clearDropPreview() noexcept;
+    void updateDropPreview(int x, int y, int fileCount);
 
     CommandCallback dispatchCommand_;
     FocusSyncCallback onSyncFocus_;
@@ -52,6 +75,21 @@ private:
     int64_t songLengthTicks_ = kTicksPerBar * 4;
     int64_t playlistSnapTicks_ = kTicksPerBar;
     std::vector<PlaylistClip> clips_;
+
+    bool dropPreviewActive_ = false;
+    int dropPreviewTrack_ = 0;
+    int64_t dropPreviewTick_ = 0;
+    int dropPreviewCount_ = 0;
+
+    uint32_t draggingClipId_ = 0;
+    int dragOrigTrack_ = 0;
+    int64_t dragOrigTick_ = 0;
+    int64_t dragDurationTicks_ = kTicksPerBar;
+    int64_t dragGrabOffsetTicks_ = 0;
+    juce::Point<int> dragPressPos_{};
+    bool dragMoved_ = false;
+    int dragPreviewTrack_ = 0;
+    int64_t dragPreviewTick_ = 0;
 };
 
 } // namespace leeos

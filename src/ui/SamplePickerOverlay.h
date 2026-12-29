@@ -55,6 +55,7 @@ private:
 
     Callbacks callbacks_;
     SamplePickerMode mode_ = SamplePickerMode::Fuzzy;
+    SamplePickerTargetKind targetKind_ = SamplePickerTargetKind::Channel;
     std::string targetChannelLabel_ = "Ch 1";
     std::string fuzzyQuery_;
     std::string treeDir_;

@@ -56,10 +56,10 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 
 ### Fuzzy Palette (`/`) & Browser (`gb`)
 - Press **`/`** in `NORMAL` mode to search across **Actions**, **Plugins**, **Parameters**, and **Samples**. Press `Enter` to run, `Esc` to close.
-- Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Use `j`/`k` to move.
+- Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Use `j`/`k` to move, or drag audio items directly onto the **Channel Rack** or **Playlist** (`4 px` drag threshold; clicking without dragging still activates the item).
 
 ### Sample Picker (`gf`) & Clipboard
-- Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Enter` / `Ctrl-Enter` / `Shift-Enter` load, load and stay open, or load into a new channel; `Ctrl-o` opens the native OS file dialog; `Esc` closes. Details in [Make a Beat](make-a-beat.md).
+- Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). It is context-aware: it targets the focused **Channel Rack** channel by default, or the focused **Playlist** track & bar (`Master` routing) when the Playlist is focused (`Enter` / `Ctrl-Enter` / `Shift-Enter` drop Audio clips; `Ctrl-o` opens the native OS file dialog). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Esc` closes. Details in [Make a Beat](make-a-beat.md) and [Arrange a Song](arrange-a-song.md).
 - Library roots persist across sessions. Add one with **`Ctrl-b`** in `TREE` mode or `:roots add <dir>`; the Browser pane (`gb`) shows them too.
 - **`Ctrl-v`** pastes clipboard text into `COMMAND`, `PALETTE`, and `PICKER` prompts. `file://` links are decoded and spaced paths are auto-quoted in the Command Bar.
 

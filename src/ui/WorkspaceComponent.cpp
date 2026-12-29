@@ -362,14 +362,14 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 
     if (auto pickReq = state_.consumeSamplePickerRequest())
     {
-        openSamplePickerModal(pickReq->targetChannel);
+        openSamplePickerModal(pickReq->targetChannel, pickReq->forPlaylist, pickReq->playlistTrack, pickReq->playlistTick);
     }
     if (auto dlgReq = state_.consumeFileDialogRequest())
     {
         if (dlgReq->pickDirectory)
             launchOsFolderDialog();
         else
-            launchOsAudioFileDialog(dlgReq->targetChannel);
+            launchOsAudioFileDialog(dlgReq->targetChannel, dlgReq->forPlaylist, dlgReq->playlistTrack, dlgReq->playlistTick);
     }
 
     refreshViews();
@@ -453,6 +453,21 @@ void WorkspaceComponent::simulatePianoRollClick(int64_t tick, int midiNote)
 void WorkspaceComponent::simulatePlaylistClick(int trackIndex, int64_t startTick)
 {
     playlistPane_.simulateClipClick(trackIndex, startTick);
+}
+
+void WorkspaceComponent::simulatePlaylistFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick)
+{
+    playlistPane_.simulateFileDrop(paths, trackIndex, startTick);
+}
+
+void WorkspaceComponent::simulateChannelRackFileDrop(const std::vector<std::string>& paths, int targetRow)
+{
+    channelRackPane_.simulateFileDrop(paths, targetRow);
+}
+
+void WorkspaceComponent::simulatePlaylistClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick)
+{
+    playlistPane_.simulateClipDrag(clipId, newTrack, newStartTick);
 }
 
 bool WorkspaceComponent::activateFuzzyPaletteSelection()
@@ -557,14 +572,38 @@ std::string WorkspaceComponent::formatTargetChannelLabel(int ch) const
     return "Ch " + std::to_string(idx + 1);
 }
 
-void WorkspaceComponent::openSamplePickerModal(int targetChannel)
+std::string WorkspaceComponent::formatSamplePickerTargetLabel() const
+{
+    if (samplePickerModel_.targetKind() == SamplePickerTargetKind::Playlist)
+    {
+        const int trk = samplePickerModel_.targetPlaylistTrack() + 1;
+        const int64_t bar = samplePickerModel_.targetPlaylistTick() / kTicksPerBar + 1;
+        return "Playlist Trk " + std::to_string(trk) + " · Bar " + std::to_string(bar);
+    }
+    return formatTargetChannelLabel(samplePickerModel_.targetChannel());
+}
+
+void WorkspaceComponent::openSamplePickerModal(int targetChannel, bool forPlaylist, int playlistTrack, int64_t playlistTick)
 {
     const int ch = std::clamp(targetChannel, 0, std::max(0, state_.channelCount() - 1));
     state_.pollLibraryIndex();
-    samplePickerModel_.open(ch,
-                            state_.libraryRoots(),
-                            state_.sampleLibraryIndex().snapshot(),
-                            state_.browserDirectory());
+    if (forPlaylist)
+    {
+        samplePickerModel_.openForPlaylist(
+            playlistTrack,
+            playlistTick,
+            state_.libraryRoots(),
+            state_.sampleLibraryIndex().snapshot(),
+            state_.browserDirectory());
+    }
+    else
+    {
+        samplePickerModel_.open(
+            ch,
+            state_.libraryRoots(),
+            state_.sampleLibraryIndex().snapshot(),
+            state_.browserDirectory());
+    }
     router_.openSamplePicker();
     samplePickerOverlay_.setVisible(true);
     samplePickerOverlay_.toFront(false);
@@ -619,14 +658,21 @@ void WorkspaceComponent::handleSamplePickerResult(const SamplePickerKeyResult& r
     if (res.triggerAudition)
         triggerSamplePickerPreview(true);
     if (res.openOsFileDialog)
-        launchOsAudioFileDialog(samplePickerModel_.targetChannel());
+    {
+        const bool forPl = (samplePickerModel_.targetKind() == SamplePickerTargetKind::Playlist);
+        launchOsAudioFileDialog(
+            samplePickerModel_.targetChannel(),
+            forPl,
+            samplePickerModel_.targetPlaylistTrack(),
+            samplePickerModel_.targetPlaylistTick());
+    }
     if (res.openOsFolderDialog)
         launchOsFolderDialog();
     if (res.closeModal)
         closeSamplePickerModal(res.stopAudition);
 }
 
-void WorkspaceComponent::launchOsAudioFileDialog(int targetChannel)
+void WorkspaceComponent::launchOsAudioFileDialog(int targetChannel, bool forPlaylist, int playlistTrack, int64_t playlistTick)
 {
     if (!fileDialogBackend_ || fileDialogBackend_->isActive())
         return;
@@ -636,12 +682,15 @@ void WorkspaceComponent::launchOsAudioFileDialog(int targetChannel)
         : (!state_.libraryRoots().empty() ? state_.libraryRoots().front() : state_.browserDirectory());
 
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
-    fileDialogBackend_->openAudioFile(initialDir, [safeThis, targetChannel](std::optional<std::string> path) {
+    fileDialogBackend_->openAudioFile(initialDir, [safeThis, targetChannel, forPlaylist, playlistTrack, playlistTick](std::optional<std::string> path) {
         if (safeThis == nullptr)
             return;
         if (path.has_value() && !path->empty())
         {
-            safeThis->dispatchCommand(cmd::LoadSample{targetChannel, *path});
+            if (forPlaylist)
+                safeThis->dispatchCommand(cmd::AddAudioClip{playlistTrack, playlistTick, *path, kMasterNodeId});
+            else
+                safeThis->dispatchCommand(cmd::LoadSample{targetChannel, *path});
             safeThis->closeSamplePickerModal(true);
         }
         if (safeThis->isShowing())
@@ -748,7 +797,7 @@ void WorkspaceComponent::refreshViews()
         samplePickerModel_.ensureVisible(12);
         samplePickerOverlay_.setViewData(
             samplePickerModel_,
-            formatTargetChannelLabel(samplePickerModel_.targetChannel()),
+            formatSamplePickerTargetLabel(),
             engine_.telemetry().auditionProgress.load(std::memory_order_relaxed));
         samplePickerOverlay_.setVisible(true);
         samplePickerOverlay_.toFront(false);

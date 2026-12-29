@@ -72,6 +72,9 @@ Press **`ga`** in `NORMAL` mode (or run `:playlist`) to toggle and focus the doc
 | `<` / `>` | Shrink / extend clip duration by 1 Playlist snap | Yes |
 | `p` | Paste yanked Playlist clips at the cursor | Yes |
 | `v` | Enter **`VISUAL`** mode to select a block of clips across tracks & bars | No |
+| `gf` | Open the floating **Sample Picker** targeting the focused Playlist track & bar | No |
+| Mouse drag (clip) | Move an existing clip across tracks & snapped bars (`4 px` threshold, grab-offset preserved, undoable) | No |
+| Mouse drop (OS / Browser) | Drop supported audio files (`.wav`, `.aiff`, `.flac`, `.ogg`) onto any track & snapped bar (multi-file stacks tracks) | No |
 
 ### Playlist `VISUAL` Mode Operators
 
@@ -98,15 +101,38 @@ Example:
 :clip pat 1 5 2 1     # Place Pattern 2 on Track 1, Bar 5
 ```
 
-### B. Audio Clips (`:clip audio`)
-Places a decoded audio file (WAV, AIFF, FLAC, OGG) directly onto a Playlist track and routes it to any mixer insert (`ins1..ins16` or `master`, default `ins1`).
+### B. Audio Clips (`:clip audio`, Drag-and-Drop & `gf`)
+Places an audio file (WAV, AIFF, FLAC, OGG) directly onto a Playlist track and routes it to any mixer insert (`master` or `ins1..ins16`, defaulting to **`master` (`0`)** to match FL Studio).
+
 ```text
-:clip audio <track 1..16> <bar 1..999> <path> [ins1..ins16 | master]
+:clip audio <track 1..16> <bar 1..999> <path> [master | ins1..ins16]
 ```
 Example:
 ```text
-:clip audio 2 1 /path/to/breakbeat_128.wav ins5
+:clip audio 2 1 /path/to/breakbeat_128.wav
 :clip audio 3 5 "/home/user/vocals/hook.wav" ins6
+```
+
+**Three interactive drop paths (all route to `Master` by default):**
+1. **External OS drag-and-drop:** Drag one or more supported audio files from a GUI file manager directly onto the Playlist grid. A ghost preview snaps to the current Playlist grid, and multiple dropped files stack across consecutive tracks.
+2. **Internal Browser drag-and-drop:** Drag an audio file from the docked **Browser** pane (`gb`) straight onto the Playlist grid (`4 px` drag threshold; clicking without dragging still activates the item).
+3. **Context-aware Sample Picker (`gf` / `:pick`):** When the Playlist is focused, `gf`, `:pick`, and `:pick os` (`Ctrl-o`) target the Playlist cursor (`-> Playlist Trk N · Bar B`):
+   - `Enter`: Drop clip at cursor & close
+   - `Ctrl-Enter`: Drop clip, advance to next track, & stay open
+   - `Shift-Enter`: Drop clip on next track & close
+
+> **Async Decode & Waveforms:** Dropped and `:clip audio` clips insert an immediate placeholder (`[Loading...]`) and decode asynchronously off the UI thread while preserving `clipId`. Once decoded, the clip resizes to its true sample duration (unless manually resized) and renders a normalized 64-bin waveform inside the clip body.
+
+> **Linux Terminal File Managers:** Terminal file managers (`yazi`, `lf`, etc.) cannot emit X11 XDND file drops. Use `gf`, `Ctrl-v` clipboard paste, or `Ctrl-o` native OS file dialog instead.
+
+```mermaid
+flowchart LR
+    OS["OS GUI File Manager<br/>(XDND / FileDragAndDropTarget)"] -->|"drop 1+ files"| PL["PlaylistPane<br/>(Snap Ghost + Track Stack)"]
+    BR["BrowserPane (gb)<br/>(leeos_audio: drag)"] -->|"internal drag"| PL
+    GF["Sample Picker (gf / Ctrl-o)<br/>(Playlist target)"] -->|"Enter / Ctrl-Enter / Shift-Enter"| PL
+    PL -->|"cmd::AddAudioClip (Master 0)"| PS["ProjectState<br/>(Placeholder clipId)"]
+    PS -->|"loadAudioClipAsync"| SL["SampleLoader<br/>(64-bin peaks + duration)"]
+    SL -->|"pollSampleLoader"| PS
 ```
 
 ### C. Automation Clips (`:auto` and `:auto pan`)
@@ -160,7 +186,7 @@ LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretch
 
 > **Under the Hood:** Whenever you edit the Playlist, LeeOsDAW compiles an immutable `CompiledPlaylistPlan` off the audio thread—pre-allocating every clip's `StftStretcher` buffers—and swaps it lock-free into `AudioEngine`. Live playback stays 100% glitch-free.
 
-> **Deferred FL-Parity Items:** The following are intentionally out of scope for the current pass and planned separately: sidechain routing into real CLAP/VST3/LV2 plugins, sample-accurate and plugin-parameter automation, mouse drag/move of Playlist clips, swing/metronome/loop-region transport controls, and a per-step Graph Editor.
+> **Deferred FL-Parity Items:** The following are intentionally out of scope for the current pass and planned separately: sidechain routing into real CLAP/VST3/LV2 plugins, sample-accurate and plugin-parameter automation, swing/metronome/loop-region transport controls, and a per-step Graph Editor.
 
 ---
 

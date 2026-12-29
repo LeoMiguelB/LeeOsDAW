@@ -513,7 +513,14 @@ struct AddAudioClip
     int trackIndex = 0;
     int64_t startTick = 0;
     std::string samplePath;
-    int targetInsert = 1;
+    int targetInsert = kMasterNodeId;
+};
+
+struct MovePlaylistClip
+{
+    uint32_t clipId = 0;
+    int newTrack = 0;
+    int64_t newStartTick = 0;
 };
 
 struct AddAutomationClip
@@ -678,12 +685,18 @@ struct OpenSamplePicker
     int targetChannel = 0;
     bool useFocusedChannel = true;
     bool openOsDialog = false;
+    bool forPlaylist = false;
+    int playlistTrack = 0;
+    int64_t playlistTick = 0;
 };
 
 struct OpenFileDialog
 {
     int targetChannel = 0;
     bool pickDirectory = false;
+    bool forPlaylist = false;
+    int playlistTrack = 0;
+    int64_t playlistTick = 0;
 };
 
 struct AddLibraryRoot
@@ -773,6 +786,7 @@ using ProjectCommand = std::variant<
     cmd::TogglePlaylist,
     cmd::TogglePlaylistClip,
     cmd::AddAudioClip,
+    cmd::MovePlaylistClip,
     cmd::AddAutomationClip,
     cmd::SetClipStretch,
     cmd::MutePlaylistClip,

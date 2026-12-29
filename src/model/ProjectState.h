@@ -175,6 +175,9 @@ public:
     {
         int targetChannel = 0;
         bool openOsDialog = false;
+        bool forPlaylist = false;
+        int playlistTrack = 0;
+        int64_t playlistTick = 0;
     };
     std::optional<SamplePickerRequest> consumeSamplePickerRequest() noexcept
     {
@@ -187,6 +190,9 @@ public:
     {
         int targetChannel = 0;
         bool pickDirectory = false;
+        bool forPlaylist = false;
+        int playlistTrack = 0;
+        int64_t playlistTick = 0;
     };
     std::optional<FileDialogRequest> consumeFileDialogRequest() noexcept
     {

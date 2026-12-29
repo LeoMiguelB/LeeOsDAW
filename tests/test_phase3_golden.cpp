@@ -53,6 +53,7 @@ RenderedAudio runPhase3ReferenceSession(const std::vector<int>& blockSchedule)
 
     runner.sendExCommand("clip pat 1 1 1 2");
     runner.sendExCommand("clip audio 2 1 " + loopPath.string() + " ins2");
+    runner.pumpLoader();
     runner.sendExCommand("stretch 2 on 1.25 3 128");
     runner.sendExCommand("auto 3 1 2 ins5 0.4 0.9");
     runner.sendExCommand("mode song");

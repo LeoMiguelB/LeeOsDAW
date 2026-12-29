@@ -1,7 +1,7 @@
 ---
 title: Arrange a Song
 description: Build multiple patterns, switch between Pattern and Song mode, place Pattern/Audio/Automation clips, slice, mute, resize, and duplicate sections.
-keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, patclone, patdel, patrename, mode, ctrl-t, clip, audio clip, pattern clip, automation, auto, pan automation, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
+keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, patclone, patdel, patrename, mode, ctrl-t, clip, audio clip, drag and drop, drop audio, move clip, waveform, gf, pattern clip, automation, auto, pan automation, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
 ---
 
 # Arrange a Song
@@ -17,7 +17,8 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
 | Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` or `:clip pat <trk> <bar> <pat> [bars]` |
-| Place Audio clip | Anywhere (`COMMAND`) | `:clip audio <trk> <bar> <path> [ins]` |
+| Place Audio clip | Playlist or `COMMAND` | Drag-and-drop (OS/Browser), `gf` / `:pick`, or `:clip audio <trk> <bar> <path> [master\|ins]` |
+| Move existing clip | Playlist (mouse) | Drag clip (`4 px` threshold, snaps with grab offset, undoable) |
 | Add fade / pan automation ramp | Anywhere (`COMMAND`) | `:auto [pan] <trk> <bar> <bars> <target> <start> <end>` |
 | Slice clip at cursor | Playlist (`NORMAL`) | `S` (`Shift+s`) |
 | Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` |
@@ -49,10 +50,15 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
    ```
 
 ### 3. Add Audio clips & Automation ramps
-- **Audio clip** (routed to a mixer insert, default `ins1`):
-  ```text
-  :clip audio 2 1 /path/to/drum_loop.wav ins5
-  ```
+- **Audio clip** (routed to **`Master` (`0`)** by default; async decode with `[Loading...]` placeholder and 64-bin normalized waveform):
+  - **OS file manager drag-and-drop:** Drag one or more audio files onto the Playlist grid (multi-file drops stack across consecutive tracks with snap-aligned ghost previews). Note: terminal file managers (`yazi`, `lf`) cannot emit X11 XDND drops — use `gf`, `Ctrl-v`, or `Ctrl-o` instead.
+  - **Browser drag-and-drop:** Drag any audio item from the docked Browser (`gb`) onto the Playlist.
+  - **Context-aware Sample Picker (`gf` / `:pick`):** With the Playlist focused, `gf` targets the Playlist cursor (`Enter` drops & closes, `Ctrl-Enter` drops & advances track while staying open, `Shift-Enter` drops on next track & closes, `Ctrl-o` opens the native OS file dialog).
+  - **Ex command:**
+    ```text
+    :clip audio 2 1 /path/to/drum_loop.wav        # routes to Master (0)
+    :clip audio 3 5 /path/to/vocal.wav ins5       # explicit insert routing
+    ```
 - **Automation clip** (linear gain ramp by default, or pan ramp with `pan`; values `0.0` to `1.0`, `0.5` = center pan):
   ```text
   :auto 4 1 4 ins5 0.0 1.0      # 4-bar fade-in on Insert 5
@@ -60,7 +66,8 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
   :auto pan 4 1 4 ins5 0.0 1.0  # 4-bar pan sweep left-to-right on Insert 5
   ```
 
-### 4. Edit clips: slice, mute, resize & duplicate
+### 4. Edit clips: move, slice, mute, resize & duplicate
+- **Move a clip with the mouse:** Drag any Pattern, Audio, or Automation clip (`4 px` threshold) to reposition it across tracks and snapped bars with grab-offset preservation and a yellow ghost outline (`u` undoes). Clicking a clip without dragging selects it without deleting.
 - **Slice (chop) a clip:** Move the cursor where you want the cut (adjust snap with `gs` or `:snap pl 1/2` for mid-bar cuts) and press **`S`** (`Shift+s`).
 - **Mute a clip:** Press **`m`** to mute/unmute the clip under the cursor.
 - **Resize a clip:** Press **`[count]<`** / **`[count]>`** to shorten or prolong by Playlist snap units.

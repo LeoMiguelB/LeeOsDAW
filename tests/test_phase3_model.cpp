@@ -133,7 +133,12 @@ TEST_CASE("CommandParser and ModalInputRouter Phase 3 grammar and 100,000-keystr
     REQUIRE(std::holds_alternative<cmd::SetTransportMode>(*CommandParser::parse(":mode song").command));
     REQUIRE(std::holds_alternative<cmd::TogglePlaylist>(*CommandParser::parse(":playlist").command));
     REQUIRE(std::holds_alternative<cmd::TogglePlaylistClip>(*CommandParser::parse(":clip pat 1 1 2 4").command));
-    REQUIRE(std::holds_alternative<cmd::AddAudioClip>(*CommandParser::parse(":clip audio 2 1 /tmp/a.wav ins3").command));
+    const auto audioDefault = CommandParser::parse(":clip audio 2 1 /tmp/a.wav");
+    REQUIRE(audioDefault.ok());
+    REQUIRE(std::get<cmd::AddAudioClip>(*audioDefault.command).targetInsert == kMasterNodeId);
+    const auto audioExplicit = CommandParser::parse(":clip audio 2 1 /tmp/a.wav ins3");
+    REQUIRE(audioExplicit.ok());
+    REQUIRE(std::get<cmd::AddAudioClip>(*audioExplicit.command).targetInsert == 3);
     REQUIRE(std::holds_alternative<cmd::AddAutomationClip>(*CommandParser::parse(":auto 3 1 4 ins1 0.0 1.0").command));
     REQUIRE(std::holds_alternative<cmd::SetClipStretch>(*CommandParser::parse(":stretch 1 on 1.5 7 120").command));
     REQUIRE(std::holds_alternative<cmd::AddMixerSend>(*CommandParser::parse(":send ins1 ins5 -6 pre").command));

@@ -807,4 +807,40 @@ TEST_CASE("Clipboard sanitization, prompt editing, Ctrl guard, and Sample Picker
     auto rmRoot = CommandParser::parse(":roots rm 2");
     REQUIRE(rmRoot.ok());
     REQUIRE(std::get<cmd::RemoveLibraryRoot>(*rmRoot.command).index == 1);
+
+    // Context-aware gf, :pick, and :pick os from focused Playlist carry track & tick
+    ctx.playlistVisible = true;
+    router.syncFocusAndCursor(FocusedPane::Playlist, CursorPos{0, 0, 1, 0, 60, 0, 0, 3, kTicksPerBar * 2}, ctx);
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto plGf = router.handleKey(KeyInput{'f'}, ctx);
+    REQUIRE(router.mode() == InputMode::SamplePicker);
+    REQUIRE(plGf.size() == 1);
+    const auto& gfOpen = std::get<cmd::OpenSamplePicker>(plGf[0]);
+    REQUIRE(gfOpen.forPlaylist);
+    REQUIRE(gfOpen.playlistTrack == 3);
+    REQUIRE(gfOpen.playlistTick == kTicksPerBar * 2);
+    router.handleKey(kEsc(), ctx);
+
+    router.handleKey(KeyInput{':'}, ctx);
+    for (char c : std::string("pick"))
+        router.handleKey(KeyInput{c}, ctx);
+    auto plPick = router.handleKey(kEnter(), ctx);
+    REQUIRE(plPick.size() == 1);
+    const auto& pickOpen = std::get<cmd::OpenSamplePicker>(plPick[0]);
+    REQUIRE(pickOpen.forPlaylist);
+    REQUIRE(pickOpen.playlistTrack == 3);
+    REQUIRE(pickOpen.playlistTick == kTicksPerBar * 2);
+    REQUIRE_FALSE(pickOpen.openOsDialog);
+    router.handleKey(kEsc(), ctx);
+
+    router.handleKey(KeyInput{':'}, ctx);
+    for (char c : std::string("pick os"))
+        router.handleKey(KeyInput{c}, ctx);
+    auto plPickOs = router.handleKey(kEnter(), ctx);
+    REQUIRE(plPickOs.size() == 1);
+    const auto& pickOsDialog = std::get<cmd::OpenFileDialog>(plPickOs[0]);
+    REQUIRE(pickOsDialog.forPlaylist);
+    REQUIRE_FALSE(pickOsDialog.pickDirectory);
+    REQUIRE(pickOsDialog.playlistTrack == 3);
+    REQUIRE(pickOsDialog.playlistTick == kTicksPerBar * 2);
 }

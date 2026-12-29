@@ -59,6 +59,21 @@ struct SamplePreviewResult
     }
 };
 
+struct AudioClipLoadResult
+{
+    uint32_t clipId = 0;
+    std::string path;
+    std::shared_ptr<const SampleData> data;
+    std::array<float, SamplePreviewInfo::kWaveformBins> waveformPeaks{};
+    double durationSeconds = 0.0;
+    std::string error;
+
+    bool ok() const noexcept
+    {
+        return data != nullptr && error.empty();
+    }
+};
+
 class ISampleDecodeExecutor
 {
 public:
@@ -110,11 +125,14 @@ public:
     static SampleLoadResult decodeFileSync(const std::string& path);
     static SamplePreviewInfo buildPreviewInfo(const std::string& path, const SampleData& sample);
     static SamplePreviewResult decodePreviewSync(uint64_t requestId, const std::string& path);
+    static AudioClipLoadResult decodeAudioClipSync(uint32_t clipId, const std::string& path);
 
     void loadAsync(int channelIndex, const std::string& path);
     std::vector<SampleLoadResult> drainCompleted();
     void loadPreviewAsync(uint64_t requestId, const std::string& path);
     std::vector<SamplePreviewResult> drainCompletedPreviews();
+    void loadAudioClipAsync(uint32_t clipId, const std::string& path);
+    std::vector<AudioClipLoadResult> drainCompletedAudioClips();
     void pumpExecutor();
 
 private:
@@ -123,6 +141,8 @@ private:
     std::vector<SampleLoadResult> completed_;
     std::mutex previewMutex_;
     std::vector<SamplePreviewResult> completedPreviews_;
+    std::mutex audioClipMutex_;
+    std::vector<AudioClipLoadResult> completedAudioClips_;
 };
 
 } // namespace leeos

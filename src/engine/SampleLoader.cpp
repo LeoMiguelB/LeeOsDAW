@@ -239,6 +239,43 @@ std::vector<SamplePreviewResult> SampleLoader::drainCompletedPreviews()
     return out;
 }
 
+AudioClipLoadResult SampleLoader::decodeAudioClipSync(uint32_t clipId, const std::string& path)
+{
+    AudioClipLoadResult out;
+    out.clipId = clipId;
+    out.path = path;
+
+    SampleLoadResult loaded = decodeFileSync(path);
+    if (!loaded.ok())
+    {
+        out.error = std::move(loaded.error);
+        return out;
+    }
+
+    const SamplePreviewInfo info = buildPreviewInfo(path, *loaded.data);
+    out.waveformPeaks = info.waveformPeaks;
+    out.durationSeconds = info.durationSeconds;
+    out.data = std::move(loaded.data);
+    return out;
+}
+
+void SampleLoader::loadAudioClipAsync(uint32_t clipId, const std::string& path)
+{
+    executor_->submit([this, clipId, path]() {
+        AudioClipLoadResult res = decodeAudioClipSync(clipId, path);
+        std::lock_guard<std::mutex> lock(audioClipMutex_);
+        completedAudioClips_.push_back(std::move(res));
+    });
+}
+
+std::vector<AudioClipLoadResult> SampleLoader::drainCompletedAudioClips()
+{
+    std::lock_guard<std::mutex> lock(audioClipMutex_);
+    auto out = std::move(completedAudioClips_);
+    completedAudioClips_.clear();
+    return out;
+}
+
 void SampleLoader::pumpExecutor()
 {
     executor_->pump();

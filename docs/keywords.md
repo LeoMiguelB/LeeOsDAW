@@ -19,7 +19,9 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `add` | `:add [name]` — create a new channel (up to 32) | [Make a Beat](workflows/make-a-beat.md) |
 | `arm` | `:arm ins1..ins16` / `:arm off` — arm mixer insert for recording | [Record & Export](workflows/record-and-export.md) |
 | `arrange` / `arrangement` | Song Playlist timeline (`ga`, `:playlist`, `Ctrl-t`) | [Arrange a Song](workflows/arrange-a-song.md) |
-| `audio clip` | `:clip audio <track> <bar> <path> [ins]` | [Arrange a Song](workflows/arrange-a-song.md) |
+| `audio clip` | `:clip audio <trk> <bar> <path> [master\|ins]` (defaults to `master`), OS/Browser drag-and-drop, or `gf` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |
+| `drag and drop` / `drop audio` | Drop `.wav`/`.aiff`/`.flac`/`.ogg` from OS or Browser (`gb`) onto **Playlist** (stacks tracks) or **Channel Rack** (replace/append row) | [Arrange a Song](workflows/arrange-a-song.md), [Make a Beat](workflows/make-a-beat.md) |
+| `move clip` / `drag clip` | Mouse-drag existing Playlist clips (`4 px` threshold, grab-offset preserved, undoable `cmd::MovePlaylistClip`) | [Arrange a Song](workflows/arrange-a-song.md) |
 | `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `bounce` / `export` / `render` | `:export <path> [32f\|16b]` | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
@@ -54,8 +56,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `instrument` / `synth` | `:plugin <ch> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `length` / `duration` / `resize` / `prolong` / `shorten` | `<` / `>` (also bulk resize in `VISUAL` mode) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `load` / `sample` | `gf` picker, `:load [ch] [path]` (WAV, AIFF, FLAC, OGG); `:load!` opens the OS dialog | [Make a Beat](workflows/make-a-beat.md) |
-| `picker` / `pick` / `gf` / `find sample` | `gf`, `:pick [ch\|os]`, `:samples` — floating Sample Picker (`FUZZY` / `TREE`) | [Make a Beat](workflows/make-a-beat.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
-| `audition` / `preview` / `waveform` | `Ctrl-Space` (or `Space` in `TREE`), `Ctrl-a` auto-audition in the picker | [Make a Beat](workflows/make-a-beat.md) |
+| `picker` / `pick` / `gf` / `find sample` | `gf`, `:pick [ch\|os]`, `:samples` — floating Sample Picker (`FUZZY` / `TREE`), context-aware for **Channel Rack** and **Playlist** | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `audition` / `preview` / `waveform` | Picker preview (`Ctrl-Space`, `Space` in `TREE`, `Ctrl-a`) + 64-bin normalized waveforms inside async Playlist Audio clips | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `roots` / `library` / `bookmark` | `:roots [list\|add <dir>\|rm <n>]`, `Ctrl-b`, `Ctrl-0..9` in the picker | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `paste` / `clipboard` / `ctrl-v` | `Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert` in `COMMAND`, `PALETTE`, `PICKER`; `Ctrl-u` clear, `Ctrl-w` delete word | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Make a Beat](workflows/make-a-beat.md) |
 | `file dialog` / `os dialog` / `file explorer` | `Ctrl-o` in the picker, `:load!`, `:pick os` | [Make a Beat](workflows/make-a-beat.md) |

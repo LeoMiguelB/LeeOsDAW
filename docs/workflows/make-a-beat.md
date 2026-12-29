@@ -10,20 +10,21 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 
 ## Quick Path
 
-| Task | Where | Keys / Command |
-| :--- | :--- | :--- |
-| Add a channel | Anywhere (`COMMAND`) | `:add [name]` |
-| Rename a channel | Channel Rack (`NORMAL`) | `R` or `:rename [ch] <name>` |
-| Pick a sample (fuzzy / tree, with audition) | Channel Rack (`NORMAL`) | `gf`, `:pick`, or `:load` (no path) |
-| Load a sample by path | Anywhere (`COMMAND`) | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG); paste with `Ctrl-v` |
-| Use the OS file dialog | Anywhere | `:load!` or `Ctrl-o` inside the picker |
-| Toggle one step | Channel Rack (`NORMAL`) | `Enter` (or click step) |
-| Fill steps with a preset (FL-style) | Channel Rack (`NORMAL`) | `F` (every 2), `3F` (every 3), right-click row, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` |
-| Rapid step entry | Channel Rack (`INSERT`) | `i`, then `Space` / `Enter` |
-| Set pattern length | Anywhere (`COMMAND`) | `:steps <1..64>` (default `16`) |
-| Choke overlapping 808s | Channel Rack (`NORMAL`) | `c`, `C` button, or `:cutself <ch> on` |
-| Transpose sampler channel pitch | Anywhere (`COMMAND`) | `:pitch [<ch>] <-48..48>` (semitones; undoable) |
-| Toggle step grid / PR preview | Channel Rack (`NORMAL`) | `gv` or `:stepview` |
+| Task                                        | Where                   | Keys / Command                                                                                     |
+| :------------------------------------------ | :---------------------- | :------------------------------------------------------------------------------------------------- |
+| Add a channel                               | Anywhere (`COMMAND`)    | `:add [name]`                                                                                      |
+| Rename a channel                            | Channel Rack (`NORMAL`) | `R` or `:rename [ch] <name>`                                                                       |
+| Pick a sample (fuzzy / tree, with audition) | Channel Rack (`NORMAL`) | `gf`, `:pick`, or `:load` (no path)                                                                |
+| Load a sample by path                       | Anywhere (`COMMAND`)    | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG); paste with `Ctrl-v`                                    |
+| Use the OS file dialog                      | Anywhere                | `:load!` or `Ctrl-o` inside the picker                                                             |
+| Drop audio onto a channel or new row        | Channel Rack (mouse)    | Drag from OS or Browser (`gb`) onto a row (replace) or below the last row (new channel)            |
+| Toggle one step                             | Channel Rack (`NORMAL`) | `Enter` (or click step)                                                                            |
+| Fill steps with a preset (FL-style)         | Channel Rack (`NORMAL`) | `F` (every 2), `3F` (every 3), right-click row, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` |
+| Rapid step entry                            | Channel Rack (`INSERT`) | `i`, then `Space` / `Enter`                                                                        |
+| Set pattern length                          | Anywhere (`COMMAND`)    | `:steps <1..64>` (default `16`)                                                                    |
+| Choke overlapping 808s                      | Channel Rack (`NORMAL`) | `c`, `C` button, or `:cutself <ch> on`                                                             |
+| Transpose sampler channel pitch             | Anywhere (`COMMAND`)    | `:pitch [<ch>] <-48..48>` (semitones; undoable)                                                    |
+| Toggle step grid / PR preview               | Channel Rack (`NORMAL`) | `gv` or `:stepview`                                                                                |
 
 ---
 
@@ -36,6 +37,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 - **`Enter`** loads into the focused channel and closes; **`Ctrl-Enter`** loads and stays open; **`Shift-Enter`** creates a new channel named after the file.
 - **`Ctrl-0`..`Ctrl-9`** switch library root; **`Ctrl-b`** bookmarks the current folder (`:roots add <dir>` also works).
 - **`Ctrl-o`** (or `:load!`) opens the native OS file dialog instead. **`Ctrl-v`** pastes a file or folder path to jump straight to it.
+- **Drag-and-drop:** Drag supported audio files (`.wav`, `.aiff`, `.flac`, `.ogg`) from a GUI file manager or the docked Browser (`gb`) onto a Channel Rack row to replace its sample, or below the last row (`+ Drop to create new channel`) to append a new channel named from the file stem.
 
 **By path:**
 1. Press `:` to open the Command Bar (`Ctrl-v` pastes from the clipboard; `Ctrl-u` clears the line, `Ctrl-w` deletes a word).

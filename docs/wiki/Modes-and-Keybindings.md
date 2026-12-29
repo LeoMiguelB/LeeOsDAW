@@ -70,7 +70,7 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | Keys | Action |
 | :--- | :--- |
 | `gp` | Toggle and focus the **Piano Roll** pane for the active channel |
-| `gf` | Open the floating Neovim-style **Sample Picker** modal targeting the focused channel |
+| `gf` | Open the floating Neovim-style **Sample Picker** modal targeting the focused Channel Rack channel, or the focused **Playlist** track & bar when Playlist is focused |
 | `gb` | Toggle and focus the docked **Browser** pane |
 | `ga` | Toggle and focus the docked **Playlist** (Arrangement) pane |
 | `go` | Open the pop-out native **Plugin Editor GUI** (worker-owned floating window when sandboxed; `Ctrl-Esc`/close returns focus) |
@@ -245,7 +245,10 @@ Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument t
 - **`Ctrl-o`:** Open the non-blocking native OS file dialog fallback
 - **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste a file or directory path to jump straight to it (or paste text into the query)
 - **`Ctrl-w` / `Ctrl-u`:** Delete previous word / clear query or filter
-- **`Enter` / `Ctrl-Enter` / `Shift-Enter`:** Load into target channel & close / load & stay open / create a new channel named from the file stem & load
+- **`Enter` / `Ctrl-Enter` / `Shift-Enter`:**
+  - **Channel target:** Load into target channel & close / load & stay open / create a new channel named from the file stem & load.
+  - **Playlist target (`gf` from focused Playlist):** Drop Audio clip at cursor routed to `Master` & close / drop clip, advance to next track & stay open / drop clip on next track & close.
+- **Playlist Mouse Drag-to-Move:** Drag any clip (`4 px` threshold) to move it across tracks and snapped bars with grab-offset preservation and undoable `cmd::MovePlaylistClip`; pure clicking a clip selects it without deleting.
 - **`Esc`:** Clear inline `TREE` filter first, or close the modal and stop audition
 
 ---

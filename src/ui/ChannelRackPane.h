@@ -13,7 +13,9 @@
 namespace leeos
 {
 
-class ChannelRackPane : public juce::Component
+class ChannelRackPane : public juce::Component,
+                        public juce::FileDragAndDropTarget,
+                        public juce::DragAndDropTarget
 {
 public:
     ChannelRackPane(std::function<void(const ProjectCommand&)> dispatchCommand,
@@ -26,11 +28,23 @@ public:
     void simulateStepClick(int channel, int step);
     void simulateMiniPreviewClick(int channel);
     void simulateFillSteps(int channel, int every, StepFillMode mode);
+    void simulateFileDrop(const std::vector<std::string>& paths, int targetRow);
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
 
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragMove(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    bool isInterestedInDragSource(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDragMove(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDragExit(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+    void itemDropped(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails) override;
+
 private:
+    int targetRowForY(int y) const noexcept;
     struct MiniNote
     {
         int64_t startTick = 0;
@@ -76,6 +90,7 @@ private:
     bool isPlaying_ = false;
     bool isFocused_ = true;
     bool stepViewOverride_ = false;
+    int dropHoverRow_ = -1;
     CursorPos cursor_{};
     VisualSelection visual_{};
 };

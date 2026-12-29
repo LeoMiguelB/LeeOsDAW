@@ -29,6 +29,7 @@ namespace leeos
 {
 
 class WorkspaceComponent : public juce::Component,
+                           public juce::DragAndDropContainer,
                            private juce::Timer
 {
 public:
@@ -61,6 +62,9 @@ public:
     void simulateMixerFaderDrag(int stripIndex, float gainDb);
     void simulatePianoRollClick(int64_t tick, int midiNote);
     void simulatePlaylistClick(int trackIndex, int64_t startTick);
+    void simulatePlaylistFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick);
+    void simulateChannelRackFileDrop(const std::vector<std::string>& paths, int targetRow);
+    void simulatePlaylistClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick);
     bool activateFuzzyPaletteSelection();
 
     void refreshViews();
@@ -81,13 +85,14 @@ private:
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
     void rebuildFuzzyEntries();
     void executeFuzzyEntry(const FuzzyEntry& entry);
-    void openSamplePickerModal(int targetChannel);
+    void openSamplePickerModal(int targetChannel, bool forPlaylist = false, int playlistTrack = 0, int64_t playlistTick = 0);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
     void triggerSamplePickerPreview(bool forceAudition);
-    void launchOsAudioFileDialog(int targetChannel);
+    void launchOsAudioFileDialog(int targetChannel, bool forPlaylist = false, int playlistTrack = 0, int64_t playlistTick = 0);
     void launchOsFolderDialog();
     std::string formatTargetChannelLabel(int ch) const;
+    std::string formatSamplePickerTargetLabel() const;
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
     void closePluginEditorWindow(IPluginNode* onlyIfMatching = nullptr);
 

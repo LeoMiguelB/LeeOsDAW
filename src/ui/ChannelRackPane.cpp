@@ -1,14 +1,41 @@
 #include "ui/ChannelRackPane.h"
+#include "model/SampleLibraryIndex.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 
 namespace leeos
 {
 namespace
 {
+
+constexpr const char* kBrowserAudioDragPrefix = "leeos_audio:";
+
+std::vector<std::string> filterRackAudioFiles(const juce::StringArray& files)
+{
+    std::vector<std::string> out;
+    for (const auto& f : files)
+    {
+        const std::string path = f.toStdString();
+        if (isSupportedAudioExtension(std::filesystem::path(path).extension().string()))
+            out.push_back(path);
+    }
+    return out;
+}
+
+std::string extractRackBrowserAudioPath(const juce::var& description)
+{
+    const juce::String desc = description.toString();
+    if (!desc.startsWith(kBrowserAudioDragPrefix))
+        return {};
+    const std::string path = desc.fromFirstOccurrenceOf(kBrowserAudioDragPrefix, false, false).toStdString();
+    if (!isSupportedAudioExtension(std::filesystem::path(path).extension().string()))
+        return {};
+    return path;
+}
 
 std::string formatDb(float db)
 {
@@ -326,8 +353,118 @@ void ChannelRackPane::paint(juce::Graphics& g)
         }
     }
 
+    if (dropHoverRow_ >= 0)
+    {
+        if (dropHoverRow_ < static_cast<int>(channels_.size()))
+        {
+            const auto hr = rowBounds(dropHoverRow_);
+            g.setColour(theme::kModePalette.withAlpha(0.18f));
+            g.fillRoundedRectangle(hr.toFloat(), 4.0f);
+            g.setColour(theme::kModePalette);
+            g.drawRoundedRectangle(hr.toFloat(), 4.0f, 2.0f);
+        }
+        else if (static_cast<int>(channels_.size()) < kMaxChannels)
+        {
+            const auto hr = rowBounds(static_cast<int>(channels_.size()));
+            g.setColour(theme::kModePalette.withAlpha(0.18f));
+            g.fillRoundedRectangle(hr.toFloat(), 4.0f);
+            g.setColour(theme::kModePalette);
+            g.drawRoundedRectangle(hr.toFloat(), 4.0f, 1.5f);
+            g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
+            g.drawText("+ Drop to create new channel", hr.reduced(10, 0), juce::Justification::centredLeft);
+        }
+    }
+
     g.setColour(isFocused_ ? theme::kBorderFocused : theme::kBorderUnfocused);
     g.drawRect(getLocalBounds(), isFocused_ ? 2 : 1);
+}
+
+int ChannelRackPane::targetRowForY(int y) const noexcept
+{
+    if (y < kHeaderHeight)
+        return 0;
+    const int row = (y - kHeaderHeight - kRowPadding) / (kRowHeight + kRowPadding);
+    return std::clamp(row, 0, static_cast<int>(channels_.size()));
+}
+
+void ChannelRackPane::simulateFileDrop(const std::vector<std::string>& paths, int targetRow)
+{
+    const int baseRow = std::max(0, targetRow);
+    int offset = 0;
+    for (const auto& p : paths)
+    {
+        if (!isSupportedAudioExtension(std::filesystem::path(p).extension().string()))
+            continue;
+        const int row = baseRow + offset;
+        if (dispatchCommand_)
+        {
+            if (row < static_cast<int>(channels_.size()))
+                dispatchCommand_(cmd::LoadSample{row, p});
+            else
+                dispatchCommand_(cmd::LoadSampleNewChannel{p});
+        }
+        ++offset;
+    }
+
+    if (offset > 0 && onSyncFocus_)
+    {
+        const int clampedCh = std::clamp(baseRow, 0, std::max(0, static_cast<int>(channels_.size()) - 1));
+        onSyncFocus_(FocusedPane::ChannelRack, CursorPos{clampedCh, cursor_.step, cursor_.mixerStrip});
+    }
+}
+
+bool ChannelRackPane::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return !filterRackAudioFiles(files).empty();
+}
+
+void ChannelRackPane::fileDragMove(const juce::StringArray& files, int, int y)
+{
+    dropHoverRow_ = filterRackAudioFiles(files).empty() ? -1 : targetRowForY(y);
+    repaint();
+}
+
+void ChannelRackPane::fileDragExit(const juce::StringArray&)
+{
+    dropHoverRow_ = -1;
+    repaint();
+}
+
+void ChannelRackPane::filesDropped(const juce::StringArray& files, int, int y)
+{
+    const auto audioPaths = filterRackAudioFiles(files);
+    const int row = targetRowForY(y);
+    dropHoverRow_ = -1;
+    if (!audioPaths.empty())
+        simulateFileDrop(audioPaths, row);
+    repaint();
+}
+
+bool ChannelRackPane::isInterestedInDragSource(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    return !extractRackBrowserAudioPath(dragSourceDetails.description).empty();
+}
+
+void ChannelRackPane::itemDragMove(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    dropHoverRow_ = targetRowForY(dragSourceDetails.localPosition.y);
+    repaint();
+}
+
+void ChannelRackPane::itemDragExit(const juce::DragAndDropTarget::SourceDetails&)
+{
+    dropHoverRow_ = -1;
+    repaint();
+}
+
+void ChannelRackPane::itemDropped(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    const std::string path = extractRackBrowserAudioPath(dragSourceDetails.description);
+    const int row = targetRowForY(dragSourceDetails.localPosition.y);
+    dropHoverRow_ = -1;
+    if (!path.empty())
+        simulateFileDrop({path}, row);
+    repaint();
 }
 
 void ChannelRackPane::mouseDown(const juce::MouseEvent& event)

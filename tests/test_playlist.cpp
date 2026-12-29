@@ -194,3 +194,55 @@ TEST_CASE("PlaylistModel resizeRange prolongs and shrinks highlighted clips with
     REQUIRE(pl.findClipById(id0)->durationTicks == 240);
     REQUIRE(pl.findClipById(id1)->durationTicks == 240);
 }
+
+TEST_CASE("PlaylistGridGeometry, snapDraggedClipTick, moveClip, and Master default routing", "[playlist][dnd]")
+{
+    PlaylistClip defaultClip;
+    REQUIRE(defaultClip.targetInsert == kMasterNodeId);
+
+    PlaylistGridGeometry geom;
+    geom.x = 120;
+    geom.y = 26;
+    geom.width = 800;
+    geom.height = 400;
+    geom.visibleTracks = 8;
+    geom.visibleBars = 8;
+
+    REQUIRE_FALSE(geom.pointToSlot(119, 50, kTicksPerBar).has_value());
+    REQUIRE_FALSE(geom.pointToSlot(920, 50, kTicksPerBar).has_value());
+    REQUIRE_FALSE(geom.pointToSlot(200, 25, kTicksPerBar).has_value());
+    REQUIRE_FALSE(geom.pointToSlot(200, 426, kTicksPerBar).has_value());
+
+    const auto slot = geom.pointToSlot(270, 126, kTicksPerBar); // x=150/800 => bar 1.5, y=100/400 => track 2
+    REQUIRE(slot.has_value());
+    REQUIRE(slot->trackIndex == 2);
+    REQUIRE(slot->startTick == kTicksPerBar);
+    REQUIRE(slot->rawTick == kTicksPerBar + kTicksPerBar / 2);
+
+    const auto halfBarSlot = geom.pointToSlot(270, 126, kTicksPerBar / 2);
+    REQUIRE(halfBarSlot.has_value());
+    REQUIRE(halfBarSlot->startTick == kTicksPerBar + kTicksPerBar / 2);
+
+    // Grab offset preserved and rounded to nearest snap grid unit, clamped at >= 0
+    REQUIRE(PlaylistGridGeometry::snapDraggedClipTick(kTicksPerBar * 2 + 1200, 1200, kTicksPerBar) == kTicksPerBar * 2);
+    REQUIRE(PlaylistGridGeometry::snapDraggedClipTick(100, 2000, kTicksPerBar) == 0);
+    REQUIRE(PlaylistGridGeometry::snapDraggedClipTick(kTicksPerBar + 1000, 0, kTicksPerBar / 2) == kTicksPerBar + kTicksPerBar / 2);
+
+    PlaylistModel pl;
+    PlaylistClip c;
+    c.kind = PlaylistClipKind::Audio;
+    c.trackIndex = 0;
+    c.startTick = 0;
+    c.durationTicks = kTicksPerBar;
+    const uint32_t id = pl.addClip(c);
+
+    REQUIRE(pl.moveClip(id, 3, kTicksPerBar * 2));
+    REQUIRE(pl.findClipById(id)->trackIndex == 3);
+    REQUIRE(pl.findClipById(id)->startTick == kTicksPerBar * 2);
+
+    REQUIRE(pl.moveClip(id, 999, -500));
+    REQUIRE(pl.findClipById(id)->trackIndex == kMaxPlaylistTracks - 1);
+    REQUIRE(pl.findClipById(id)->startTick == 0);
+
+    REQUIRE_FALSE(pl.moveClip(99999, 1, 0));
+}

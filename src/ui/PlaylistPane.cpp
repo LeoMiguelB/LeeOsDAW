@@ -1,11 +1,43 @@
 #include "ui/PlaylistPane.h"
+#include "model/SampleLibraryIndex.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 namespace leeos
 {
+namespace
+{
+
+constexpr const char* kBrowserAudioDragPrefix = "leeos_audio:";
+
+std::vector<std::string> filterSupportedAudioFiles(const juce::StringArray& files)
+{
+    std::vector<std::string> out;
+    for (const auto& f : files)
+    {
+        const std::string path = f.toStdString();
+        const std::string ext = std::filesystem::path(path).extension().string();
+        if (isSupportedAudioExtension(ext))
+            out.push_back(path);
+    }
+    return out;
+}
+
+std::string extractBrowserAudioPath(const juce::var& description)
+{
+    const juce::String desc = description.toString();
+    if (!desc.startsWith(kBrowserAudioDragPrefix))
+        return {};
+    const std::string path = desc.fromFirstOccurrenceOf(kBrowserAudioDragPrefix, false, false).toStdString();
+    if (!isSupportedAudioExtension(std::filesystem::path(path).extension().string()))
+        return {};
+    return path;
+}
+
+} // namespace
 
 PlaylistPane::PlaylistPane(CommandCallback dispatchCommand, FocusSyncCallback onSyncFocus)
     : dispatchCommand_(std::move(dispatchCommand))
@@ -125,13 +157,64 @@ void PlaylistPane::paint(juce::Graphics& g)
         g.setColour(c.muted ? col.withAlpha(0.28f) : col.withAlpha(0.75f));
         g.fillRoundedRectangle(x, y, w, h, 3.0f);
 
+        if (c.kind == PlaylistClipKind::Audio && c.hasWaveformPeaks && w >= 12.0f && h >= 10.0f)
+        {
+            const int bins = static_cast<int>(c.waveformPeaks.size());
+            const float midY = y + h * 0.5f;
+            const float binW = std::max(1.0f, w / static_cast<float>(bins));
+            g.setColour(theme::kTextPrimary.withAlpha(c.muted ? 0.16f : 0.36f));
+            for (int b = 0; b < bins; ++b)
+            {
+                const float peak = std::clamp(c.waveformPeaks[static_cast<std::size_t>(b)], 0.0f, 1.0f);
+                const float halfH = std::max(0.75f, peak * (h * 0.42f));
+                const float bx = x + static_cast<float>(b) * binW;
+                if (bx >= x + w)
+                    break;
+                g.fillRect(bx, midY - halfH, std::max(1.0f, binW - 0.5f), halfH * 2.0f);
+            }
+        }
+
         g.setColour(theme::kTextPrimary);
         g.setFont(juce::FontOptions(10.5f));
-        const juce::String text = c.label.empty()
+        juce::String text = c.label.empty()
             ? (c.kind == PlaylistClipKind::Pattern ? ("Pat " + juce::String(c.patternIndex + 1)) : "Clip")
             : juce::String(c.label);
+        if (c.pendingDecode)
+            text = "[Loading...] " + text;
         g.drawText(text, static_cast<int>(x) + 4, static_cast<int>(y), static_cast<int>(w) - 6, static_cast<int>(h),
                    juce::Justification::centredLeft, true);
+    }
+
+    // Drop ghost preview (external OS or internal Browser drag)
+    if (dropPreviewActive_ && dropPreviewCount_ > 0)
+    {
+        const float gw = std::max(16.0f, static_cast<float>(std::max<int64_t>(kTicksPerBar, playlistSnapTicks_)) * pxPerTick);
+        for (int i = 0; i < dropPreviewCount_; ++i)
+        {
+            const int tr = dropPreviewTrack_ + i;
+            if (tr < 0 || tr >= kVisibleTracks)
+                continue;
+            const float gx = static_cast<float>(gridArea.getX()) + static_cast<float>(dropPreviewTick_) * pxPerTick;
+            const float gy = static_cast<float>(gridArea.getY()) + static_cast<float>(tr) * rowH + 2.0f;
+            const float gh = std::max(6.0f, rowH - 4.0f);
+            g.setColour(theme::kModePalette.withAlpha(0.28f));
+            g.fillRoundedRectangle(gx, gy, gw, gh, 3.0f);
+            g.setColour(theme::kModePalette);
+            g.drawRoundedRectangle(gx, gy, gw, gh, 3.0f, 1.5f);
+        }
+    }
+
+    // Drag-to-move ghost preview for existing clip
+    if (draggingClipId_ != 0 && dragMoved_ && dragPreviewTrack_ >= 0 && dragPreviewTrack_ < kVisibleTracks)
+    {
+        const float gx = static_cast<float>(gridArea.getX()) + static_cast<float>(dragPreviewTick_) * pxPerTick;
+        const float gw = std::max(8.0f, static_cast<float>(dragDurationTicks_) * pxPerTick - 2.0f);
+        const float gy = static_cast<float>(gridArea.getY()) + static_cast<float>(dragPreviewTrack_) * rowH + 2.0f;
+        const float gh = std::max(6.0f, rowH - 4.0f);
+        g.setColour(theme::kCursorBorder.withAlpha(0.24f));
+        g.fillRoundedRectangle(gx, gy, gw, gh, 3.0f);
+        g.setColour(theme::kCursorBorder);
+        g.drawRoundedRectangle(gx, gy, gw, gh, 3.0f, 1.5f);
     }
 
     // Vim cursor cell
@@ -162,24 +245,170 @@ void PlaylistPane::paint(juce::Graphics& g)
     g.drawRect(bounds, focused_ ? 2 : 1);
 }
 
-void PlaylistPane::mouseDown(const juce::MouseEvent& e)
+PlaylistGridGeometry PlaylistPane::currentGridGeometry() const noexcept
 {
     auto gridArea = getLocalBounds().withTrimmedTop(kHeaderHeight).reduced(4);
     gridArea.removeFromLeft(kTrackLabelWidth);
-    if (!gridArea.contains(e.getPosition()))
+    return PlaylistGridGeometry{
+        gridArea.getX(),
+        gridArea.getY(),
+        gridArea.getWidth(),
+        gridArea.getHeight(),
+        kVisibleTracks,
+        kVisibleBars};
+}
+
+void PlaylistPane::clearDropPreview() noexcept
+{
+    dropPreviewActive_ = false;
+    dropPreviewCount_ = 0;
+}
+
+void PlaylistPane::updateDropPreview(int x, int y, int fileCount)
+{
+    const auto slot = currentGridGeometry().pointToSlot(x, y, playlistSnapTicks_);
+    if (!slot.has_value() || fileCount <= 0)
+    {
+        clearDropPreview();
+    }
+    else
+    {
+        dropPreviewActive_ = true;
+        dropPreviewTrack_ = slot->trackIndex;
+        dropPreviewTick_ = slot->startTick;
+        dropPreviewCount_ = fileCount;
+    }
+    repaint();
+}
+
+void PlaylistPane::mouseDown(const juce::MouseEvent& e)
+{
+    draggingClipId_ = 0;
+    dragMoved_ = false;
+
+    const auto slot = currentGridGeometry().pointToSlot(e.x, e.y, playlistSnapTicks_);
+    if (!slot.has_value())
         return;
 
-    const float rowH = static_cast<float>(gridArea.getHeight()) / static_cast<float>(kVisibleTracks);
-    const int track = std::clamp(static_cast<int>(static_cast<float>(e.y - gridArea.getY()) / std::max(1.0f, rowH)),
-                                 0, kVisibleTracks - 1);
+    const PlaylistClip* hit = nullptr;
+    for (const auto& c : clips_)
+    {
+        if (c.trackIndex == slot->trackIndex
+            && slot->rawTick >= c.startTick
+            && slot->rawTick < c.startTick + c.durationTicks)
+        {
+            hit = &c;
+        }
+    }
 
-    const int64_t visibleTicks = static_cast<int64_t>(kVisibleBars) * kTicksPerBar;
-    const float relX = static_cast<float>(e.x - gridArea.getX()) / static_cast<float>(std::max(1, gridArea.getWidth()));
-    const int64_t rawTick = static_cast<int64_t>(std::floor(relX * static_cast<float>(visibleTicks)));
-    const int64_t snap = std::max<int64_t>(1, playlistSnapTicks_);
-    const int64_t startTick = std::clamp((rawTick / snap) * snap, int64_t{0}, std::max<int64_t>(0, visibleTicks - snap));
+    if (hit != nullptr)
+    {
+        draggingClipId_ = hit->id;
+        dragOrigTrack_ = hit->trackIndex;
+        dragOrigTick_ = hit->startTick;
+        dragDurationTicks_ = hit->durationTicks;
+        dragGrabOffsetTicks_ = std::max<int64_t>(0, slot->rawTick - hit->startTick);
+        dragPressPos_ = e.getPosition();
+        dragPreviewTrack_ = hit->trackIndex;
+        dragPreviewTick_ = hit->startTick;
 
-    simulateClipClick(track, startTick);
+        CursorPos next = cursor_;
+        next.playlistTrack = std::clamp(hit->trackIndex, 0, kMaxPlaylistTracks - 1);
+        next.playlistTick = std::max<int64_t>(0, hit->startTick);
+        if (onSyncFocus_)
+            onSyncFocus_(FocusedPane::Playlist, next);
+        return;
+    }
+
+    simulateClipClick(slot->trackIndex, slot->startTick);
+}
+
+void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
+{
+    if (draggingClipId_ == 0)
+        return;
+
+    if (!dragMoved_ && e.getPosition().getDistanceFrom(dragPressPos_) < 4)
+        return;
+
+    dragMoved_ = true;
+    const auto geom = currentGridGeometry();
+    const auto slot = geom.pointToSlot(
+        std::clamp(e.x, geom.x, std::max(geom.x, geom.x + geom.width - 1)),
+        std::clamp(e.y, geom.y, std::max(geom.y, geom.y + geom.height - 1)),
+        playlistSnapTicks_);
+    if (slot.has_value())
+    {
+        dragPreviewTrack_ = slot->trackIndex;
+        dragPreviewTick_ = PlaylistGridGeometry::snapDraggedClipTick(
+            slot->rawTick, dragGrabOffsetTicks_, playlistSnapTicks_);
+        repaint();
+    }
+}
+
+void PlaylistPane::mouseUp(const juce::MouseEvent&)
+{
+    if (draggingClipId_ != 0 && dragMoved_
+        && (dragPreviewTrack_ != dragOrigTrack_ || dragPreviewTick_ != dragOrigTick_))
+    {
+        simulateClipDrag(draggingClipId_, dragPreviewTrack_, dragPreviewTick_);
+    }
+    draggingClipId_ = 0;
+    dragMoved_ = false;
+    repaint();
+}
+
+bool PlaylistPane::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    return !filterSupportedAudioFiles(files).empty();
+}
+
+void PlaylistPane::fileDragMove(const juce::StringArray& files, int x, int y)
+{
+    updateDropPreview(x, y, static_cast<int>(filterSupportedAudioFiles(files).size()));
+}
+
+void PlaylistPane::fileDragExit(const juce::StringArray&)
+{
+    clearDropPreview();
+    repaint();
+}
+
+void PlaylistPane::filesDropped(const juce::StringArray& files, int x, int y)
+{
+    const auto audioPaths = filterSupportedAudioFiles(files);
+    const auto slot = currentGridGeometry().pointToSlot(x, y, playlistSnapTicks_);
+    clearDropPreview();
+    if (!audioPaths.empty() && slot.has_value())
+        simulateFileDrop(audioPaths, slot->trackIndex, slot->startTick);
+    repaint();
+}
+
+bool PlaylistPane::isInterestedInDragSource(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    return !extractBrowserAudioPath(dragSourceDetails.description).empty();
+}
+
+void PlaylistPane::itemDragMove(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    updateDropPreview(dragSourceDetails.localPosition.x, dragSourceDetails.localPosition.y, 1);
+}
+
+void PlaylistPane::itemDragExit(const juce::DragAndDropTarget::SourceDetails&)
+{
+    clearDropPreview();
+    repaint();
+}
+
+void PlaylistPane::itemDropped(const juce::DragAndDropTarget::SourceDetails& dragSourceDetails)
+{
+    const std::string path = extractBrowserAudioPath(dragSourceDetails.description);
+    const auto slot = currentGridGeometry().pointToSlot(
+        dragSourceDetails.localPosition.x, dragSourceDetails.localPosition.y, playlistSnapTicks_);
+    clearDropPreview();
+    if (!path.empty() && slot.has_value())
+        simulateFileDrop({path}, slot->trackIndex, slot->startTick);
+    repaint();
 }
 
 void PlaylistPane::simulateClipClick(int trackIndex, int64_t startTick)
@@ -193,6 +422,48 @@ void PlaylistPane::simulateClipClick(int trackIndex, int64_t startTick)
 
     if (dispatchCommand_)
         dispatchCommand_(cmd::TogglePlaylistClip{next.playlistTrack, next.playlistTick, std::max<int64_t>(240, playlistSnapTicks_), -1});
+}
+
+void PlaylistPane::simulateFileDrop(const std::vector<std::string>& paths, int trackIndex, int64_t startTick)
+{
+    const int baseTrack = std::clamp(trackIndex, 0, kMaxPlaylistTracks - 1);
+    const int64_t clampedTick = std::max<int64_t>(0, startTick);
+
+    int offset = 0;
+    for (const auto& p : paths)
+    {
+        if (!isSupportedAudioExtension(std::filesystem::path(p).extension().string()))
+            continue;
+        const int targetTrack = std::min(kMaxPlaylistTracks - 1, baseTrack + offset);
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::AddAudioClip{targetTrack, clampedTick, p, kMasterNodeId});
+        ++offset;
+    }
+
+    if (offset > 0 && onSyncFocus_)
+    {
+        CursorPos next = cursor_;
+        next.playlistTrack = baseTrack;
+        next.playlistTick = clampedTick;
+        onSyncFocus_(FocusedPane::Playlist, next);
+    }
+}
+
+void PlaylistPane::simulateClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick)
+{
+    const int clampedTrack = std::clamp(newTrack, 0, kMaxPlaylistTracks - 1);
+    const int64_t clampedTick = std::max<int64_t>(0, newStartTick);
+
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::MovePlaylistClip{clipId, clampedTrack, clampedTick});
+
+    if (onSyncFocus_)
+    {
+        CursorPos next = cursor_;
+        next.playlistTrack = clampedTrack;
+        next.playlistTick = clampedTick;
+        onSyncFocus_(FocusedPane::Playlist, next);
+    }
 }
 
 } // namespace leeos

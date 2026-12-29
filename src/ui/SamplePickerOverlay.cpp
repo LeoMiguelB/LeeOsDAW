@@ -59,6 +59,7 @@ void SamplePickerOverlay::setViewData(const SamplePickerModel& model,
                                       float auditionProgress)
 {
     mode_ = model.mode();
+    targetKind_ = model.targetKind();
     targetChannelLabel_ = targetChannelLabel;
     fuzzyQuery_ = model.fuzzyQuery();
     treeDir_ = model.treeDirectory();
@@ -413,9 +414,18 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
     actionsBox.removeFromTop(6);
     g.setFont(juce::FontOptions(10.0f));
     g.setColour(theme::kTextMuted);
-    g.drawText("Enter        Load into target & close", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
-    g.drawText("Ctrl-Enter   Load & stay open", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
-    g.drawText("Shift-Enter  Load as new channel", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+    if (targetKind_ == SamplePickerTargetKind::Playlist)
+    {
+        g.drawText("Enter        Drop clip & close", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Ctrl-Enter   Drop & next track (stay)", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Shift-Enter  Drop on next track & close", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+    }
+    else
+    {
+        g.drawText("Enter        Load into target & close", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Ctrl-Enter   Load & stay open", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Shift-Enter  Load as new channel", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+    }
 
     // Footer bar
     auto footer = juce::Rectangle<int>(modal.getX(), modal.getBottom() - 44, modal.getWidth(), 44);

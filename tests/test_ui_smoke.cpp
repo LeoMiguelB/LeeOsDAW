@@ -9,6 +9,7 @@
 #include "model/ModalInputRouter.h"
 #include "model/ProjectState.h"
 #include "ui/IFileDialogBackend.h"
+#include "ui/PlaylistPane.h"
 #include "ui/WorkspaceComponent.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -719,6 +720,178 @@ TEST_CASE("WorkspaceComponent clipboard paste, SamplePickerOverlay offscreen pai
     REQUIRE(workspace.keyPressed(juce::KeyPress('O', juce::ModifierKeys::ctrlModifier, 0)));
     REQUIRE(mockDialog->fileCalls == 2);
     REQUIRE(state.channels()[0].samplePath == samplePath.string());
+
+    engine.clearActivePlanForTeardown();
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+}
+
+TEST_CASE("Playlist/ChannelRack DnD, waveforms, clip drag-to-move, pure click preservation, and Playlist gf/Ctrl+o", "[ui][playlist][dnd]")
+{
+    juce::ScopedJuceInitialiser_GUI guiInit;
+
+    namespace fs = std::filesystem;
+    const auto tmpDir = fs::temp_directory_path() / "leeos_ui_playlist_dnd_smoke";
+    fs::create_directories(tmpDir);
+    const auto writeTestWav = [](const fs::path& path, int frames, float amp) {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(path.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, frames);
+        for (int i = 0; i < frames; ++i)
+        {
+            const float v = amp * (1.0f - static_cast<float>(i) / static_cast<float>(frames));
+            buf.setSample(0, i, v);
+            buf.setSample(1, i, v);
+        }
+        writer->writeFromAudioSampleBuffer(buf, 0, frames);
+    };
+
+    const auto kickWav = tmpDir / "Kick_Drop.wav";
+    const auto snareWav = tmpDir / "Snare_Drop.wav";
+    const auto hatWav = tmpDir / "Hat_NewRow.wav";
+    const auto txtFile = tmpDir / "ignore_me.txt";
+    writeTestWav(kickWav, 24000, 0.8f);
+    writeTestWav(snareWav, 24000, 0.6f);
+    writeTestWav(hatWav, 12000, 0.5f);
+    {
+        std::ofstream ofs(txtFile);
+        ofs << "not audio";
+    }
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.replaceSampleIndexExecutor(std::make_unique<leeos::ManualSampleIndexExecutor>());
+    state.setLibraryRootsFilePath(tmpDir / "browser_roots.json");
+
+    leeos::WorkspaceComponent workspace(engine, state);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto mockPtr = std::make_unique<MockFileDialogBackend>();
+    MockFileDialogBackend* mockDialog = mockPtr.get();
+    mockDialog->nextFile = snareWav.string();
+    workspace.setFileDialogBackend(std::move(mockPtr));
+
+    // Open and focus Playlist via ga
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a', juce::ModifierKeys{}, 'a')));
+    REQUIRE(state.playlistVisible());
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::Playlist);
+
+    // Multi-file drop onto Playlist stacks consecutive tracks and ignores .txt
+    workspace.simulatePlaylistFileDrop({kickWav.string(), txtFile.string(), snareWav.string()}, 1, leeos::kTicksPerBar);
+    REQUIRE(state.playlist().clips().size() == 2);
+    REQUIRE(state.playlist().clips()[0].trackIndex == 1);
+    REQUIRE(state.playlist().clips()[0].targetInsert == leeos::kMasterNodeId);
+    REQUIRE(state.playlist().clips()[0].pendingDecode);
+    REQUIRE(state.playlist().clips()[1].trackIndex == 2);
+    REQUIRE(state.playlist().clips()[1].targetInsert == leeos::kMasterNodeId);
+
+    // Offscreen paint while pending decode is shown
+    workspace.refreshViews();
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    // Resolve async decode and verify waveform peaks paint cleanly
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE_FALSE(state.playlist().clips()[0].pendingDecode);
+    REQUIRE(state.playlist().clips()[0].hasWaveformPeaks);
+    workspace.refreshViews();
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    // Clip drag-to-move relocates clip and is undoable
+    const uint32_t kickClipId = state.playlist().clips()[0].id;
+    workspace.simulatePlaylistClipDrag(kickClipId, 4, leeos::kTicksPerBar * 3);
+    REQUIRE(state.playlist().findClipById(kickClipId)->trackIndex == 4);
+    REQUIRE(state.playlist().findClipById(kickClipId)->startTick == leeos::kTicksPerBar * 3);
+    REQUIRE(state.undo());
+    REQUIRE(state.playlist().findClipById(kickClipId)->trackIndex == 1);
+    REQUIRE(state.playlist().findClipById(kickClipId)->startTick == leeos::kTicksPerBar);
+
+    // Pure mouse click on an existing clip in PlaylistPane selects without deleting
+    {
+        int dispatched = 0;
+        int focusCalls = 0;
+        leeos::PlaylistPane standalone(
+            [&dispatched](const leeos::ProjectCommand&) { ++dispatched; },
+            [&focusCalls](leeos::FocusedPane, leeos::CursorPos) { ++focusCalls; });
+        standalone.setBounds(0, 0, 800, 400);
+        standalone.updateViewState(state, workspace.router(), engine.telemetry());
+        const auto geom = standalone.currentGridGeometry();
+        const float px = static_cast<float>(geom.x + geom.width / 8 + 10);
+        const float py = static_cast<float>(geom.y + geom.height / geom.visibleTracks + 10);
+        const auto pos = juce::Point<float>(px, py);
+        const auto now = juce::Time::getCurrentTime();
+        auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+        juce::MouseEvent ev(mouse, pos, juce::ModifierKeys::leftButtonModifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                            &standalone, &standalone, now, pos, now, 1, false);
+        standalone.mouseDown(ev);
+        standalone.mouseUp(ev);
+        REQUIRE(focusCalls == 1);
+        REQUIRE(dispatched == 0);
+    }
+
+    // Channel Rack drop replaces row 0 and appends new channel from stem below last row
+    const int initialCh = state.channelCount();
+    workspace.simulateChannelRackFileDrop({kickWav.string()}, 0);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.channels()[0].samplePath == kickWav.string());
+
+    workspace.simulateChannelRackFileDrop({txtFile.string(), hatWav.string()}, initialCh);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.channelCount() == initialCh + 1);
+    REQUIRE(state.channels().back().name == "Hat_NewRow");
+    REQUIRE(state.channels().back().samplePath == hatWav.string());
+
+    // Re-focus Playlist (Channel Rack drop focused ChannelRack) and verify gf / Ctrl+o
+    workspace.simulatePlaylistClipDrag(kickClipId, 1, leeos::kTicksPerBar);
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::Playlist);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('f', juce::ModifierKeys{}, 'f')));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::SamplePicker);
+    REQUIRE(workspace.samplePickerModel().targetKind() == leeos::SamplePickerTargetKind::Playlist);
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    const std::size_t beforeDialogClips = state.playlist().clips().size();
+    REQUIRE(workspace.keyPressed(juce::KeyPress('O', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(mockDialog->fileCalls == 1);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.playlist().clips().size() == beforeDialogClips + 1);
+    REQUIRE(state.playlist().clips().back().targetInsert == leeos::kMasterNodeId);
+    REQUIRE(state.playlist().clips().back().samplePath == snareWav.string());
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    // Cancel path leaves Playlist clip count unchanged
+    mockDialog->nextFile = std::nullopt;
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('f', juce::ModifierKeys{}, 'f')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('O', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(mockDialog->fileCalls == 2);
+    REQUIRE(state.playlist().clips().size() == beforeDialogClips + 1);
 
     engine.clearActivePlanForTeardown();
     std::error_code ec;

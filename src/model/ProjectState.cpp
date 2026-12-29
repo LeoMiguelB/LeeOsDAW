@@ -1187,30 +1187,45 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::AddAudioClip& c)
         {
-            auto decoded = loader_.decodeFileSync(c.samplePath);
-            if (!decoded.ok())
-            {
-                lastError_ = decoded.error;
-                lastStatusMessage_ = decoded.error;
-                return;
-            }
-            const SampleData* rawPtr = decoded.data.get();
-            sampleCacheByPath_[c.samplePath] = decoded.data;
-            liveSamples_.push_back(std::move(decoded.data));
-
             PlaylistClip clip;
             clip.kind = PlaylistClipKind::Audio;
             clip.trackIndex = c.trackIndex;
             clip.startTick = c.startTick;
-            const double sec = static_cast<double>(rawPtr->numFrames) / std::max(1.0, rawPtr->sampleRate);
-            const int64_t ticks = std::max<int64_t>(240, static_cast<int64_t>(std::round(sec * (bpm_ / 60.0) * kPpqn)));
-            clip.durationTicks = ticks;
+            clip.durationTicks = kTicksPerBar;
             clip.samplePath = c.samplePath;
-            clip.sample = rawPtr;
             clip.targetInsert = std::clamp(c.targetInsert, 0, kNumMixerInserts);
             clip.label = std::filesystem::path(c.samplePath).filename().string();
-            playlist_.addClip(std::move(clip));
+
+            const auto cachedIt = sampleCacheByPath_.find(c.samplePath);
+            if (cachedIt != sampleCacheByPath_.end() && cachedIt->second != nullptr)
+            {
+                const SampleData* rawPtr = cachedIt->second.get();
+                const SamplePreviewInfo info = SampleLoader::buildPreviewInfo(c.samplePath, *rawPtr);
+                clip.sample = rawPtr;
+                clip.durationTicks = std::max<int64_t>(240, static_cast<int64_t>(std::round(info.durationSeconds * (bpm_ / 60.0) * kPpqn)));
+                clip.waveformPeaks = info.waveformPeaks;
+                clip.hasWaveformPeaks = true;
+                clip.pendingDecode = false;
+                playlist_.addClip(std::move(clip));
+                rebuildAndPushPlaylistPlan();
+                return;
+            }
+
+            clip.pendingDecode = true;
+            clip.hasWaveformPeaks = false;
+            const uint32_t clipId = playlist_.addClip(std::move(clip));
+            loader_.loadAudioClipAsync(clipId, c.samplePath);
             rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::MovePlaylistClip& c)
+        {
+            if (playlist_.moveClip(c.clipId, c.newTrack, c.newStartTick))
+            {
+                lastStatusMessage_ = "Moved clip #" + std::to_string(c.clipId)
+                    + " -> Trk " + std::to_string(std::clamp(c.newTrack, 0, kMaxPlaylistTracks - 1) + 1)
+                    + " Bar " + std::to_string(std::max<int64_t>(0, c.newStartTick) / kTicksPerBar + 1);
+                rebuildAndPushPlaylistPlan();
+            }
         },
         [this](const cmd::AddAutomationClip& c)
         {
@@ -1454,15 +1469,23 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             const int ch = c.useFocusedChannel ? focusedCursor_.channel : c.targetChannel;
             const int clamped = channels_.empty() ? 0 : std::clamp(ch, 0, static_cast<int>(channels_.size()) - 1);
+            const bool forPlaylist = c.forPlaylist;
+            const int plTrk = std::clamp(c.playlistTrack, 0, kMaxPlaylistTracks - 1);
+            const int64_t plTick = std::max<int64_t>(0, c.playlistTick);
             if (c.openOsDialog)
-                fileDialogRequest_ = FileDialogRequest{clamped, false};
+                fileDialogRequest_ = FileDialogRequest{clamped, false, forPlaylist, plTrk, plTick};
             else
-                samplePickerRequest_ = SamplePickerRequest{clamped, false};
+                samplePickerRequest_ = SamplePickerRequest{clamped, false, forPlaylist, plTrk, plTick};
         },
         [this](const cmd::OpenFileDialog& c)
         {
             const int clamped = channels_.empty() ? 0 : std::clamp(c.targetChannel, 0, static_cast<int>(channels_.size()) - 1);
-            fileDialogRequest_ = FileDialogRequest{clamped, c.pickDirectory};
+            fileDialogRequest_ = FileDialogRequest{
+                clamped,
+                c.pickDirectory,
+                c.forPlaylist,
+                std::clamp(c.playlistTrack, 0, kMaxPlaylistTracks - 1),
+                std::max<int64_t>(0, c.playlistTick)};
         },
         [this](const cmd::AddLibraryRoot& c)
         {
@@ -1881,6 +1904,43 @@ void ProjectState::pollSampleLoader()
             auditionSampleData(latestPreviewSample_);
         }
     }
+
+    auto audioClips = loader_.drainCompletedAudioClips();
+    bool playlistDirty = false;
+    for (auto& res : audioClips)
+    {
+        PlaylistClip* clip = playlist_.findClipById(res.clipId);
+        if (clip == nullptr)
+            continue;
+
+        if (res.ok())
+        {
+            const SampleData* rawPtr = res.data.get();
+            sampleCacheByPath_[res.path] = res.data;
+            liveSamples_.push_back(std::move(res.data));
+            clip->sample = rawPtr;
+            clip->waveformPeaks = res.waveformPeaks;
+            clip->hasWaveformPeaks = true;
+            clip->pendingDecode = false;
+            if (!clip->durationManuallyEdited)
+            {
+                clip->durationTicks = std::max<int64_t>(
+                    240,
+                    static_cast<int64_t>(std::round(res.durationSeconds * (bpm_ / 60.0) * kPpqn)));
+            }
+            playlistDirty = true;
+        }
+        else
+        {
+            playlist_.removeClipById(res.clipId);
+            lastError_ = res.error;
+            lastStatusMessage_ = res.error;
+            Logger::instance().logError("sample", "Failed to load audio clip '" + res.path + "': " + res.error);
+            playlistDirty = true;
+        }
+    }
+    if (playlistDirty)
+        rebuildAndPushPlaylistPlan();
 }
 
 void ProjectState::setLibraryRootsFilePath(const std::filesystem::path& path)
@@ -2326,9 +2386,13 @@ CompletedRecording ProjectState::stopRecordingAndImportClip()
             clip.trackIndex = std::clamp(rec.armedInsert - 1, 0, kMaxPlaylistTracks - 1);
             clip.startTick = rec.startTick;
             const double sec = static_cast<double>(rawPtr->numFrames) / std::max(1.0, rawPtr->sampleRate);
+            const SamplePreviewInfo info = SampleLoader::buildPreviewInfo(rec.path, *rawPtr);
             clip.durationTicks = std::max<int64_t>(240, static_cast<int64_t>(std::round(sec * (bpm_ / 60.0) * kPpqn)));
             clip.samplePath = rec.path;
             clip.sample = rawPtr;
+            clip.waveformPeaks = info.waveformPeaks;
+            clip.hasWaveformPeaks = true;
+            clip.pendingDecode = false;
             clip.targetInsert = std::clamp(rec.armedInsert, 1, kNumMixerInserts);
             clip.label = std::filesystem::path(rec.path).filename().string();
             playlist_.addClip(std::move(clip));
@@ -2722,6 +2786,12 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
             if (it != sampleCacheByPath_.end() && it->second != nullptr)
             {
                 cl.sample = it->second.get();
+                if (!cl.hasWaveformPeaks)
+                {
+                    cl.waveformPeaks = SampleLoader::buildPreviewInfo(cl.samplePath, *it->second).waveformPeaks;
+                    cl.hasWaveformPeaks = true;
+                }
+                cl.pendingDecode = false;
             }
             else if (std::filesystem::exists(cl.samplePath))
             {
@@ -2729,6 +2799,12 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
                 if (decoded.ok())
                 {
                     cl.sample = decoded.data.get();
+                    if (!cl.hasWaveformPeaks)
+                    {
+                        cl.waveformPeaks = SampleLoader::buildPreviewInfo(cl.samplePath, *decoded.data).waveformPeaks;
+                        cl.hasWaveformPeaks = true;
+                    }
+                    cl.pendingDecode = false;
                     sampleCacheByPath_[cl.samplePath] = decoded.data;
                     liveSamples_.push_back(std::move(decoded.data));
                 }

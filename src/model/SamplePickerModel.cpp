@@ -1,4 +1,5 @@
 #include "model/SamplePickerModel.h"
+#include "engine/EngineConstants.h"
 #include "model/FuzzyPalette.h"
 #include "model/ModalInputRouter.h"
 
@@ -55,6 +56,7 @@ void SamplePickerModel::open(int targetChannel,
                              const std::vector<IndexedSample>& indexed,
                              const std::string& initialTreeDir)
 {
+    targetKind_ = SamplePickerTargetKind::Channel;
     targetChannel_ = targetChannel;
     roots_ = roots;
     indexedSamples_ = indexed;
@@ -76,6 +78,18 @@ void SamplePickerModel::open(int targetChannel,
         treeDir_ = defaultStartDir(roots_);
 
     rebuildRows();
+}
+
+void SamplePickerModel::openForPlaylist(int trackIndex,
+                                        int64_t startTick,
+                                        const std::vector<std::string>& roots,
+                                        const std::vector<IndexedSample>& indexed,
+                                        const std::string& initialTreeDir)
+{
+    open(targetChannel_, roots, indexed, initialTreeDir);
+    targetKind_ = SamplePickerTargetKind::Playlist;
+    targetPlaylistTrack_ = std::clamp(trackIndex, 0, kMaxPlaylistTracks - 1);
+    targetPlaylistTick_ = std::max<int64_t>(0, startTick);
 }
 
 void SamplePickerModel::setRootsAndIndex(const std::vector<std::string>& roots,
@@ -252,6 +266,31 @@ SamplePickerKeyResult SamplePickerModel::activateRow(int index, bool stayOpen, b
         else
             setTreeDirectory(row.fullPath);
         res.selectionChanged = true;
+        return res;
+    }
+
+    if (targetKind_ == SamplePickerTargetKind::Playlist)
+    {
+        if (asNewChannel)
+        {
+            const int nextTrk = std::min(kMaxPlaylistTracks - 1, targetPlaylistTrack_ + 1);
+            res.command = cmd::AddAudioClip{nextTrk, targetPlaylistTick_, row.fullPath, kMasterNodeId};
+            res.closeModal = true;
+            res.stopAudition = true;
+        }
+        else if (stayOpen)
+        {
+            res.command = cmd::AddAudioClip{targetPlaylistTrack_, targetPlaylistTick_, row.fullPath, kMasterNodeId};
+            targetPlaylistTrack_ = std::min(kMaxPlaylistTracks - 1, targetPlaylistTrack_ + 1);
+            res.closeModal = false;
+            res.stopAudition = false;
+        }
+        else
+        {
+            res.command = cmd::AddAudioClip{targetPlaylistTrack_, targetPlaylistTick_, row.fullPath, kMasterNodeId};
+            res.closeModal = true;
+            res.stopAudition = true;
+        }
         return res;
     }
 

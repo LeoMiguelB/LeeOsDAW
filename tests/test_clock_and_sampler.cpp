@@ -395,3 +395,49 @@ TEST_CASE("SampleLoader loadPreviewAsync computes 64 waveform bins, bitsPerSampl
     std::error_code ec;
     std::filesystem::remove(wavPath, ec);
 }
+
+TEST_CASE("SampleLoader loadAudioClipAsync decodes sample, 64 waveform bins, duration, and errors", "[sample_loader][playlist]")
+{
+    auto wavPath = std::filesystem::temp_directory_path() / "leeos_audioclip_async_test.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(wavPath.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 24000);
+        for (int i = 0; i < 24000; ++i)
+        {
+            const float env = 1.0f - static_cast<float>(i) / 24000.0f;
+            const float val = 0.8f * env;
+            buf.setSample(0, i, val);
+            buf.setSample(1, i, -val);
+        }
+        writer->writeFromAudioSampleBuffer(buf, 0, 24000);
+    }
+
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    loader.loadAudioClipAsync(7, wavPath.string());
+    loader.loadAudioClipAsync(8, "/nonexistent/missing_clip.wav");
+    REQUIRE(loader.drainCompletedAudioClips().empty());
+
+    loader.pumpExecutor();
+    auto results = loader.drainCompletedAudioClips();
+    REQUIRE(results.size() == 2);
+
+    REQUIRE(results[0].clipId == 7);
+    REQUIRE(results[0].ok());
+    REQUIRE(results[0].data != nullptr);
+    REQUIRE(results[0].durationSeconds == Catch::Approx(0.5).margin(1e-4));
+    REQUIRE(results[0].waveformPeaks.size() == 64);
+    REQUIRE(results[0].waveformPeaks.front() == Catch::Approx(1.0f).margin(0.05f));
+    REQUIRE(results[0].waveformPeaks.front() > results[0].waveformPeaks.back());
+
+    REQUIRE(results[1].clipId == 8);
+    REQUIRE_FALSE(results[1].ok());
+    REQUIRE_FALSE(results[1].error.empty());
+
+    std::error_code ec;
+    std::filesystem::remove(wavPath, ec);
+}

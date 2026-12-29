@@ -9,11 +9,32 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace leeos
 {
+
+struct PlaylistSlot
+{
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    int64_t rawTick = 0;
+};
+
+struct PlaylistGridGeometry
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int visibleTracks = 8;
+    int visibleBars = 8;
+
+    std::optional<PlaylistSlot> pointToSlot(int px, int py, int64_t snapTicks) const noexcept;
+    static int64_t snapDraggedClipTick(int64_t rawTick, int64_t grabOffsetTicks, int64_t snapTicks) noexcept;
+};
 
 struct PatternData
 {
@@ -63,11 +84,15 @@ struct PlaylistClip
     const SampleData* sample = nullptr;
     int64_t sourceOffsetSamples = 0;
     float gainDb = 0.0f;
-    int targetInsert = 1;
+    int targetInsert = kMasterNodeId;
     bool stretchEnabled = false;
     float stretchRatio = 1.0f;
     float pitchSemitones = 0.0f;
     double originalBpm = 0.0; // >0 enables live BPM-locked stretching
+    std::array<float, 64> waveformPeaks{};
+    bool hasWaveformPeaks = false;
+    bool pendingDecode = false;
+    bool durationManuallyEdited = false;
 
     // Automation clip fields
     AutomationTargetKind autoTargetKind = AutomationTargetKind::MixerGainDb;
@@ -98,6 +123,7 @@ public:
     const PlaylistClip* findClipAt(int trackIndex, int64_t tick) const noexcept;
 
     bool toggleMuteAt(int trackIndex, int64_t tick);
+    bool moveClip(uint32_t id, int newTrackIndex, int64_t newStartTick);
     bool resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTicks);
     bool sliceClipAt(int trackIndex, int64_t sliceTick);
 
@@ -125,7 +151,7 @@ struct CompiledAudioClipRuntime
     const SampleData* sample = nullptr;
     int64_t sourceOffsetSamples = 0;
     float gainLinear = 1.0f;
-    int targetInsert = 1;
+    int targetInsert = kMasterNodeId;
     bool stretchEnabled = false;
     float stretchRatio = 1.0f;
     float pitchSemitones = 0.0f;

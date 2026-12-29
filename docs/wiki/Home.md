@@ -44,7 +44,7 @@ flowchart TB
                 direction TB
                 Rack["Channel Rack (Up to 32 Channels • 64 Patterns)<br/>Sample or Instrument Plugin • Target Insert (M / I1..I16)<br/>Mute (M) • Solo (S) • Cut Self (C) • Step Grid (1..64)"]:::rack
                 PianoRoll["Piano Roll Pane (gp / :pr)<br/>960 PPQN Grid • Velocity • FL-Style Slide Notes<br/>Transpose &amp; Quantize"]:::pr
-                Playlist["Playlist Pane (ga / :playlist)<br/>16 Arrangement Tracks • Pattern, Audio (STFT Stretch) &amp; Automation Clips<br/>Slice (S) • Mute (m) • Resize (&lt;/&gt;) • Visual Yank/Paste"]:::playlist
+                Playlist["Playlist Pane (ga / :playlist)<br/>16 Arrangement Tracks • Pattern, Audio (Waveforms + STFT Stretch) &amp; Automation Clips<br/>OS/Browser Drop • Drag-to-Move • Slice (S) • Mute (m) • Resize (&lt;/&gt;) • Visual Yank/Paste"]:::playlist
                 Rack -.->|"per-channel notes"| PianoRoll
                 Rack -.->|"pattern clips"| Playlist
             end
@@ -89,7 +89,7 @@ flowchart TB
 | **[Getting Started](Getting-Started.md)** | Build & run LeeOsDAW, then make your first beat, Song arrangement, and WAV bounce in 60 seconds. |
 | **[Modes & Keybindings](Modes-and-Keybindings.md)** | All 7 modes (including `PICKER` floating Sample Picker), clipboard paste (`Ctrl-v`/`Ctrl-u`/`Ctrl-w`), `Space`/`Ctrl+Space` transport, `Ctrl-w` navigation & pane resizing (`<>+-=`), `0`/`^`/`$`, `gs`/`gv`/`R`/`gf`, Playlist & Piano Roll operators, visual bulk resize, and the 2-row QWERTY piano. |
 | **[Piano Roll](Piano-Roll.md)** | 960 PPQN note entry, resizing, velocity nudging, visual transpose/quantize, and FL-style Slide portamento. |
-| **[Playlist & Stretch](Playlist-and-Stretch.md)** | 64-pattern bank, Pattern vs. Song mode, Pattern/Audio/Automation clips, Vim Playlist editing, and real-time 0 ms STFT time-stretching & pitch-shifting. |
+| **[Playlist & Stretch](Playlist-and-Stretch.md)** | 64-pattern bank, Pattern vs. Song mode, OS/Browser drag-and-drop & `gf` Audio clips (async 64-bin waveforms, `Master` default), clip mouse drag-to-move, Vim editing, and real-time 0 ms STFT time-stretching & pitch-shifting. |
 | **[Plugins & Workflow](Plugins-and-Workflow.md)** | Crash-isolated plugin scanning, V2 out-of-process plugin sandboxing (`:sandbox`, `:reload`, `gr`), worker-owned floating GUIs, CLAP/VST3/LV2 instruments & FX, `/` Fuzzy Palette, Browser, Undo/Redo, `.leeos` Save/Load, and Diagnostics & Crash Logs. |
 | **[Recording & Export](Recording-and-Export.md)** | Live audio input arming (`:arm`), lock-free recording (`:rec`) with automatic Playlist import, and offline 32-bit float / 16-bit TPDF-dithered WAV bounce (`:export`). |
 | **[Ex Commands Reference](Ex-Commands-Reference.md)** | Complete reference for all `:` commands (including `:pick`, `:load!`, `:roots`, `:snap`, `:rename`, `:stepview`, `:fill`, `:clearpr`, `:pitch`, `:patclone`, `:patdel`, `:patrename`, `:auto pan`), syntax, ranges, and copy-pasteable examples. |
