@@ -12,9 +12,9 @@ Capture live hardware audio without glitching playback, and bounce deterministic
 
 | Task | Command |
 | :--- | :--- |
-| Arm a mixer insert for recording | `:arm ins6` (disarm: `:arm off` or `:arm 0`) |
-| Start / stop live recording | `:rec [path.wav]` |
-| Export 32-bit float WAV (default) | `:export <path.wav> 32f` |
+| Arm a mixer insert for recording | `:arm ins6` (disarm: `:arm off` or `:arm 0`), or right-click a Mixer strip |
+| Start / stop live recording | Click persistent **`REC`** button in Transport Bar (shows `ARM:I<n>`), or `:rec [path.wav]` |
+| Export 32-bit float WAV (default) | `:export <path.wav> 32f`, or `:export` / `:export!` for native OS Save dialog |
 | Export 16-bit PCM WAV + TPDF dither | `:export <path.wav> 16b` |
 
 ---
@@ -25,12 +25,12 @@ Capture live hardware audio without glitching playback, and bounce deterministic
    ```text
    :arm ins6
    ```
-2. **Start recording** (optional filename; auto-generated if omitted):
+2. **Start recording:** Click the persistent **`REC`** toggle button in the Transport Bar (which displays `ARM:I6` and auto-generates `recordings/take_YYYYMMDD_HHMMSS.wav`), or run `:rec`:
    ```text
    :rec vocal_take1.wav
    ```
    Press **`Space`** to play along with your beat or arrangement while recording.
-3. **Stop recording:**
+3. **Stop recording:** Click **`REC`** again or run `:rec`:
    ```text
    :rec
    ```
@@ -49,8 +49,11 @@ Capture live hardware audio without glitching playback, and bounce deterministic
 1. Check your transport mode (`Ctrl-t` or `:mode`):
    - **`SONG` mode:** Exports the full Playlist from Bar 1 to the end of the last clip (with Pattern clips, STFT-stretched Audio clips, Automation ramps, sends, sidechain, and FX).
    - **`PAT` mode:** Exports one full loop of the currently active Pattern.
-2. Run `:export`:
+2. Run `:export` (with no path or `:export!` to open the native OS Save dialog, or specify a path directly):
    ```text
+   # Open native OS Save dialog
+   :export
+
    # Full headroom for mastering or stems
    :export my_track_32f.wav 32f
 

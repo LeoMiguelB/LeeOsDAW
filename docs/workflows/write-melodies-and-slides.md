@@ -1,7 +1,7 @@
 ---
 title: Write Melodies & Slides
 description: Open the 960 PPQN Piano Roll, change grid snap, resize or prolong groups of notes, transpose, quantize, and add FL-style Slide glides.
-keywords: [piano roll, pr, gp, open piano roll, exit piano roll, clearpr, step-notes, melody, chord, notes, length, duration, prolong, shorten, resize, highlight, visual, copy, paste, drag and copy, transpose, octave, semitone, quantize, snap, grid, triplet, 1/8, 1/2, bar, velocity, slide, glide, portamento, 808]
+keywords: [piano roll, pr, gp, open piano roll, exit piano roll, clearpr, step-notes, ghost, ghost notes, velocity lane, stalk, melody, chord, notes, length, duration, prolong, shorten, resize, highlight, visual, copy, paste, drag and copy, transpose, octave, semitone, quantize, snap, grid, triplet, 1/8, 1/2, bar, velocity, slide, glide, portamento, 808]
 ---
 
 # Write Melodies & Slides
@@ -23,11 +23,11 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
 | Shorten / prolong a note | Piano Roll (`NORMAL`) | `[count]<` / `[count]>` |
 | Prolong a group of notes | Piano Roll (`VISUAL`) | `v`, select, `[count]<` / `[count]>` |
 | Transpose selected notes | Piano Roll (`VISUAL` / `NORMAL`) | `[count]K`/`J` (`±count`), `Ctrl-k`/`Ctrl-j` (`±12`; stays in `VISUAL`) |
-| Nudge velocity | Piano Roll (`NORMAL` / `VISUAL`) | `[count]-` / `[count]=` (`±0.05 * count`; stays in `VISUAL`) |
+| Nudge / drag velocity | Piano Roll (`NORMAL` / `VISUAL` / mouse) | `[count]-` / `[count]=` (`±0.05 * count`; stays in `VISUAL`), or drag stalks in bottom Velocity Lane |
+| Toggle Ghost Notes | Piano Roll (`NORMAL` / `COMMAND`) | `gG` or `:ghost [on\|off\|toggle]` (shows other channels' notes behind active channel; on by default) |
 | Quantize selected notes | Piano Roll (`VISUAL`) | `Q` (`Shift+q`) |
 | Toggle FL-style Slide | Piano Roll (`NORMAL`) | `S` (`Shift+s`) |
 | Clear all PR notes on channel | Anywhere (`COMMAND`) | `:clearpr [<ch>]` (steps untouched; undoable) |
-| Nudge note velocity | Piano Roll (`NORMAL`) | `[count]-` / `[count]=` (`±0.05`) |
 
 ---
 
@@ -71,8 +71,9 @@ Think of this as your keyboard replacement for FL Studio's box-select + drag:
 ---
 
 ## Tips
-- **Undo anything:** `u` / `Ctrl-r` covers every Piano Roll edit (including bulk resize, transpose, and quantize).
-- **Mute/Solo while editing:** `m` / `s` and `[` / `]` (pan) control the active channel without leaving the Piano Roll.
+- **Ghost Notes & Velocity Lane:** Other channels' notes in the active pattern appear faintly behind your active channel (`gG` / `:ghost` toggles them). Drag vertical stalks in the bottom 44 px **Velocity Lane** (coalesced to one undo step) to sculpt dynamics with the mouse.
+- **Undo anything:** `u` / `Ctrl-r` covers every Piano Roll edit (including bulk resize, transpose, quantize, and velocity lane drags).
+- **Mute/Solo while editing:** `m` / `s` and `[[` / `]]` (pan) control the active channel without leaving the Piano Roll.
 
 ## Related
 - [Make a Beat](make-a-beat.md)

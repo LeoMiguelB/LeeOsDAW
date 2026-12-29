@@ -1,7 +1,7 @@
 ---
 title: Arrange a Song
 description: Build multiple patterns, switch between Pattern and Song mode, place Pattern/Audio/Automation clips, slice, mute, resize, and duplicate sections.
-keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, patclone, patdel, patrename, mode, ctrl-t, clip, audio clip, drag and drop, drop audio, move clip, waveform, gf, pattern clip, automation, auto, pan automation, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
+keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, patclone, patdel, patrename, mode, ctrl-t, clip, audio clip, cliproute, clipgain, stretch, drag and drop, drop audio, move clip, waveform, gf, pattern clip, automation, auto, breakpoints, pan automation, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
 ---
 
 # Arrange a Song
@@ -18,10 +18,11 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
 | Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` (uses active pattern length) or `:clip pat <trk> <bar> <pat> [bars]` |
 | Place Audio clip | Playlist or `COMMAND` | Drag-and-drop (OS/Browser), `gf` / `:pick`, or `:clip audio <trk> <bar> <path> [master\|ins]` |
+| Re-route / gain / stretch Audio clip | Playlist (right-click) or `COMMAND` | `:cliproute [id] <master\|ins>`, `:clipgain [id] <dB>`, `:stretch [id] on\|off ...` (omitting `id` targets cursor clip) |
 | Move existing clip | Playlist (mouse) | Drag clip (`4 px` threshold, snaps with grab offset, undoable) |
 | Scroll / zoom viewport | Playlist (mouse) | `Wheel` tracks, `Shift+Wheel` bars, `Ctrl+Wheel` zoom (`4`/`8`/`16`/`32` bars) |
 | Seek playhead | Playlist (mouse / keys) | Click top bar/beat ruler, or `g<Space>` to seek & play from cursor |
-| Add fade / pan automation ramp | Anywhere (`COMMAND`) | `:auto [pan] <trk> <bar> <bars> <target> <start> <end>` |
+| Add / edit automation clip | Mixer (right-click) / Playlist / `COMMAND` | Mixer strip right-click **Create Automation Clip (Gain/Pan)**, `:auto [pan] ...`, drag breakpoints, right-click to add/delete points |
 | Slice clip at cursor | Playlist (`NORMAL`) | `S` (`Shift+s`) |
 | Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` (deletes any clip overlapping cursor) |
 | Resize clip(s) | Playlist (`NORMAL` / `VISUAL`) | `[count]<` / `[count]>` |
@@ -61,12 +62,15 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
     :clip audio 2 1 /path/to/drum_loop.wav        # routes to Master (0)
     :clip audio 3 5 /path/to/vocal.wav ins5       # explicit insert routing
     ```
+  - **Post-drop editing:** Audio clips display `#<id> [M|I<n>]` badges (and full id/route/gain/stretch readout in the Playlist header). Right-click an Audio clip or run `:cliproute [clipId] <master|ins1..ins16>`, `:clipgain [clipId] <-60..+12>`, or cursor-targeted `:stretch <on|off> [ratio] [semi] [origBpm]`.
 - **Automation clip** (linear gain ramp by default, or pan ramp with `pan`; values `0.0` to `1.0`, `0.5` = center pan):
+  - Right-click any Mixer strip to **Create Automation Clip (Gain)** or **(Pan)** directly onto the Playlist, or run `:auto`:
   ```text
   :auto 4 1 4 ins5 0.0 1.0      # 4-bar fade-in on Insert 5
   :auto 4 17 2 master 1.0 0.0   # 2-bar Master gain fade-out at Bar 17
   :auto pan 4 1 4 ins5 0.0 1.0  # 4-bar pan sweep left-to-right on Insert 5
   ```
+  - **Edit breakpoints directly:** Left-drag breakpoint nodes (single coalesced undo step), right-click empty clip area to insert a breakpoint, or right-click an interior breakpoint to delete it.
 
 ### 4. Edit clips: move, slice, mute, resize & duplicate
 - **Move a clip with the mouse:** Drag any Pattern, Audio, or Automation clip (`4 px` threshold) to reposition it across tracks and snapped bars with grab-offset preservation and a yellow ghost outline (`u` undoes). Clicking a clip without dragging selects it without deleting.

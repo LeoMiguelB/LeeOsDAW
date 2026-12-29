@@ -28,7 +28,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Manage sample library roots | `:roots`, `:roots add <dir>`, `:roots rm <n>` |
 | Rename focused channel | `R` (`Shift+r`) or `:rename [ch] <name>` |
 | Undo / Redo (128 steps) | `u` / `Ctrl-r` |
-| Save / Open `.leeos` project | `:w [path]` / `:e <path>` |
+| Browse CommandBar history | `Up` / `Down` inside `COMMAND` (`:`) mode (64 entries, preserves draft) |
+| Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
 | Quit | `:q` / `:quit` |
 
 ---
@@ -71,8 +72,9 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 
 ### Save, Load & Undo
 - **`u` / `Ctrl-r`** undoes/redoes up to 128 musical or mixing edits without glitching playback.
-- **`:w song.leeos`** saves the full session (patterns, notes, Playlist clips, STFT Stretch, mixer routing, sends/sidechain, plugin states) to `.leeos` JSON v2. Quick-save anytime with `:w`.
-- **`:e song.leeos`** loads v2 (and automatically migrates legacy v1 projects).
+- **`:w song.leeos`** saves the full session (patterns, notes, Playlist clips, STFT Stretch, mixer routing, sends/sidechain, plugin states) to `.leeos` JSON v2. Quick-save anytime with `:w`; on an untitled project (or with `:w!`), LeeOsDAW opens the native OS Save dialog.
+- **`:e song.leeos`** loads v2 (and automatically migrates legacy v1 projects); running `:e` (with no path) or `:e!` opens the native OS Open dialog.
+- **Command history:** Press **`Up` / `Down`** inside the `:` Command Bar to recall up to 64 prior commands while preserving your current draft.
 
 ## Related
 - [Make a Beat](make-a-beat.md)
