@@ -132,14 +132,17 @@ Examples:
 | `1`–`8` / `Ctrl-j` / `Ctrl-k` | *(count prefix)* | *(count prefix)* | *(count prefix)* | Select FX slot `1`–`8` / step FX slot down/up | *(count prefix)* | No |
 | `J` / `K` (`Shift+j/k`) | *(no-op)* | Transpose note overlapping cursor `-1`/`+1` semitone (supports count) | *(no-op)* | **Reorder** selected FX slot down / up | *(no-op)* | Piano Roll |
 | `]c` / `[c` | *(no-op)* | Switch active Piano Roll channel next / prev | *(no-op)* | *(no-op)* | *(no-op)* | No |
+| `]p` / `[p` | Cycle live pattern next / prev (wraps, never creates empty patterns) | Same (global) | Same (global) | Same (global) | Same (global) | Yes |
+| `gn` | Create new empty pattern in lowest free slot (undoable) | Same (global) | Same (global) | Same (global) | Same (global) | No |
 | `p` | Paste yanked step block | Paste yanked Piano Roll notes | Paste yanked Playlist clips | *(no-op)* | *(no-op)* | Yes |
 | `S` (`Shift+s`) | *(no-op)* | Toggle FL-style **Slide** flag on note at cursor | **Slice** clip at cursor position into two clips | *(no-op)* | *(no-op)* | No |
 | `m` | Toggle **Mute** on channel | Toggle **Mute** on active channel | Toggle **Mute** on clip at cursor | Toggle **Mute** on strip | *(no-op)* | No |
 | `s` | Toggle **Solo** on channel | Toggle **Solo** on active channel | *(no-op)* | Toggle **Solo** on strip | *(no-op)* | No |
 | `c` | Toggle **Cut Self** on channel | *(no-op)* | *(no-op)* | *(no-op)* | *(no-op)* | No |
-| `F` (`Shift+f`) / `gF` | **Fill preset**: hits every **2** steps on the focused channel (FL-style; `3F` = every 3, `4F` = every 4). See `:fill` | *(no-op)* | *(no-op)* | *(no-op)* | *(no-op)* | Yes |
-| `-` / `=` (or `+`) | Nudge channel gain `±0.5 dB` | Nudge note velocity `±0.05` | *(no-op)* | Nudge strip fader `±0.5 dB` | *(no-op)* | Yes |
-| `[` / `]` | Nudge channel pan `±0.05` | Nudge active channel pan `±0.05` | *(no-op)* | Nudge strip pan `±0.05` | *(no-op)* | Yes |
+| `F` (`Shift+f`) / `gF` | **Fill preset**: hits every **2** steps on the focused channel (FL-style; `3F` = every 3, `4F` = every 4). Guarded on mini-preview rows (shows status hint for `Enter` / `gv`) | *(no-op)* | *(no-op)* | *(no-op)* | *(no-op)* | Yes |
+| `-` / `=` (or `+`) | Nudge channel gain `±0.5 dB` | Nudge note velocity `±0.05` | *(no-op)* | Nudge strip fader `±0.5 dB` | `h`/`-`/`Backspace` ascends directory | Yes |
+| `[[` / `]]` | Nudge channel pan `±0.05` (workspace-wide bracket prefix) | Nudge active channel pan `±0.05` | Nudge target pan `±0.05` | Nudge strip pan `±0.05` | Nudge target pan `±0.05` | Yes |
+| `Space` / `Enter` | `Enter` toggles step (or opens Piano Roll on mini-preview) | Toggle note | Toggle clip | *(no-op)* | `Space` / single-click auditions audio; `Enter` / double-click loads or descends; `l` descends dirs | No |
 | `<` / `>` | Cycle target mixer insert (`M` ↔ `I1`..`I16`) | Shrink / extend note duration by 1 grid snap | Shrink / extend clip duration by 1 Playlist snap | *(no-op)* | *(no-op)* | Piano Roll & Playlist |
 
 ---
@@ -241,16 +244,16 @@ Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and S
 - **`Enter`:** Execute the selected match (`param:` entries open `COMMAND` mode prefilled with `:param <ch> 0 <paramName> `).
 - **Mouse support:** Hover highlights a match row and left-click activates it immediately.
 - **Statusline feedback:** Displays the live `/ <fuzzyQuery>` query in `PALETTE` mode and any pending `showcmd` operator prefix (`g`, `Ctrl-w`, `]`, `[`) in `NORMAL` mode.
-- **Expanded actions:** Includes Playlist toggle, Pattern/Song mode toggle, Clone/Next/Prev Pattern, Recording toggle, and WAV export prefill.
+- **Expanded actions:** Includes Playlist toggle, Pattern/Song mode toggle, New Pattern (`gn`), Clone Active Pattern (`:patclone`), Next/Prev live Pattern (`]p`/`[p`), Recording toggle, and WAV export prefill.
 - **`Esc`:** Close overlay and return to `NORMAL`
 
 ### `PICKER` Mode (Floating Neovim-Style Sample Picker)
-Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument to open the floating Sample Picker modal:
+Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument to open the floating Sample Picker modal (defaults to **`TREE`** mode when no library roots are configured and the index is empty):
 - **`Tab`:** Toggle between **`FUZZY`** mode (recursive multi-token search across persistent library roots) and **`TREE`** mode (directory hierarchy navigation)
 - **`Space`:** Types a literal space in `FUZZY` mode (for multi-token queries like `snare tight`); auditions the selected sample in `TREE` mode when the inline `/` filter is inactive
 - **`Ctrl-Space`:** Audition the highlighted sample in *any* mode without overwriting the target channel (2 ms fade-out on stop/replace, live waveform playhead)
 - **`Ctrl-a`:** Toggle Auto-Audition on/off when moving selection
-- **`Ctrl-j` / `Ctrl-k` / `Ctrl-n` / `Ctrl-p` / `↑` / `↓`:** Navigate results (`j`/`k`, `l`/`Enter`, `h`/`-`, `0`/`$`, `/` filter in `TREE` mode)
+- **`Ctrl-j` / `Ctrl-k` / `Ctrl-n` / `Ctrl-p` / `↑` / `↓` / Mouse Wheel:** Navigate and scroll results (`j`/`k`, `l` descends dirs / auditions audio files, `Enter` loads, `h`/`-` parent, `0`/`$`, `/` filter in `TREE` mode)
 - **`Ctrl-0`..`Ctrl-9`:** Switch root scope (`[0] All`, `[1..9]` saved roots in `browser_roots.json`)
 - **`Ctrl-b`:** Bookmark the current `TREE` folder as a library root, or open the OS folder dialog
 - **`Ctrl-o`:** Open the non-blocking native OS file dialog fallback

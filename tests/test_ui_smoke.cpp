@@ -618,6 +618,8 @@ TEST_CASE("WorkspaceComponent clipboard paste, SamplePickerOverlay offscreen pai
 
     namespace fs = std::filesystem;
     const auto tmpDir = fs::temp_directory_path() / "leeos_ui_picker_smoke";
+    std::error_code initEc;
+    fs::remove_all(tmpDir, initEc);
     const auto drumsDir = tmpDir / "Drums";
     fs::create_directories(drumsDir);
     const auto samplePath = drumsDir / "Snare_Tight_03.wav";
@@ -670,11 +672,14 @@ TEST_CASE("WorkspaceComponent clipboard paste, SamplePickerOverlay offscreen pai
     REQUIRE(workspace.router().fuzzyQuery() == "kick");
     REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
 
-    // gf opens floating SamplePickerOverlay; Ctrl+b adds root via mock OS folder dialog
+    // gf opens floating SamplePickerOverlay (zero-root defaults to Tree); Tab switches to Fuzzy, then Ctrl+b opens mock OS folder dialog
     REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
     REQUIRE(workspace.keyPressed(juce::KeyPress('f', juce::ModifierKeys{}, 'f')));
     REQUIRE(workspace.router().mode() == leeos::InputMode::SamplePicker);
     REQUIRE(workspace.samplePickerOverlay().isVisible());
+    REQUIRE(workspace.samplePickerModel().mode() == leeos::SamplePickerMode::Tree);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+    REQUIRE(workspace.samplePickerModel().mode() == leeos::SamplePickerMode::Fuzzy);
 
     REQUIRE(workspace.keyPressed(juce::KeyPress('B', juce::ModifierKeys::ctrlModifier, 0)));
     REQUIRE(mockDialog->dirCalls == 1);
@@ -1012,4 +1017,134 @@ TEST_CASE("Pass 1 offscreen UI smoke: viewport scroll/zoom, ruler seek, FX inspe
     }
 
     engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("Pass 2 offscreen UI: TransportBar pattern selector, ChannelRack drag/label/insert/badges, Browser audition/scroll, SamplePicker wheel", "[ui][smoke][pass2]")
+{
+    using namespace leeos;
+
+    const auto tmpDir = std::filesystem::temp_directory_path() / "leeos_ui_pass2";
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    const auto subDir = tmpDir / "Sub";
+    std::filesystem::create_directories(subDir, ec);
+    const auto wavPath = tmpDir / "Kick_Test.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(wavPath.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 2048);
+        buf.clear();
+        writer->writeFromAudioSampleBuffer(buf, 0, 2048);
+    }
+
+    AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+    ProjectState state(engine, loader, true);
+    WorkspaceComponent workspace(engine, state);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+    workspace.refreshViews();
+
+    // TransportBar pattern click & wheel cycle live patterns without creating empty patterns
+    REQUIRE(state.createNewPattern("Pat Two"));
+    REQUIRE(state.livePatternCount() == 2);
+    workspace.refreshViews();
+    workspace.transportBar().simulatePatternClick(false);
+    REQUIRE(state.activePatternIndex() == 0);
+    REQUIRE(state.livePatternCount() == 2);
+    workspace.transportBar().simulatePatternWheel(-1.0f);
+    REQUIRE(state.activePatternIndex() == 1);
+    workspace.transportBar().simulatePatternWheel(1.0f);
+    REQUIRE(state.activePatternIndex() == 0);
+
+    // ChannelRack left-drag paint & right-drag erase coalesce to 1 undo each
+    const size_t undoBeforePaint = state.undoDepth();
+    workspace.channelRackPane().simulateStepDragPaint(0, 0, 3, false);
+    REQUIRE(state.undoDepth() == undoBeforePaint + 1);
+    for (int s = 0; s <= 3; ++s)
+        REQUIRE(state.stepAt(0, s));
+    workspace.channelRackPane().simulateStepDragPaint(0, 1, 2, true);
+    REQUIRE(state.undoDepth() == undoBeforePaint + 2);
+    REQUIRE(state.stepAt(0, 0));
+    REQUIRE_FALSE(state.stepAt(0, 1));
+    REQUIRE_FALSE(state.stepAt(0, 2));
+    REQUIRE(state.stepAt(0, 3));
+    REQUIRE(state.undo());
+    REQUIRE(state.stepAt(0, 1));
+    REQUIRE(state.undo());
+    REQUIRE_FALSE(state.stepAt(0, 0));
+
+    // ChannelRack label click selects row and auditions with 30 Hz auto-release
+    workspace.channelRackPane().simulateLabelClick(2);
+    REQUIRE(workspace.router().cursor().channel == 2);
+    REQUIRE(workspace.pendingAuditionCount() == 1);
+    workspace.simulateAuditionTicks(6);
+    REQUIRE(workspace.pendingAuditionCount() == 0);
+
+    // ChannelRack insert badge click & wheel cycle insert without scrolling rack
+    const int startInsert = state.channels()[0].targetInsert;
+    const int startScroll = workspace.channelRackPane().scrollRow();
+    workspace.channelRackPane().simulateInsertBadgeClick(0, 1);
+    REQUIRE(state.channels()[0].targetInsert == startInsert + 1);
+    workspace.channelRackPane().simulateInsertBadgeWheel(0, -1.0f);
+    REQUIRE(state.channels()[0].targetInsert == startInsert);
+    REQUIRE(workspace.channelRackPane().scrollRow() == startScroll);
+
+    // Load sample + non-zero pitch and paint full 1280x720 workspace offscreen
+    state.applyCommand(cmd::LoadSample{0, wavPath.string()});
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    state.applyCommand(cmd::SetChannelPitch{0, false, 3});
+    state.applyCommand(cmd::ToggleBrowser{tmpDir.string()});
+    workspace.resized();
+    workspace.refreshViews();
+
+    // BrowserPane single-click auditions without overwriting channel 1
+    int wavRow = -1;
+    for (int i = 0; i < workspace.browserPane().itemCount(); ++i)
+    {
+        if (workspace.browserPane().model().itemAt(i)->label == "Kick_Test.wav")
+        {
+            wavRow = i;
+            break;
+        }
+    }
+    REQUIRE(wavRow >= 0);
+    workspace.channelRackPane().simulateLabelClick(1);
+    workspace.browserPane().simulateRowSingleClick(wavRow);
+    REQUIRE(state.channels()[1].samplePath.empty());
+    // Double-click loads into channel 1
+    workspace.browserPane().simulateRowDoubleClick(wavRow);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.channels()[1].samplePath == wavPath.string());
+
+    // SamplePickerOverlay zero-root Tree default & wheel scroll
+    workspace.handleKeyInput(KeyInput{'g'});
+    workspace.handleKeyInput(KeyInput{'f'});
+    REQUIRE(workspace.router().mode() == InputMode::SamplePicker);
+    REQUIRE(workspace.samplePickerModel().mode() == SamplePickerMode::Tree);
+    workspace.samplePickerOverlay().simulateWheelScroll(-1.0f);
+    workspace.handleKeyInput(KeyInput{0, true});
+
+    // Cursor clamps cleanly after DeleteChannel
+    state.setFocusedCursorForReload(CursorPos{state.channelCount() - 1, 0, 1});
+    workspace.channelRackPane().simulateLabelClick(state.channelCount() - 1);
+    workspace.dispatchCommand(cmd::DeleteChannel{state.channelCount() - 1, false});
+    REQUIRE(workspace.router().cursor().channel < state.channelCount());
+
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    engine.clearActivePlanForTeardown();
+    std::filesystem::remove_all(tmpDir, ec);
 }

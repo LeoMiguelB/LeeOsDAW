@@ -148,6 +148,40 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             }
             break;
         }
+        case AudioCommandType::SetActiveChannelCount:
+        {
+            const int newCount = std::clamp(cmd.intValue, 0, kMaxChannels);
+            if (newCount < numActiveChannels_)
+            {
+                for (int ch = newCount; ch < numActiveChannels_; ++ch)
+                {
+                    auto& st = voicePool_.channelState(ch);
+                    const SampleData* oldSample = st.sample;
+                    IPluginNode* oldPlugin = st.instrumentPlugin;
+
+                    st.active = false;
+                    st.stepMask = 0;
+                    st.sample = nullptr;
+                    st.instrumentPlugin = nullptr;
+                    voicePool_.stopChannelVoices(ch);
+                    channelPluginEventCounts_[static_cast<std::size_t>(ch)] = 0;
+
+                    if (oldSample != nullptr)
+                    {
+                        if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::SampleDataPtr, oldSample}) && logger_ != nullptr)
+                            logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::SampleDataPtr), 0});
+                    }
+                    if (oldPlugin != nullptr)
+                    {
+                        if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::PluginNodePtr, oldPlugin}) && logger_ != nullptr)
+                            logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::PluginNodePtr), 0});
+                    }
+                }
+            }
+            numActiveChannels_ = newCount;
+            armedChannel_ = (newCount > 0) ? std::clamp(armedChannel_, 0, newCount - 1) : 0;
+            break;
+        }
         case AudioCommandType::SetPatternLength:
         {
             clock_.setPatternSteps(cmd.intValue);
@@ -157,11 +191,12 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         {
             if (cmd.channelIndex >= 0 && cmd.channelIndex < kMaxChannels)
             {
+                const SampleData* newSample = static_cast<const SampleData*>(cmd.ptrValue);
                 const SampleData* oldSample = voicePool_.channelState(cmd.channelIndex).sample;
-                voicePool_.setChannelSample(cmd.channelIndex, static_cast<const SampleData*>(cmd.ptrValue));
+                voicePool_.setChannelSample(cmd.channelIndex, newSample);
                 voicePool_.channelState(cmd.channelIndex).active = true;
                 numActiveChannels_ = std::max(numActiveChannels_, cmd.channelIndex + 1);
-                if (oldSample != nullptr)
+                if (oldSample != nullptr && oldSample != newSample)
                 {
                     if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::SampleDataPtr, oldSample}) && logger_ != nullptr)
                         logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::SampleDataPtr), 0});

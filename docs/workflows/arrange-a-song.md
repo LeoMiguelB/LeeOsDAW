@@ -12,7 +12,7 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 
 | Task | Where | Keys / Command |
 | :--- | :--- | :--- |
-| Create / switch pattern | Anywhere (`COMMAND`) | `:pat <1..64> [name]` |
+| Create / switch pattern | Anywhere (`NORMAL` / Transport / `COMMAND`) | `]p`/`[p` (cycle live patterns), `gn` (new), Transport `Pat N` click/wheel/right-click menu, or `:pat <1..64> [name]` |
 | Clone / delete / rename pattern | Anywhere (`COMMAND`) | `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` |
 | Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |

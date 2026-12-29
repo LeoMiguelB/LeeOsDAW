@@ -44,6 +44,7 @@ enum class AudioCommandType : uint8_t
     SwapPlaylistPlan,
     SetTransportMode,
     SetChannelSteps,
+    SetActiveChannelCount,
     SetPatternLength,
     SetChannelSample,
     AuditionSample,

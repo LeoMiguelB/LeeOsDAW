@@ -74,10 +74,13 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
     {
         ChannelSnapshot snap;
         snap.name = ch.name;
+        if (!ch.samplePath.empty())
+            snap.sampleFileStem = std::filesystem::path(ch.samplePath).stem().string();
         snap.instrumentPluginName = ch.instrumentPluginName;
         snap.stepMask = ch.stepMask;
         snap.gainDb = ch.gainDb;
         snap.pan = ch.pan;
+        snap.pitchSemitones = ch.pitchSemitones;
         snap.mute = ch.mute;
         snap.solo = ch.solo;
         snap.cutSelf = ch.cutSelf;
@@ -128,8 +131,17 @@ void ChannelRackPane::simulateWheelScroll(float deltaY)
     repaint();
 }
 
-void ChannelRackPane::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void ChannelRackPane::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
+    const auto pos = event.getPosition();
+    for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
+    {
+        if (insertBadgeBounds(ch).contains(pos))
+        {
+            simulateInsertBadgeWheel(ch, wheel.deltaY);
+            return;
+        }
+    }
     simulateWheelScroll(wheel.deltaY);
 }
 
@@ -146,6 +158,54 @@ void ChannelRackPane::simulateStepClick(int channel, int step)
 
     if (dispatchCommand_)
         dispatchCommand_(cmd::ToggleStep{channel, step});
+}
+
+void ChannelRackPane::simulateStepDragPaint(int channel, int startStep, int endStep, bool isRightClick)
+{
+    if (channel < 0 || channel >= static_cast<int>(channels_.size()) || !dispatchCommand_)
+        return;
+
+    const int s0 = std::clamp(startStep, 0, patternLength_ - 1);
+    const int s1 = std::clamp(endStep, 0, patternLength_ - 1);
+    const uint64_t mask = channels_[static_cast<std::size_t>(channel)].stepMask;
+    const bool startActive = ((mask >> s0) & 1ULL) != 0ULL;
+    const bool paintValue = isRightClick ? false : !startActive;
+
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    const int dir = (s1 >= s0) ? 1 : -1;
+    for (int st = s0; st != s1 + dir; st += dir)
+        dispatchCommand_(cmd::SetStep{channel, st, paintValue});
+    dispatchCommand_(cmd::CommitUndoTransaction{});
+
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::ChannelRack, CursorPos{channel, s1, cursor_.mixerStrip});
+}
+
+void ChannelRackPane::simulateLabelClick(int channel)
+{
+    if (channel < 0 || channel >= static_cast<int>(channels_.size()))
+        return;
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::ChannelRack, CursorPos{channel, cursor_.step, cursor_.mixerStrip});
+    if (onAuditionChannel_)
+        onAuditionChannel_(channel);
+}
+
+void ChannelRackPane::simulateInsertBadgeClick(int channel, int delta)
+{
+    if (channel < 0 || channel >= static_cast<int>(channels_.size()) || delta == 0)
+        return;
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::ChannelRack, CursorPos{channel, cursor_.step, cursor_.mixerStrip});
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::CycleChannelInsert{channel, delta});
+}
+
+void ChannelRackPane::simulateInsertBadgeWheel(int channel, float deltaY)
+{
+    if (std::abs(deltaY) < 1e-4f)
+        return;
+    simulateInsertBadgeClick(channel, (deltaY > 0.0f) ? 1 : -1);
 }
 
 void ChannelRackPane::simulateFillSteps(int channel, int every, StepFillMode mode)
@@ -185,6 +245,30 @@ juce::Rectangle<int> ChannelRackPane::previewBounds(int ch) const noexcept
 juce::Rectangle<int> ChannelRackPane::rowBounds(int ch) const noexcept
 {
     return {8, kHeaderHeight + 6 + (ch - scrollRow_) * (kRowHeight + kRowPadding), getWidth() - 16, kRowHeight};
+}
+
+juce::Rectangle<int> ChannelRackPane::labelBounds(int ch) const noexcept
+{
+    const auto row = rowBounds(ch);
+    return {row.getX(), row.getY(), 108, row.getHeight()};
+}
+
+juce::Rectangle<int> ChannelRackPane::insertBadgeBounds(int ch) const noexcept
+{
+    const auto row = rowBounds(ch);
+    return {row.getX() + 110, row.getY() + 4, 30, row.getHeight() - 8};
+}
+
+int ChannelRackPane::stepIndexForX(int ch, int x) const noexcept
+{
+    const auto row = rowBounds(ch);
+    const int gridX = row.getX() + kLeftInfoWidth;
+    const int gridW = std::max(1, row.getWidth() - kLeftInfoWidth - 4);
+    if (x < gridX || x >= gridX + gridW)
+        return -1;
+    const int cols = std::max(1, patternLength_);
+    const float cellW = static_cast<float>(gridW) / static_cast<float>(cols);
+    return std::clamp(static_cast<int>(static_cast<float>(x - gridX) / cellW), 0, cols - 1);
 }
 
 juce::Rectangle<int> ChannelRackPane::muteButtonBounds(int ch) const noexcept
@@ -271,17 +355,40 @@ void ChannelRackPane::paint(juce::Graphics& g)
                    ? (channel.name + " [CRASHED]")
                    : (channel.name + " [" + channel.instrumentPluginName + "]"))
             : channel.name;
+        const bool showSubInfo = (!hasPlugin && !channel.sampleFileStem.empty()) || channel.pitchSemitones != 0;
+        const int nameY = showSubInfo ? (row.getY() + 2) : row.getY();
+        const int nameH = showSubInfo ? 19 : row.getHeight();
         g.setColour(channel.instrumentCrashed ? theme::kError
                                               : (hasPlugin ? theme::kAccent : theme::kTextPrimary));
-        g.drawText(displayName, row.getX() + 26, row.getY(), 82, row.getHeight(),
+        g.drawText(displayName, row.getX() + 26, nameY, 82, nameH,
                    juce::Justification::centredLeft, true);
 
+        if (showSubInfo)
+        {
+            std::string sub;
+            if (!hasPlugin && !channel.sampleFileStem.empty())
+                sub = channel.sampleFileStem;
+            if (channel.pitchSemitones != 0)
+            {
+                const std::string pitchStr = (channel.pitchSemitones > 0 ? "+" : "")
+                    + std::to_string(channel.pitchSemitones) + "st";
+                sub = sub.empty() ? pitchStr : (sub + " " + pitchStr);
+            }
+            g.setColour(channel.pitchSemitones != 0 ? theme::kModePalette : theme::kTextMuted);
+            g.setFont(juce::FontOptions(9.5f));
+            g.drawText(sub, row.getX() + 26, row.getY() + 20, 82, 13,
+                       juce::Justification::centredLeft, true);
+        }
+
+        const auto insRect = insertBadgeBounds(ch);
         const std::string insText = (channel.targetInsert == 0)
             ? "M"
             : ("I" + std::to_string(channel.targetInsert));
+        g.setColour(theme::kBgControl);
+        g.fillRoundedRectangle(insRect.toFloat(), 3.0f);
         g.setColour(theme::kAccent);
-        g.drawText(insText, row.getX() + 110, row.getY(), 30, row.getHeight(),
-                   juce::Justification::centred);
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText(insText, insRect, juce::Justification::centred);
 
         const auto drawToggle = [&](juce::Rectangle<int> r, const char* txt, bool on, juce::Colour onCol)
         {
@@ -499,38 +606,98 @@ void ChannelRackPane::itemDropped(const juce::DragAndDropTarget::SourceDetails& 
     repaint();
 }
 
+void ChannelRackPane::showChannelContextMenu(int ch)
+{
+    if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+        return;
+
+    constexpr int kOpenPianoRollId = 1;
+    constexpr int kLoadSampleId = 2;
+    constexpr int kFill2Id = 12;
+    constexpr int kFill4Id = 14;
+    constexpr int kFill8Id = 18;
+    constexpr int kClearStepsId = 20;
+    constexpr int kRenameId = 30;
+    constexpr int kCloneId = 40;
+    constexpr int kMoveUpId = 41;
+    constexpr int kMoveDownId = 42;
+    constexpr int kDeleteId = 43;
+
+    const int count = static_cast<int>(channels_.size());
+    juce::PopupMenu menu;
+    menu.addItem(kOpenPianoRollId, "Open Piano Roll");
+    menu.addItem(kLoadSampleId, "Load Sample (gf)");
+    menu.addSeparator();
+    menu.addItem(kFill2Id, "Fill each 2 steps");
+    menu.addItem(kFill4Id, "Fill each 4 steps");
+    menu.addItem(kFill8Id, "Fill each 8 steps");
+    menu.addItem(kClearStepsId, "Clear Steps");
+    menu.addSeparator();
+    menu.addItem(kRenameId, "Rename...");
+    menu.addItem(kCloneId, "Clone Channel", count < kMaxChannels);
+    menu.addItem(kMoveUpId, "Move Up", ch > 0);
+    menu.addItem(kMoveDownId, "Move Down", ch < count - 1);
+    menu.addItem(kDeleteId, "Delete Channel", count > 1);
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+        [dispatch = dispatchCommand_, onRename = onRequestRename_, ch](int result)
+        {
+            if (result == kRenameId)
+            {
+                if (onRename)
+                    onRename(ch);
+                return;
+            }
+            if (!dispatch)
+                return;
+            switch (result)
+            {
+            case kOpenPianoRollId: dispatch(cmd::OpenChannelPianoRoll{ch}); break;
+            case kLoadSampleId:    dispatch(cmd::OpenSamplePicker{ch, false, false}); break;
+            case kFill2Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 2, 0, StepFillMode::Replace, 0, -1}); break;
+            case kFill4Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 4, 0, StepFillMode::Replace, 0, -1}); break;
+            case kFill8Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 8, 0, StepFillMode::Replace, 0, -1}); break;
+            case kClearStepsId:    dispatch(cmd::FillChannelSteps{ch, ch, false, 0, 0, StepFillMode::Replace, 0, -1}); break;
+            case kCloneId:         dispatch(cmd::CloneChannel{ch, false}); break;
+            case kMoveUpId:        dispatch(cmd::MoveChannel{ch, ch - 1}); break;
+            case kMoveDownId:      dispatch(cmd::MoveChannel{ch, ch + 1}); break;
+            case kDeleteId:        dispatch(cmd::DeleteChannel{ch, false}); break;
+            default: break;
+            }
+        });
+}
+
 void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
 {
+    dragMode_ = StepDragMode::None;
+    dragChannel_ = -1;
+    lastDraggedStep_ = -1;
+
     const auto pos = event.getPosition();
-
-    // FL Studio parity: right-clicking a channel row offers step fill presets.
-    if (event.mods.isRightButtonDown())
-    {
-        for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
-        {
-            if (!rowBounds(ch).contains(pos))
-                continue;
-
-            if (onSyncFocus_)
-                onSyncFocus_(FocusedPane::ChannelRack, CursorPos{ch, cursor_.step, cursor_.mixerStrip});
-
-            juce::PopupMenu menu;
-            menu.addItem(2, "Fill each 2 steps");
-            menu.addItem(4, "Fill each 4 steps");
-            menu.addItem(8, "Fill each 8 steps");
-            menu.showMenuAsync(juce::PopupMenu::Options(), [dispatch = dispatchCommand_, ch](int result)
-            {
-                if (dispatch == nullptr)
-                    return;
-                if (result == 2 || result == 4 || result == 8)
-                    dispatch(cmd::FillChannelSteps{ch, ch, false, result, 0, StepFillMode::Replace, 0, -1});
-            });
-            return;
-        }
-    }
+    const bool isRight = event.mods.isRightButtonDown();
 
     for (int ch = scrollRow_; ch < static_cast<int>(channels_.size()); ++ch)
     {
+        if (!rowBounds(ch).contains(pos))
+            continue;
+
+        if (labelBounds(ch).contains(pos))
+        {
+            if (onSyncFocus_)
+                onSyncFocus_(FocusedPane::ChannelRack, CursorPos{ch, cursor_.step, cursor_.mixerStrip});
+            if (isRight)
+                showChannelContextMenu(ch);
+            else if (onAuditionChannel_)
+                onAuditionChannel_(ch);
+            return;
+        }
+
+        if (insertBadgeBounds(ch).contains(pos))
+        {
+            simulateInsertBadgeClick(ch, isRight ? -1 : 1);
+            return;
+        }
+
         if (muteButtonBounds(ch).contains(pos))
         {
             if (onSyncFocus_)
@@ -564,18 +731,58 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
             return;
         }
 
-        for (int st = 0; st < patternLength_; ++st)
+        const int st = stepIndexForX(ch, pos.x);
+        if (st >= 0)
         {
-            if (stepCellBounds(ch, st).contains(pos))
+            const uint64_t mask = channels_[static_cast<std::size_t>(ch)].stepMask;
+            const bool active = ((mask >> st) & 1ULL) != 0ULL;
+            dragMode_ = isRight ? StepDragMode::Erase : StepDragMode::Paint;
+            dragChannel_ = ch;
+            lastDraggedStep_ = st;
+            dragPaintValue_ = isRight ? false : !active;
+
+            if (onSyncFocus_)
+                onSyncFocus_(FocusedPane::ChannelRack, CursorPos{ch, st, cursor_.mixerStrip});
+            if (dispatchCommand_)
             {
-                simulateStepClick(ch, st);
-                return;
+                dispatchCommand_(cmd::BeginUndoTransaction{});
+                dispatchCommand_(cmd::SetStep{ch, st, dragPaintValue_});
             }
+            return;
         }
     }
 
     if (onSyncFocus_)
         onSyncFocus_(FocusedPane::ChannelRack, cursor_);
+}
+
+void ChannelRackPane::mouseDrag(const juce::MouseEvent& event)
+{
+    if (dragMode_ == StepDragMode::None || dragChannel_ < 0 || dragChannel_ >= static_cast<int>(channels_.size()))
+        return;
+
+    const int st = stepIndexForX(dragChannel_, event.getPosition().x);
+    if (st < 0 || st == lastDraggedStep_)
+        return;
+
+    if (dispatchCommand_)
+    {
+        const int dir = (st > lastDraggedStep_) ? 1 : -1;
+        for (int s = lastDraggedStep_ + dir; s != st + dir; s += dir)
+            dispatchCommand_(cmd::SetStep{dragChannel_, s, dragPaintValue_});
+    }
+    lastDraggedStep_ = st;
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::ChannelRack, CursorPos{dragChannel_, st, cursor_.mixerStrip});
+}
+
+void ChannelRackPane::mouseUp(const juce::MouseEvent&)
+{
+    if (dragMode_ != StepDragMode::None && dispatchCommand_)
+        dispatchCommand_(cmd::CommitUndoTransaction{});
+    dragMode_ = StepDragMode::None;
+    dragChannel_ = -1;
+    lastDraggedStep_ = -1;
 }
 
 } // namespace leeos

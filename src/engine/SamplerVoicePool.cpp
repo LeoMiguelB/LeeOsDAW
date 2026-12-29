@@ -173,6 +173,15 @@ void SamplerVoicePool::triggerSlide(int channelIndex,
     }
 }
 
+void SamplerVoicePool::stopChannelVoices(int channelIndex) noexcept
+{
+    if (channelIndex < 0 || channelIndex >= kMaxChannels)
+        return;
+
+    for (auto& voice : voices_[static_cast<size_t>(channelIndex)])
+        voice = SamplerVoice{};
+}
+
 void SamplerVoicePool::allNotesOff() noexcept
 {
     const int chokeSamples = std::max(1, static_cast<int>(std::round(0.003 * engineSampleRate_)));

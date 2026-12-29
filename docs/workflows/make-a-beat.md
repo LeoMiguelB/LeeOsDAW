@@ -12,7 +12,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 
 | Task                                        | Where                   | Keys / Command                                                                                     |
 | :------------------------------------------ | :---------------------- | :------------------------------------------------------------------------------------------------- |
-| Add a channel                               | Anywhere (`COMMAND`)    | `:add [name]`                                                                                      |
+| Add / clone / move / delete channel         | Anywhere / Rack menu    | `:add [name]`, `:clonech [ch]`, `:movech <from> <to>`, `:delch [ch]`, or right-click channel label |
 | Rename a channel                            | Channel Rack (`NORMAL`) | `R` or `:rename [ch] <name>`                                                                       |
 | Pick a sample (fuzzy / tree, with audition) | Channel Rack (`NORMAL`) | `gf`, `:pick`, or `:load` (no path)                                                                |
 | Load a sample by path                       | Anywhere (`COMMAND`)    | `:load <ch> <path>` (WAV, AIFF, FLAC, OGG); paste with `Ctrl-v`                                    |

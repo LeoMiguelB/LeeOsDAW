@@ -293,6 +293,11 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::AuditionSample>(cmd)
         && !std::holds_alternative<cmd::StopAudition>(cmd)
         && !std::holds_alternative<cmd::SetPlayheadTick>(cmd)
+        && !std::holds_alternative<cmd::CyclePattern>(cmd)
+        && !std::holds_alternative<cmd::CreateNewPattern>(cmd)
+        && !std::holds_alternative<cmd::DeleteChannel>(cmd)
+        && !std::holds_alternative<cmd::CloneChannel>(cmd)
+        && !std::holds_alternative<cmd::MoveChannel>(cmd)
         && !std::holds_alternative<cmd::BeginUndoTransaction>(cmd)
         && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd);
 }
@@ -1088,6 +1093,28 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::SelectPattern& c)
         {
             selectPattern(c.patternIndex, c.name);
+        },
+        [this](const cmd::CyclePattern& c)
+        {
+            cyclePattern(c.delta);
+        },
+        [this](const cmd::CreateNewPattern& c)
+        {
+            createNewPattern(c.name);
+        },
+        [this](const cmd::DeleteChannel& c)
+        {
+            const int target = c.useFocusedChannel ? focusedCursor_.channel : c.channelIndex;
+            deleteChannel(target);
+        },
+        [this](const cmd::CloneChannel& c)
+        {
+            const int target = c.useFocusedChannel ? focusedCursor_.channel : c.channelIndex;
+            cloneChannel(target);
+        },
+        [this](const cmd::MoveChannel& c)
+        {
+            moveChannel(c.fromIndex, c.toIndex);
         },
         [this](const cmd::ClonePattern& c)
         {
@@ -2270,6 +2297,30 @@ void ProjectState::clearLatestPreview() noexcept
     latestPreviewSample_.reset();
 }
 
+bool ProjectState::isSampleReferenced(const SampleData* ptr) const noexcept
+{
+    if (ptr == nullptr)
+        return false;
+    for (const auto& ch : channels_)
+    {
+        if (ch.activeSample == ptr)
+            return true;
+    }
+    for (const auto& clip : playlist_.clips())
+    {
+        if (clip.kind == PlaylistClipKind::Audio && clip.sample == ptr)
+            return true;
+    }
+    return false;
+}
+
+void ProjectState::pruneUnusedRetiredSamples()
+{
+    std::erase_if(liveSamples_, [&](const std::shared_ptr<const SampleData>& s) {
+        return !s || !isSampleReferenced(s.get());
+    });
+}
+
 void ProjectState::pruneUnusedRetiredPlugins()
 {
     auto isReferenced = [this](const IPluginNode* ptr) -> bool {
@@ -2312,6 +2363,7 @@ size_t ProjectState::reapTrashQueue()
 {
     size_t reaped = 0;
     bool planOrPluginRetired = false;
+    bool sampleRetired = false;
     RetiredPtr retired;
     while (engine_.trashQueue().tryPop(retired))
     {
@@ -2332,14 +2384,19 @@ size_t ProjectState::reapTrashQueue()
         }
         else if (retired.kind == RetiredKind::SampleDataPtr)
         {
-            const auto it = std::find_if(liveSamples_.begin(), liveSamples_.end(), [&](const auto& s) {
-                return s.get() == retired.ptr;
-            });
-            if (it != liveSamples_.end())
+            const auto* sPtr = static_cast<const SampleData*>(retired.ptr);
+            if (!isSampleReferenced(sPtr))
             {
-                liveSamples_.erase(it);
-                ++reaped;
+                const auto it = std::find_if(liveSamples_.begin(), liveSamples_.end(), [&](const auto& s) {
+                    return s.get() == retired.ptr;
+                });
+                if (it != liveSamples_.end())
+                {
+                    liveSamples_.erase(it);
+                    ++reaped;
+                }
             }
+            sampleRetired = true;
         }
         else if (retired.kind == RetiredKind::AuditionSamplePtr)
         {
@@ -2376,14 +2433,8 @@ size_t ProjectState::reapTrashQueue()
         }
         else if (retired.kind == RetiredKind::PluginNodePtr)
         {
-            const auto it = std::find_if(livePlugins_.begin(), livePlugins_.end(), [&](const auto& p) {
-                return p.get() == retired.ptr;
-            });
-            if (it != livePlugins_.end())
-            {
-                livePlugins_.erase(it);
-                ++reaped;
-            }
+            // Defer deletion to pruneUnusedRetiredPlugins() so plugins moved to another
+            // channel/FX slot (e.g. via MoveChannel/DeleteChannel) are never freed while still referenced.
             planOrPluginRetired = true;
         }
     }
@@ -2393,6 +2444,13 @@ size_t ProjectState::reapTrashQueue()
         const size_t before = livePlugins_.size();
         pruneUnusedRetiredPlugins();
         reaped += (before > livePlugins_.size()) ? (before - livePlugins_.size()) : 0;
+    }
+
+    if (sampleRetired)
+    {
+        const size_t before = liveSamples_.size();
+        pruneUnusedRetiredSamples();
+        reaped += (before > liveSamples_.size()) ? (before - liveSamples_.size()) : 0;
     }
 
     return reaped;
@@ -2505,6 +2563,320 @@ void ProjectState::selectPattern(int patternIndex, const std::string& name)
         patterns_[static_cast<std::size_t>(idx)].name = name;
     syncChannelsFromActivePattern();
     lastStatusMessage_ = "Selected " + patterns_[static_cast<std::size_t>(idx)].name;
+}
+
+int ProjectState::livePatternCount() const noexcept
+{
+    int count = 0;
+    for (const auto& p : patterns_)
+    {
+        if (!p.tombstone)
+            ++count;
+    }
+    return count;
+}
+
+bool ProjectState::cyclePattern(int delta)
+{
+    std::vector<int> liveIndices;
+    liveIndices.reserve(patterns_.size());
+    int currentPos = -1;
+    for (int i = 0; i < static_cast<int>(patterns_.size()); ++i)
+    {
+        if (!patterns_[static_cast<std::size_t>(i)].tombstone)
+        {
+            if (i == activePatternIndex_)
+                currentPos = static_cast<int>(liveIndices.size());
+            liveIndices.push_back(i);
+        }
+    }
+
+    if (liveIndices.size() <= 1 || delta == 0)
+        return false;
+
+    if (currentPos < 0)
+        currentPos = 0;
+
+    const int n = static_cast<int>(liveIndices.size());
+    const int wrapped = ((currentPos + delta) % n + n) % n;
+    const int nextPat = liveIndices[static_cast<std::size_t>(wrapped)];
+    if (nextPat == activePatternIndex_)
+        return false;
+
+    syncActivePatternFromChannels();
+    activePatternIndex_ = nextPat;
+    syncChannelsFromActivePattern();
+    lastStatusMessage_ = "Pattern " + std::to_string(nextPat + 1) + ": "
+        + patterns_[static_cast<std::size_t>(nextPat)].name;
+    return true;
+}
+
+bool ProjectState::createNewPattern(const std::string& name)
+{
+    int freeSlot = -1;
+    for (int i = 0; i < static_cast<int>(patterns_.size()); ++i)
+    {
+        if (patterns_[static_cast<std::size_t>(i)].tombstone)
+        {
+            freeSlot = i;
+            break;
+        }
+    }
+    if (freeSlot < 0 && static_cast<int>(patterns_.size()) >= kMaxPatterns)
+    {
+        lastError_ = "Pattern bank full (64 slots)";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    undoStack_.pushUndo(captureSnapshot());
+    syncActivePatternFromChannels();
+
+    if (freeSlot < 0)
+    {
+        freeSlot = static_cast<int>(patterns_.size());
+        patterns_.push_back(PatternData{});
+    }
+
+    PatternData fresh;
+    fresh.tombstone = false;
+    fresh.lengthSteps = patternLength_;
+    fresh.name = name.empty() ? ("Pattern " + std::to_string(freeSlot + 1)) : name;
+    patterns_[static_cast<std::size_t>(freeSlot)] = std::move(fresh);
+
+    activePatternIndex_ = freeSlot;
+    syncChannelsFromActivePattern();
+    lastStatusMessage_ = "Created " + patterns_[static_cast<std::size_t>(freeSlot)].name;
+    return true;
+}
+
+void ProjectState::pushAllChannelsToEngine()
+{
+    for (int i = 0; i < static_cast<int>(channels_.size()); ++i)
+    {
+        const auto& cm = channels_[static_cast<std::size_t>(i)];
+        pushChannelParams(i);
+        pushChannelSteps(i);
+
+        AudioCommand acSample;
+        acSample.type = AudioCommandType::SetChannelSample;
+        acSample.channelIndex = i;
+        acSample.ptrValue = cm.activeSample;
+        engine_.commandQueue().tryPush(acSample);
+
+        AudioCommand acInst;
+        acInst.type = AudioCommandType::SetChannelInstrumentPlugin;
+        acInst.channelIndex = i;
+        acInst.ptrValue = cm.instrumentPlugin;
+        engine_.commandQueue().tryPush(acInst);
+    }
+
+    AudioCommand acCount;
+    acCount.type = AudioCommandType::SetActiveChannelCount;
+    acCount.intValue = static_cast<int>(channels_.size());
+    engine_.commandQueue().tryPush(acCount);
+}
+
+bool ProjectState::deleteChannel(int ch)
+{
+    if (channels_.size() <= 1)
+    {
+        lastError_ = "Cannot delete the last remaining channel";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+    if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+    {
+        lastError_ = "Channel index out of range";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    undoStack_.pushUndo(captureSnapshot());
+    syncActivePatternFromChannels();
+
+    const std::string removedName = channels_[static_cast<std::size_t>(ch)].name;
+    channels_.erase(channels_.begin() + ch);
+
+    for (auto& pat : patterns_)
+    {
+        for (int i = ch; i < kMaxChannels - 1; ++i)
+        {
+            pat.channelSteps[static_cast<std::size_t>(i)] = pat.channelSteps[static_cast<std::size_t>(i + 1)];
+            pat.channelPianoRolls[static_cast<std::size_t>(i)].setNotes(
+                pat.channelPianoRolls[static_cast<std::size_t>(i + 1)].notes());
+        }
+        pat.channelSteps[static_cast<std::size_t>(kMaxChannels - 1)] = 0;
+        pat.channelPianoRolls[static_cast<std::size_t>(kMaxChannels - 1)].setNotes({});
+    }
+
+    auto& clips = playlist_.clipsMutable();
+    std::erase_if(clips, [ch](const PlaylistClip& cl) {
+        return cl.kind == PlaylistClipKind::Automation && cl.autoTargetIsChannel && cl.autoTargetNodeId == ch;
+    });
+    for (auto& cl : clips)
+    {
+        if (cl.kind == PlaylistClipKind::Automation && cl.autoTargetIsChannel && cl.autoTargetNodeId > ch)
+            --cl.autoTargetNodeId;
+    }
+
+    if (focusedCursor_.channel >= static_cast<int>(channels_.size()))
+        focusedCursor_.channel = static_cast<int>(channels_.size()) - 1;
+
+    pushAllChannelsToEngine();
+    rebuildAndPushNoteSchedule();
+    rebuildAndPushPlaylistPlan();
+    lastStatusMessage_ = "Deleted channel " + std::to_string(ch + 1) + " (" + removedName + ")";
+    return true;
+}
+
+bool ProjectState::cloneChannel(int ch)
+{
+    if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+    {
+        lastError_ = "Channel index out of range";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+    if (static_cast<int>(channels_.size()) >= kMaxChannels)
+    {
+        lastError_ = "Maximum channel count reached (32)";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    undoStack_.pushUndo(captureSnapshot());
+    syncActivePatternFromChannels();
+
+    const int insertPos = ch + 1;
+    const ChannelModel& src = channels_[static_cast<std::size_t>(ch)];
+    ChannelModel copy = src;
+    copy.name = src.name + " copy";
+    copy.instrumentPlugin = nullptr;
+    copy.instrumentPluginId.clear();
+    copy.instrumentPluginName.clear();
+    copy.instrumentPluginPath.clear();
+    copy.instrumentPluginFormat.clear();
+
+    if (src.instrumentPlugin != nullptr && pluginFactory_)
+    {
+        const std::string query = !src.instrumentPluginId.empty() ? src.instrumentPluginId : src.instrumentPluginName;
+        std::string err;
+        auto clonedPlugin = pluginFactory_(query, true, err);
+        if (clonedPlugin)
+        {
+            clonedPlugin->prepare(engine_.sampleRate(), engine_.maxBlockSize());
+            clonedPlugin->setBypassed(src.instrumentPlugin->isBypassed());
+            const auto stateBytes = src.instrumentPlugin->saveStateBytes();
+            if (!stateBytes.empty())
+                clonedPlugin->loadStateBytes(stateBytes);
+            copy.instrumentPlugin = clonedPlugin.get();
+            copy.instrumentPluginId = clonedPlugin->descriptor().id;
+            copy.instrumentPluginName = clonedPlugin->descriptor().name;
+            copy.instrumentPluginPath = clonedPlugin->descriptor().path;
+            copy.instrumentPluginFormat = pluginFormatToString(clonedPlugin->descriptor().format);
+            livePlugins_.push_back(std::move(clonedPlugin));
+        }
+        else
+        {
+            lastError_ = "Cloned channel without instrument plugin: " + err;
+        }
+    }
+
+    channels_.insert(channels_.begin() + insertPos, std::move(copy));
+
+    for (auto& pat : patterns_)
+    {
+        for (int i = kMaxChannels - 1; i > insertPos; --i)
+        {
+            pat.channelSteps[static_cast<std::size_t>(i)] = pat.channelSteps[static_cast<std::size_t>(i - 1)];
+            pat.channelPianoRolls[static_cast<std::size_t>(i)].setNotes(
+                pat.channelPianoRolls[static_cast<std::size_t>(i - 1)].notes());
+        }
+        pat.channelSteps[static_cast<std::size_t>(insertPos)] = pat.channelSteps[static_cast<std::size_t>(ch)];
+        pat.channelPianoRolls[static_cast<std::size_t>(insertPos)].setNotes(
+            pat.channelPianoRolls[static_cast<std::size_t>(ch)].notes());
+    }
+
+    for (auto& cl : playlist_.clipsMutable())
+    {
+        if (cl.kind == PlaylistClipKind::Automation && cl.autoTargetIsChannel && cl.autoTargetNodeId >= insertPos)
+            ++cl.autoTargetNodeId;
+    }
+
+    pushAllChannelsToEngine();
+    rebuildAndPushNoteSchedule();
+    rebuildAndPushPlaylistPlan();
+    lastStatusMessage_ = "Cloned channel " + std::to_string(ch + 1) + " -> " + std::to_string(insertPos + 1);
+    return true;
+}
+
+bool ProjectState::moveChannel(int fromIndex, int toIndex)
+{
+    const int n = static_cast<int>(channels_.size());
+    if (fromIndex < 0 || fromIndex >= n || toIndex < 0 || toIndex >= n)
+    {
+        lastError_ = "Channel index out of range";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+    if (fromIndex == toIndex)
+        return false;
+
+    undoStack_.pushUndo(captureSnapshot());
+    syncActivePatternFromChannels();
+
+    ChannelModel moved = std::move(channels_[static_cast<std::size_t>(fromIndex)]);
+    channels_.erase(channels_.begin() + fromIndex);
+    channels_.insert(channels_.begin() + toIndex, std::move(moved));
+
+    for (auto& pat : patterns_)
+    {
+        if (fromIndex < toIndex)
+        {
+            const uint64_t savedSteps = pat.channelSteps[static_cast<std::size_t>(fromIndex)];
+            auto savedNotes = pat.channelPianoRolls[static_cast<std::size_t>(fromIndex)].notes();
+            for (int i = fromIndex; i < toIndex; ++i)
+            {
+                pat.channelSteps[static_cast<std::size_t>(i)] = pat.channelSteps[static_cast<std::size_t>(i + 1)];
+                pat.channelPianoRolls[static_cast<std::size_t>(i)].setNotes(
+                    pat.channelPianoRolls[static_cast<std::size_t>(i + 1)].notes());
+            }
+            pat.channelSteps[static_cast<std::size_t>(toIndex)] = savedSteps;
+            pat.channelPianoRolls[static_cast<std::size_t>(toIndex)].setNotes(std::move(savedNotes));
+        }
+        else
+        {
+            const uint64_t savedSteps = pat.channelSteps[static_cast<std::size_t>(fromIndex)];
+            auto savedNotes = pat.channelPianoRolls[static_cast<std::size_t>(fromIndex)].notes();
+            for (int i = fromIndex; i > toIndex; --i)
+            {
+                pat.channelSteps[static_cast<std::size_t>(i)] = pat.channelSteps[static_cast<std::size_t>(i - 1)];
+                pat.channelPianoRolls[static_cast<std::size_t>(i)].setNotes(
+                    pat.channelPianoRolls[static_cast<std::size_t>(i - 1)].notes());
+            }
+            pat.channelSteps[static_cast<std::size_t>(toIndex)] = savedSteps;
+            pat.channelPianoRolls[static_cast<std::size_t>(toIndex)].setNotes(std::move(savedNotes));
+        }
+    }
+
+    for (auto& cl : playlist_.clipsMutable())
+    {
+        if (cl.kind != PlaylistClipKind::Automation || !cl.autoTargetIsChannel)
+            continue;
+        if (cl.autoTargetNodeId == fromIndex)
+            cl.autoTargetNodeId = toIndex;
+        else if (fromIndex < toIndex && cl.autoTargetNodeId > fromIndex && cl.autoTargetNodeId <= toIndex)
+            --cl.autoTargetNodeId;
+        else if (fromIndex > toIndex && cl.autoTargetNodeId >= toIndex && cl.autoTargetNodeId < fromIndex)
+            ++cl.autoTargetNodeId;
+    }
+
+    pushAllChannelsToEngine();
+    rebuildAndPushNoteSchedule();
+    rebuildAndPushPlaylistPlan();
+    lastStatusMessage_ = "Moved channel " + std::to_string(fromIndex + 1) + " -> " + std::to_string(toIndex + 1);
+    return true;
 }
 
 void ProjectState::setTransportMode(TransportMode mode)
@@ -2859,6 +3231,11 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         acInst.ptrValue = cm.instrumentPlugin;
         engine_.commandQueue().tryPush(acInst);
     }
+
+    AudioCommand acCount;
+    acCount.type = AudioCommandType::SetActiveChannelCount;
+    acCount.intValue = static_cast<int>(channels_.size());
+    engine_.commandQueue().tryPush(acCount);
 
     // Restore mixer nodes and FX slots
     for (int i = 0; i < kNumMixerNodes; ++i)

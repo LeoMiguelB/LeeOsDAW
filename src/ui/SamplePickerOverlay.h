@@ -23,6 +23,7 @@ public:
         std::function<void()> onAddRoot;
         std::function<void(int)> onSelectRow;
         std::function<void(int)> onActivateRow;
+        std::function<void(int, int)> onScrollBy;
         std::function<void()> onClose;
     };
 
@@ -35,6 +36,8 @@ public:
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDoubleClick(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void simulateWheelScroll(float deltaY);
 
 private:
     struct HitRegions

@@ -518,4 +518,22 @@ void SamplePickerOverlay::mouseDoubleClick(const juce::MouseEvent& event)
         callbacks_.onActivateRow(rowIdx);
 }
 
+void SamplePickerOverlay::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    simulateWheelScroll(wheel.deltaY);
+}
+
+void SamplePickerOverlay::simulateWheelScroll(float deltaY)
+{
+    if (std::abs(deltaY) < 1e-4f || rows_.empty())
+        return;
+    const auto hr = computeLayout();
+    const int deltaRows = (deltaY > 0.0f) ? -3 : 3;
+    const int maxOffset = std::max(0, static_cast<int>(rows_.size()) - hr.visibleRows);
+    scrollOffset_ = std::clamp(scrollOffset_ + deltaRows, 0, maxOffset);
+    if (callbacks_.onScrollBy)
+        callbacks_.onScrollBy(deltaRows, hr.visibleRows);
+    repaint();
+}
+
 } // namespace leeos

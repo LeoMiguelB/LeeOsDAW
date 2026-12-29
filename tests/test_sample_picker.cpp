@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "model/BrowserModel.h"
 #include "model/SampleLibraryIndex.h"
 #include "model/SamplePickerModel.h"
 
@@ -268,4 +269,126 @@ TEST_CASE("SamplePickerModel openForPlaylist emits Master-routed AddAudioClip fo
     REQUIRE(enterClip.targetInsert == 0);
     REQUIRE(enterRes.closeModal);
     REQUIRE(enterRes.stopAudition);
+}
+
+TEST_CASE("SamplePickerModel zero-root Tree default, Tree l audition on files, and scrollBy clamping", "[sample_picker][pass2]")
+{
+    TempDirGuard tmp("picker_pass2");
+    const auto root = tmp.path / "Lib";
+    const auto sub = root / "Hats";
+    touchFile(root / "Kick_01.wav");
+    touchFile(sub / "CH_01.wav");
+    for (int i = 0; i < 20; ++i)
+        touchFile(root / ("Extra_" + std::to_string(i) + ".wav"));
+
+    SamplePickerModel model;
+    // Zero roots and empty index => opens directly in Tree mode
+    model.open(0, {}, {}, root.string());
+    REQUIRE(model.mode() == SamplePickerMode::Tree);
+    REQUIRE(model.rows().size() >= 22);
+
+    // Move selection to Hats/ directory and press l => descends into directory
+    int hatsIdx = -1;
+    for (int i = 0; i < static_cast<int>(model.rows().size()); ++i)
+    {
+        if (model.rows()[static_cast<std::size_t>(i)].isDirectory
+            && !model.rows()[static_cast<std::size_t>(i)].isParentDir)
+        {
+            hatsIdx = i;
+            break;
+        }
+    }
+    REQUIRE(hatsIdx >= 0);
+    model.selectRow(hatsIdx);
+    const auto dirRes = model.handleKey(keyChar('l'));
+    REQUIRE(dirRes.handled);
+    REQUIRE_FALSE(dirRes.closeModal);
+    REQUIRE(model.treeDirectory() == sub.string());
+
+    // Inside Hats/, select CH_01.wav and press l => auditions without loading or closing
+    int wavIdx = -1;
+    for (int i = 0; i < static_cast<int>(model.rows().size()); ++i)
+    {
+        if (!model.rows()[static_cast<std::size_t>(i)].isDirectory)
+        {
+            wavIdx = i;
+            break;
+        }
+    }
+    REQUIRE(wavIdx >= 0);
+    model.selectRow(wavIdx);
+    const auto audRes = model.handleKey(keyChar('l'));
+    REQUIRE(audRes.handled);
+    REQUIRE(audRes.triggerAudition);
+    REQUIRE_FALSE(audRes.closeModal);
+    REQUIRE_FALSE(audRes.command.has_value());
+
+    // Scroll clamping
+    model.setTreeDirectory(root.string());
+    model.scrollBy(5, 8);
+    REQUIRE(model.scrollOffset() == 5);
+    model.scrollBy(1000, 8);
+    REQUIRE(model.scrollOffset() == static_cast<int>(model.rows().size()) - 8);
+    model.scrollBy(-1000, 8);
+    REQUIRE(model.scrollOffset() == 0);
+}
+
+TEST_CASE("BrowserModel pure C++20 directory navigation, library roots, audition vs activate, and scrolling", "[browser][pass2]")
+{
+    TempDirGuard tmp("browser_model");
+    const auto root = tmp.path / "Samples";
+    const auto sub = root / "Perc";
+    touchFile(root / "Kick.wav");
+    touchFile(sub / "Clap.wav");
+    for (int i = 0; i < 15; ++i)
+        touchFile(root / ("Loop_" + std::to_string(i) + ".wav"));
+
+    BrowserModel model;
+    model.setLibraryRoots({root.string()});
+    model.setDirectory(root.string());
+    model.setPluginItems({BrowserItem{false, false, false, true, true, "Synth", "synth.id"}});
+
+    // First entry is saved [ROOT], then ../, then Perc/, then audio files, then plugin
+    REQUIRE(model.itemCount() >= 19);
+    REQUIRE(model.itemAt(0)->isLibraryRoot);
+    REQUIRE(model.itemAt(1)->isParentDir);
+
+    // Find Kick.wav
+    int kickIdx = -1;
+    int percIdx = -1;
+    int pluginIdx = -1;
+    for (int i = 0; i < model.itemCount(); ++i)
+    {
+        const auto* item = model.itemAt(i);
+        if (item->label == "Kick.wav") kickIdx = i;
+        else if (item->label == "Perc/") percIdx = i;
+        else if (item->isPlugin) pluginIdx = i;
+    }
+    REQUIRE(kickIdx >= 0);
+    REQUIRE(percIdx >= 0);
+    REQUIRE(pluginIdx >= 0);
+
+    // Single-click audition only returns AuditionAudio for audio files
+    REQUIRE(model.auditionIndex(kickIdx).kind == BrowserActionKind::AuditionAudio);
+    REQUIRE(model.auditionIndex(percIdx).kind == BrowserActionKind::None);
+    REQUIRE(model.auditionIndex(pluginIdx).kind == BrowserActionKind::None);
+
+    // Activate audio loads audio; activate plugin loads instrument
+    REQUIRE(model.activateIndex(kickIdx).kind == BrowserActionKind::LoadAudio);
+    REQUIRE(model.activateIndex(pluginIdx).kind == BrowserActionKind::LoadInstrument);
+
+    // Scroll clamping & ensureVisible
+    model.scrollBy(4, 6);
+    REQUIRE(model.scrollOffset() == 4);
+    model.ensureVisible(1, 6);
+    REQUIRE(model.scrollOffset() == 1);
+    model.scrollBy(1000, 6);
+    REQUIRE(model.scrollOffset() == model.itemCount() - 6);
+
+    // Descend into Perc/ then ascend back to root
+    const auto desc = model.activateIndex(percIdx);
+    REQUIRE(desc.kind == BrowserActionKind::ChangedDirectory);
+    REQUIRE(model.currentDirectory() == sub.string());
+    REQUIRE(model.ascendToParent());
+    REQUIRE(model.currentDirectory() == root.string());
 }

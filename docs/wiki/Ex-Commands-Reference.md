@@ -33,6 +33,9 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Channel Pitch** | `:pitch [<ch>] <semitones>` | Sampler transpose `-48..+48` (focused channel when omitted); undoable, persists in `.leeos` |
 | **Transport Mode** | `:mode <pat\|song>` | `pat` / `pattern` or `song` / `playlist` |
 | **Add Channel** | `:add [name]` | Up to `32` total channels |
+| **Delete Channel** | `:delch [ch]` | Deletes channel across all patterns (refuses last remaining channel); undoable |
+| **Clone Channel** | `:clonech [ch]` | Clones channel settings, sample or fresh instrument plugin instance, and all pattern data below source; undoable |
+| **Move Channel** | `:movech <from> <to>` | Reorders channel across all patterns and remaps channel-targeted automation clips; undoable |
 | **Rename Channel** | `:rename [ch] <name>` | `ch`: `1..32` (defaults to focused channel); non-empty, undoable |
 | **Grid Snap** | `:snap [pr\|pl] <val>` | `bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none` |
 | **Toggle Step View** | `:stepview` | Toggle Channel Rack auto PR mini-preview vs. raw step grid (`gv`) |

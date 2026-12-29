@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/BrowserModel.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectState.h"
@@ -13,14 +14,6 @@
 namespace leeos
 {
 
-struct BrowserItem
-{
-    bool isPlugin = false;
-    bool isInstrument = false;
-    std::string label;
-    std::string pathOrId;
-};
-
 class BrowserPane : public juce::Component
 {
 public:
@@ -30,30 +23,40 @@ public:
     BrowserPane(CommandCallback dispatchCommand, FocusSyncCallback onSyncFocus);
 
     void setSampleDirectory(const std::string& dir);
+    void setLibraryRoots(const std::vector<std::string>& roots);
     void setPluginItems(std::vector<BrowserItem> plugins);
     void updateViewState(const ProjectState& state, const ModalInputRouter& router);
 
-    int itemCount() const noexcept { return static_cast<int>(items_.size()); }
+    int itemCount() const noexcept { return model_.itemCount(); }
+    int scrollOffset() const noexcept { return model_.scrollOffset(); }
+    const BrowserModel& model() const noexcept { return model_; }
+
+    void auditionItem(int index);
     void activateItem(int index);
+    bool descendIfDirectory(int index);
+    bool ascendToParent();
+
+    void simulateRowSingleClick(int row);
+    void simulateRowDoubleClick(int row);
+    void simulateWheelScroll(float deltaY);
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
 private:
     static constexpr int kHeaderHeight = 26;
     static constexpr int kRowHeight = 22;
 
-    void rebuildItemList();
+    int visibleRowCount() const noexcept;
+    void syncCursorToDirectory();
 
     CommandCallback dispatchCommand_;
     FocusSyncCallback onSyncFocus_;
-
-    std::string sampleDir_;
-    std::vector<BrowserItem> sampleItems_;
-    std::vector<BrowserItem> pluginItems_;
-    std::vector<BrowserItem> items_;
+    BrowserModel model_;
 
     bool focused_ = false;
     CursorPos cursor_{};

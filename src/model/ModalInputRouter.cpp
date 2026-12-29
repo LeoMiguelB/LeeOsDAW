@@ -466,11 +466,23 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             const bool forPlaylist = (focusedPane_ == FocusedPane::Playlist);
             cmds.push_back(cmd::OpenSamplePicker{cursor_.channel, false, false, forPlaylist, cursor_.playlistTrack, cursor_.playlistTick});
         }
+        else if (key.ch == 'n')
+        {
+            cmds.push_back(cmd::CreateNewPattern{});
+        }
         else if (key.ch == 'F' && focusedPane_ == FocusedPane::ChannelRack)
         {
-            // gF: FL-style "Fill each 2 steps" preset on the focused channel.
-            cmds.push_back(cmd::FillChannelSteps{cursor_.channel, cursor_.channel, false, 2, 0,
-                                                 StepFillMode::Replace, 0, -1});
+            if (ctx.channelShowsPianoRollPreview && ctx.channelShowsPianoRollPreview(cursor_.channel))
+            {
+                cmds.push_back(cmd::ShowStatusMessage{
+                    "Row shows Piano Roll preview — press gv for Step View before filling steps", false});
+            }
+            else
+            {
+                // gF: FL-style "Fill each 2 steps" preset on the focused channel.
+                cmds.push_back(cmd::FillChannelSteps{cursor_.channel, cursor_.channel, false, 2, 0,
+                                                     StepFillMode::Replace, 0, -1});
+            }
         }
         else if (key.ch == 'a')
         {
@@ -511,6 +523,11 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         const char p = bracketPrefix_;
         bracketPrefix_ = 0;
         const int count = consumeCountOrDefault(1);
+        if (key.ch == 'p')
+        {
+            cmds.push_back(cmd::CyclePattern{(p == ']') ? count : -count});
+            return cmds;
+        }
         if (key.ch == 'c' && focusedPane_ == FocusedPane::PianoRoll)
         {
             cursor_.channel += (p == ']') ? count : -count;
@@ -682,6 +699,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     if (key.ch == 'i')
     {
         clearPendingCount();
+        if (focusedPane_ == FocusedPane::ChannelRack
+            && ctx.channelShowsPianoRollPreview && ctx.channelShowsPianoRollPreview(cursor_.channel))
+        {
+            cmds.push_back(cmd::ShowStatusMessage{
+                "Row shows Piano Roll preview — press Enter for Piano Roll or gv for Step View", false});
+            return cmds;
+        }
         mode_ = InputMode::InsertStep;
         return cmds;
     }
@@ -933,11 +957,6 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
                                            cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
             return cmds;
         }
-        if (!key.ctrl && (key.ch == '[' || key.ch == ']'))
-        {
-            bracketPrefix_ = key.ch;
-            return cmds;
-        }
         if (key.ch == 'p')
         {
             const int count = consumeCountOrDefault(1);
@@ -983,6 +1002,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     if (!key.ctrl && (key.ch == 'F' || (key.shift && key.ch == 'f')) &&
         focusedPane_ == FocusedPane::ChannelRack)
     {
+        if (ctx.channelShowsPianoRollPreview && ctx.channelShowsPianoRollPreview(cursor_.channel))
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::ShowStatusMessage{
+                "Row shows Piano Roll preview — press gv for Step View before filling steps", false});
+            return cmds;
+        }
         const int every = consumeCountOrDefault(2);
         cmds.push_back(cmd::FillChannelSteps{cursor_.channel, cursor_.channel, false, every, 0,
                                              StepFillMode::Replace, 0, -1});
@@ -1030,11 +1056,9 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         cmds.push_back(cmd::NudgeFaderDb{currentTarget(), sign * 0.5f * static_cast<float>(count)});
         return cmds;
     }
-    if (key.ch == '[' || key.ch == ']')
+    if (!key.ctrl && (key.ch == '[' || key.ch == ']'))
     {
-        const int count = consumeCountOrDefault(1);
-        const float sign = (key.ch == '[') ? -1.0f : 1.0f;
-        cmds.push_back(cmd::NudgePan{currentTarget(), sign * 0.05f * static_cast<float>(count)});
+        bracketPrefix_ = key.ch;
         return cmds;
     }
     if (key.ch == '<' || key.ch == '>')

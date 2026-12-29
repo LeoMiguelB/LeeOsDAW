@@ -108,6 +108,12 @@ public:
 
     // Phase 3: Multi-pattern, Playlist, Recording & Export
     void selectPattern(int patternIndex, const std::string& name = {});
+    bool cyclePattern(int delta);
+    bool createNewPattern(const std::string& name = {});
+    int livePatternCount() const noexcept;
+    bool deleteChannel(int ch);
+    bool cloneChannel(int ch);
+    bool moveChannel(int fromIndex, int toIndex);
     void setTransportMode(TransportMode mode);
     ExportResult exportToWav(const std::string& path, ExportFormat format);
     bool startRecording(const std::string& outputPath, bool spawnWriterThread = true);
@@ -240,6 +246,9 @@ private:
     void syncMixerNodeFxSpecs(int nodeId);
     void syncActivePatternFromChannels();
     void syncChannelsFromActivePattern();
+    void pushAllChannelsToEngine();
+    bool isSampleReferenced(const SampleData* ptr) const noexcept;
+    void pruneUnusedRetiredSamples();
     void pruneUnusedRetiredPlugins();
     bool isUndoableCommand(const ProjectCommand& cmd) const noexcept;
 

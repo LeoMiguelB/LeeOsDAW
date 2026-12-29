@@ -59,6 +59,10 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               handleSamplePickerResult(samplePickerModel_.activateRow(rowIdx, false, false));
               refreshViews();
           },
+          [this](int deltaRows, int visibleRows) {
+              samplePickerModel_.scrollBy(deltaRows, visibleRows);
+              refreshViews();
+          },
           [this]() {
               closeSamplePickerModal(true);
               refreshViews();
@@ -90,6 +94,19 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
         router_.closeFuzzyPalette();
         if (isShowing())
             grabKeyboardFocus();
+        refreshViews();
+    });
+
+    transportBar_.setOnRequestPatternRename([this]() {
+        router_.openCommandBarWithText("patrename ");
+        refreshViews();
+    });
+
+    channelRackPane_.setOnAuditionChannel([this](int ch) {
+        scheduleAuditionNote(ch, 60, 0.9f);
+    });
+    channelRackPane_.setOnRequestRename([this](int ch) {
+        router_.openCommandBarWithText("rename " + std::to_string(ch + 1) + " ");
         refreshViews();
     });
 
@@ -374,11 +391,41 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
         }
     }
 
-    if (router_.focusedPane() == FocusedPane::Browser && router_.mode() == InputMode::Normal && key.isEnter)
+    if (router_.focusedPane() == FocusedPane::Browser && router_.mode() == InputMode::Normal
+        && !router_.ctrlWPending() && !router_.gPrefixPending() && router_.bracketPrefix() == 0)
     {
-        browserPane_.activateItem(router_.cursor().browserIndex);
-        refreshViews();
-        return;
+        if (key.isEnter)
+        {
+            browserPane_.activateItem(router_.cursor().browserIndex);
+            refreshViews();
+            return;
+        }
+        if (key.isSpace && !key.ctrl)
+        {
+            const auto action = browserPane_.model().auditionIndex(router_.cursor().browserIndex);
+            if (action.kind == BrowserActionKind::AuditionAudio)
+            {
+                browserPane_.auditionItem(router_.cursor().browserIndex);
+                refreshViews();
+                return;
+            }
+        }
+        if (!key.ctrl && key.ch == 'l')
+        {
+            if (browserPane_.descendIfDirectory(router_.cursor().browserIndex))
+            {
+                refreshViews();
+                return;
+            }
+        }
+        if (!key.ctrl && (key.ch == 'h' || key.ch == '-' || key.isBackspace))
+        {
+            if (browserPane_.ascendToParent())
+            {
+                refreshViews();
+                return;
+            }
+        }
     }
 
     const InputMode prevMode = router_.mode();
@@ -454,6 +501,9 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
             scheduleAuditionNote(tr->channel, previewNote, 0.8f);
         }
     }
+
+    if (std::holds_alternative<cmd::DeleteChannel>(cmd) || router_.cursor().channel >= state_.channelCount())
+        router_.syncFocusAndCursor(router_.focusedPane(), router_.cursor(), makeGridContext());
 
     if (std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd))
         router_.syncFocusAndCursor(FocusedPane::PianoRoll, router_.cursor(), makeGridContext());
@@ -562,9 +612,10 @@ void WorkspaceComponent::rebuildFuzzyEntries()
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_pr", "Toggle Piano Roll (gp)", "View", "action:toggle_pr"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_playlist", "Toggle Playlist (ga)", "View", "action:toggle_playlist"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_browser", "Toggle Browser (gb)", "View", "action:toggle_browser"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clone_pattern", "Clone Active Pattern (:pat clone)", "Pattern", "action:clone_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern", "Pattern", "action:next_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern", "Pattern", "action:prev_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "new_pattern", "New Pattern (gn)", "Pattern", "action:new_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clone_pattern", "Clone Active Pattern (:patclone)", "Pattern", "action:clone_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern (]p)", "Pattern", "action:next_pattern"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern ([p)", "Pattern", "action:prev_pattern"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording (:rec)", "Audio", "action:toggle_recording"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "export_wav", "Export WAV (:export)", "Audio", "action:export_wav"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
@@ -625,12 +676,14 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::TogglePlaylist{});
     else if (entry.payload == "action:toggle_browser")
         dispatchCommand(cmd::ToggleBrowser{});
+    else if (entry.payload == "action:new_pattern")
+        dispatchCommand(cmd::CreateNewPattern{});
     else if (entry.payload == "action:clone_pattern")
         dispatchCommand(cmd::ClonePattern{0, true, {}});
     else if (entry.payload == "action:next_pattern")
-        dispatchCommand(cmd::SelectPattern{state_.activePatternIndex() + 1, {}});
+        dispatchCommand(cmd::CyclePattern{1});
     else if (entry.payload == "action:prev_pattern")
-        dispatchCommand(cmd::SelectPattern{std::max(0, state_.activePatternIndex() - 1), {}});
+        dispatchCommand(cmd::CyclePattern{-1});
     else if (entry.payload == "action:toggle_recording")
         dispatchCommand(cmd::ToggleRecording{});
     else if (entry.payload == "action:export_wav")

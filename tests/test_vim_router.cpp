@@ -962,3 +962,125 @@ TEST_CASE("Pass 1 Vim router: Mixer FX keys, PR Visual ergonomics, Ctrl-w center
     router.handleKey(KeyInput{'c'}, ctx);
     REQUIRE(router.cursor().channel == 0);
 }
+
+TEST_CASE("Pass 2: workspace-wide bracket prefix (]p/[p/[[/]]), gn, mini-preview guard, and channel Ex-commands", "[vim][parser][pass2]")
+{
+    using namespace leeos;
+
+    // CommandParser: :delch, :clonech, :movech
+    {
+        auto r = CommandParser::parse(":delch");
+        REQUIRE(r.command.has_value());
+        REQUIRE(std::holds_alternative<cmd::DeleteChannel>(*r.command));
+        REQUIRE(std::get<cmd::DeleteChannel>(*r.command).useFocusedChannel);
+
+        auto r2 = CommandParser::parse(":delch 3");
+        REQUIRE(r2.command.has_value());
+        REQUIRE_FALSE(std::get<cmd::DeleteChannel>(*r2.command).useFocusedChannel);
+        REQUIRE(std::get<cmd::DeleteChannel>(*r2.command).channelIndex == 2);
+
+        REQUIRE_FALSE(CommandParser::parse(":delch 0").command.has_value());
+        REQUIRE_FALSE(CommandParser::parse(":delch 33").command.has_value());
+        REQUIRE_FALSE(CommandParser::parse(":delch 1 2").command.has_value());
+
+        auto c1 = CommandParser::parse(":clonech");
+        REQUIRE(c1.command.has_value());
+        REQUIRE(std::get<cmd::CloneChannel>(*c1.command).useFocusedChannel);
+
+        auto c2 = CommandParser::parse(":clonech 2");
+        REQUIRE(c2.command.has_value());
+        REQUIRE(std::get<cmd::CloneChannel>(*c2.command).channelIndex == 1);
+        REQUIRE_FALSE(CommandParser::parse(":clonech 99").command.has_value());
+
+        auto m1 = CommandParser::parse(":movech 1 4");
+        REQUIRE(m1.command.has_value());
+        REQUIRE(std::get<cmd::MoveChannel>(*m1.command).fromIndex == 0);
+        REQUIRE(std::get<cmd::MoveChannel>(*m1.command).toIndex == 3);
+        REQUIRE_FALSE(CommandParser::parse(":movech 1").command.has_value());
+        REQUIRE_FALSE(CommandParser::parse(":movech 0 2").command.has_value());
+    }
+
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 4;
+    ctx.patternLength = 16;
+    ctx.pianoRollVisible = true;
+    ctx.playlistVisible = true;
+    ctx.browserVisible = true;
+    bool previewActive = false;
+    ctx.channelShowsPianoRollPreview = [&previewActive](int ch) { return previewActive && ch == 0; };
+
+    // ]p / [p across panes + counted 2]p + [[ / ]] pan nudge
+    for (auto pane : {FocusedPane::ChannelRack, FocusedPane::Mixer, FocusedPane::PianoRoll, FocusedPane::Playlist, FocusedPane::Browser})
+    {
+        router.syncFocusAndCursor(pane, CursorPos{0, 0, 1}, ctx);
+        REQUIRE(router.handleKey(KeyInput{']'}, ctx).empty());
+        REQUIRE(router.pendingOperatorString() == "]");
+        auto np = router.handleKey(KeyInput{'p'}, ctx);
+        REQUIRE(np.size() == 1);
+        REQUIRE(std::holds_alternative<cmd::CyclePattern>(np[0]));
+        REQUIRE(std::get<cmd::CyclePattern>(np[0]).delta == 1);
+
+        if (pane != FocusedPane::Mixer)
+        {
+            router.handleKey(KeyInput{'2'}, ctx);
+            router.handleKey(KeyInput{'['}, ctx);
+            auto pp = router.handleKey(KeyInput{'p'}, ctx);
+            REQUIRE(pp.size() == 1);
+            REQUIRE(std::holds_alternative<cmd::CyclePattern>(pp[0]));
+            REQUIRE(std::get<cmd::CyclePattern>(pp[0]).delta == -2);
+        }
+        else
+        {
+            router.handleKey(KeyInput{'['}, ctx);
+            auto pp = router.handleKey(KeyInput{'p'}, ctx);
+            REQUIRE(pp.size() == 1);
+            REQUIRE(std::holds_alternative<cmd::CyclePattern>(pp[0]));
+            REQUIRE(std::get<cmd::CyclePattern>(pp[0]).delta == -1);
+        }
+
+        router.handleKey(KeyInput{']'}, ctx);
+        auto panR = router.handleKey(KeyInput{']'}, ctx);
+        REQUIRE(panR.size() == 1);
+        REQUIRE(std::holds_alternative<cmd::NudgePan>(panR[0]));
+        REQUIRE(std::get<cmd::NudgePan>(panR[0]).deltaPan > 0.0f);
+
+        router.handleKey(KeyInput{'['}, ctx);
+        auto panL = router.handleKey(KeyInput{'['}, ctx);
+        REQUIRE(panL.size() == 1);
+        REQUIRE(std::holds_alternative<cmd::NudgePan>(panL[0]));
+        REQUIRE(std::get<cmd::NudgePan>(panL[0]).deltaPan < 0.0f);
+    }
+
+    // gn creates a new empty pattern
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{}, ctx);
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto gn = router.handleKey(KeyInput{'n'}, ctx);
+    REQUIRE(gn.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::CreateNewPattern>(gn[0]));
+
+    // Mini-preview guard blocks i, F, gF when row shows Piano Roll preview
+    previewActive = true;
+    auto iGuard = router.handleKey(KeyInput{'i'}, ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(iGuard.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::ShowStatusMessage>(iGuard[0]));
+    REQUIRE(std::get<cmd::ShowStatusMessage>(iGuard[0]).message.find("gv") != std::string::npos);
+
+    auto fGuard = router.handleKey(KeyInput{'F'}, ctx);
+    REQUIRE(fGuard.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::ShowStatusMessage>(fGuard[0]));
+
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto gfGuard = router.handleKey(KeyInput{'F'}, ctx);
+    REQUIRE(gfGuard.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::ShowStatusMessage>(gfGuard[0]));
+
+    // Turning off preview (gv) restores normal i / F behavior
+    previewActive = false;
+    auto fOk = router.handleKey(KeyInput{'F'}, ctx);
+    REQUIRE(fOk.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::FillChannelSteps>(fOk[0]));
+    router.handleKey(KeyInput{'i'}, ctx);
+    REQUIRE(router.mode() == InputMode::InsertStep);
+}

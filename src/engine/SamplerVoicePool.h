@@ -64,6 +64,7 @@ public:
     void triggerVoice(int channelIndex, int midiNote, float velocity, int sampleOffset) noexcept;
     void releaseVoice(int channelIndex, int midiNote, int sampleOffset) noexcept;
     void triggerSlide(int channelIndex, int targetMidiNote, int slideDurationSamples, int sampleOffset) noexcept;
+    void stopChannelVoices(int channelIndex) noexcept;
     void allNotesOff() noexcept;
 
     void renderChannelBlock(int channelIndex, float* outL, float* outR, int numSamples, bool anyChannelSoloed) noexcept;

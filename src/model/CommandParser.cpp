@@ -347,6 +347,41 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::AddChannel{std::move(name)}, {}};
     }
 
+    if (cmdName == "delch")
+    {
+        if (tokens.size() == 1)
+            return {cmd::DeleteChannel{0, true}, {}};
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :delch [ch]"};
+        int ch = 0;
+        if (!parseChannelIndex(tokens[1], ch))
+            return {std::nullopt, "Channel index must be in [1, 32]"};
+        return {cmd::DeleteChannel{ch, false}, {}};
+    }
+
+    if (cmdName == "clonech")
+    {
+        if (tokens.size() == 1)
+            return {cmd::CloneChannel{0, true}, {}};
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :clonech [ch]"};
+        int ch = 0;
+        if (!parseChannelIndex(tokens[1], ch))
+            return {std::nullopt, "Channel index must be in [1, 32]"};
+        return {cmd::CloneChannel{ch, false}, {}};
+    }
+
+    if (cmdName == "movech")
+    {
+        if (tokens.size() != 3)
+            return {std::nullopt, "Usage: :movech <from> <to>"};
+        int fromCh = 0;
+        int toCh = 0;
+        if (!parseChannelIndex(tokens[1], fromCh) || !parseChannelIndex(tokens[2], toCh))
+            return {std::nullopt, "Channel indices must be in [1, 32]"};
+        return {cmd::MoveChannel{fromCh, toCh}, {}};
+    }
+
     if (cmdName == "load")
     {
         if (tokens.size() == 1)

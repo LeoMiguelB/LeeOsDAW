@@ -77,6 +77,7 @@ public:
     SamplePickerKeyResult activateRow(int index, bool stayOpen = false, bool asNewChannel = false);
     void selectRow(int index);
     void ensureVisible(int visibleRows) noexcept;
+    void scrollBy(int deltaRows, int visibleRows) noexcept;
 
     SamplePickerMode mode() const noexcept { return mode_; }
     SamplePickerTargetKind targetKind() const noexcept { return targetKind_; }

@@ -56,7 +56,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 
 ### Fuzzy Palette (`/`) & Browser (`gb`)
 - Press **`/`** in `NORMAL` mode to search across **Actions**, **Plugins**, **Parameters**, and **Samples**. Press `Enter` to run, `Esc` to close.
-- Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Use `j`/`k` to move, or drag audio items directly onto the **Channel Rack** or **Playlist** (`4 px` drag threshold; clicking without dragging still activates the item).
+- Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Single-click or press `Space` on an audio file to **audition** without overwriting the active channel; double-click or press `Enter` to load/enter directories; `l` descends directories, `h`/`-`/`Backspace` ascends, and mouse wheel scrolls vertically. Drag audio items directly onto the **Channel Rack** or **Playlist**.
 
 ### Sample Picker (`gf`) & Clipboard
 - Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). It is context-aware: it targets the focused **Channel Rack** channel by default, or the focused **Playlist** track & bar (`Master` routing) when the Playlist is focused (`Enter` / `Ctrl-Enter` / `Shift-Enter` drop Audio clips; `Ctrl-o` opens the native OS file dialog). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Esc` closes. Details in [Make a Beat](make-a-beat.md) and [Arrange a Song](arrange-a-song.md).

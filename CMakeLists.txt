@@ -104,6 +104,7 @@ add_library(leeos_engine STATIC
     src/model/PaneLayout.cpp
     src/model/SampleLibraryIndex.cpp
     src/model/SamplePickerModel.cpp
+    src/model/BrowserModel.cpp
 )
 
 target_include_directories(leeos_engine

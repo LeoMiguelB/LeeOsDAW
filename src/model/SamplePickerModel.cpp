@@ -67,6 +67,9 @@ void SamplePickerModel::open(int targetChannel,
     selectedIndex_ = 0;
     scrollOffset_ = 0;
     previewInfo_.reset();
+    mode_ = (roots_.empty() && indexedSamples_.empty())
+        ? SamplePickerMode::Tree
+        : SamplePickerMode::Fuzzy;
 
     if (!initialTreeDir.empty())
     {
@@ -213,6 +216,17 @@ void SamplePickerModel::ensureVisible(int visibleRows) noexcept
         scrollOffset_ = selectedIndex_ - visibleRows + 1;
     const int maxOffset = std::max(0, static_cast<int>(rows_.size()) - visibleRows);
     scrollOffset_ = std::clamp(scrollOffset_, 0, maxOffset);
+}
+
+void SamplePickerModel::scrollBy(int deltaRows, int visibleRows) noexcept
+{
+    if (visibleRows <= 0 || rows_.empty())
+    {
+        scrollOffset_ = 0;
+        return;
+    }
+    const int maxOffset = std::max(0, static_cast<int>(rows_.size()) - visibleRows);
+    scrollOffset_ = std::clamp(scrollOffset_ + deltaRows, 0, maxOffset);
 }
 
 void SamplePickerModel::deletePreviousWord(std::string& s)
@@ -508,7 +522,15 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
         }
         if (key.ch == 'l')
         {
-            return activateRow(selectedIndex_, false, false);
+            if (const auto* row = selectedRow())
+            {
+                if (row->isDirectory)
+                    return activateRow(selectedIndex_, false, false);
+                res.handled = true;
+                res.triggerAudition = !selectedAudioPath().empty();
+                return res;
+            }
+            return res;
         }
         if (key.ch == '0')
         {

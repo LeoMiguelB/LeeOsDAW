@@ -492,6 +492,34 @@ struct RenamePattern
     std::string name;
 };
 
+struct CyclePattern
+{
+    int delta = 1;
+};
+
+struct CreateNewPattern
+{
+    std::string name;
+};
+
+struct DeleteChannel
+{
+    int channelIndex = 0;
+    bool useFocusedChannel = false;
+};
+
+struct CloneChannel
+{
+    int channelIndex = 0;
+    bool useFocusedChannel = false;
+};
+
+struct MoveChannel
+{
+    int fromIndex = 0;
+    int toIndex = 0;
+};
+
 struct SetTransportMode
 {
     TransportMode mode = TransportMode::Pattern;
@@ -836,6 +864,11 @@ using ProjectCommand = std::variant<
     cmd::ClonePattern,
     cmd::DeletePattern,
     cmd::RenamePattern,
+    cmd::CyclePattern,
+    cmd::CreateNewPattern,
+    cmd::DeleteChannel,
+    cmd::CloneChannel,
+    cmd::MoveChannel,
     cmd::SetTransportMode,
     cmd::TogglePlaylist,
     cmd::TogglePlaylistClip,

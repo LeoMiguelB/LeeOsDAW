@@ -16,7 +16,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `16b` / `dither` | 16-bit PCM WAV export with TPDF dithering | [Record & Export](workflows/record-and-export.md) |
 | `32f` / `float` | 32-bit IEEE float WAV export | [Record & Export](workflows/record-and-export.md) |
 | `808` | Choke overlapping hits (`Cut Self`) & pitch glides (`Slide`) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
-| `add` | `:add [name]` — create a new channel (up to 32) | [Make a Beat](workflows/make-a-beat.md) |
+| `add` / `delch` / `clonech` / `movech` | `:add [name]`, `:delch [ch]`, `:clonech [ch]`, `:movech <from> <to>` — channel lifecycle across all patterns | [Make a Beat](workflows/make-a-beat.md) |
 | `arm` | `:arm ins1..ins16` / `:arm off` — arm mixer insert for recording | [Record & Export](workflows/record-and-export.md) |
 | `arrange` / `arrangement` | Song Playlist timeline (`ga`, `:playlist`, `Ctrl-t`) | [Arrange a Song](workflows/arrange-a-song.md) |
 | `audio clip` | `:clip audio <trk> <bar> <path> [master\|ins]` (defaults to `master`), OS/Browser drag-and-drop, or `gf` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |
@@ -70,10 +70,10 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `mode` / `pat` / `song` | `Ctrl-t` or `:mode pat\|song` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `mute` | `m` (channel, clip, or mixer strip) | [Mix, Route & Sidechain](workflows/mix-and-route.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `open` / `save` / `project` | `:w [path]` / `:e <path>` (`.leeos` JSON) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
-| `pan` / `stereo` | `[` / `]` or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
+| `pan` / `stereo` | `[[` / `]]` (workspace-wide bracket prefix) or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `pane` / `focus` / `split` | `Ctrl-w h/j/k/l/w`, `Ctrl-w < > + - =` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `param` / `knob` / `automate param` | `:param <target> <slot> <nameOrIdx> <0..1>` | [Use & Recover Plugins](workflows/use-plugins.md) |
-| `pattern` / `patclone` / `patdel` / `patrename` | `:pat <1..64> [name]`, `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` | [Arrange a Song](workflows/arrange-a-song.md) |
+| `pattern` / `patclone` / `patdel` / `patrename` | `]p`/`[p`, `gn`, Transport Bar click/wheel/right-click menu, `:pat <1..64> [name]`, `:patclone`, `:patdel`, `:patrename` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `pause` / `stop` / `play` | `Space` (stop & rewind) vs `Ctrl+Space` (pause in place) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `pdc` / `latency` / `delay comp` | Automatic multi-path PDC across routes, sends, sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `piano roll` / `pr` | `gp` or `:pr` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |

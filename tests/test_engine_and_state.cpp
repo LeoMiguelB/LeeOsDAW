@@ -879,3 +879,216 @@ TEST_CASE("ProjectState async AddAudioClip placeholder, cached fast path, error 
     std::error_code ec;
     fs::remove(tmpWav, ec);
 }
+
+TEST_CASE("Pass 2: live pattern cycling, CreateNewPattern, cross-pattern channel delete/clone/move, shared SampleData reaping, and RT contraction", "[state][engine][pass2]")
+{
+    using namespace leeos;
+
+    AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+    ProjectState state(engine, loader, true);
+
+    // Plugin factory returning fresh independent TestPluginNode instances
+    int createdPlugins = 0;
+    state.setPluginFactory([&createdPlugins](const std::string& id, bool isInst, std::string&) {
+        ++createdPlugins;
+        return std::make_shared<TestPluginNode>(
+            isInst ? TestPluginMode::Synth : TestPluginMode::Effect,
+            id,
+            0);
+    });
+
+    // Single live pattern cycle is a no-op
+    REQUIRE_FALSE(state.cyclePattern(1));
+    REQUIRE(state.livePatternCount() == 1);
+
+    // CreateNewPattern creates Pat 2 and Pat 3, delete Pat 2 leaves tombstone, cycle skips it
+    REQUIRE(state.createNewPattern("Verse"));
+    REQUIRE(state.activePatternIndex() == 1);
+    REQUIRE(state.createNewPattern("Chorus"));
+    REQUIRE(state.activePatternIndex() == 2);
+    state.applyCommand(cmd::DeletePattern{1});
+    REQUIRE(state.livePatternCount() == 2);
+
+    // Cycle forward from Pat 3 wraps directly to Pat 1 (skipping tombstoned Pat 2)
+    REQUIRE(state.cyclePattern(1));
+    REQUIRE(state.activePatternIndex() == 0);
+    REQUIRE(state.cyclePattern(-1));
+    REQUIRE(state.activePatternIndex() == 2);
+
+    // CreateNewPattern reuses lowest tombstoned slot (Pat 2 = index 1)
+    const size_t undoBeforeNew = state.undoDepth();
+    REQUIRE(state.createNewPattern("Bridge"));
+    REQUIRE(state.activePatternIndex() == 1);
+    REQUIRE(state.patterns()[1].name == "Bridge");
+    REQUIRE(state.undoDepth() == undoBeforeNew + 1);
+    REQUIRE(state.undo());
+    REQUIRE(state.patterns()[1].tombstone);
+
+    // 64-slot limit rejection
+    for (int i = state.livePatternCount(); i < kMaxPatterns; ++i)
+        REQUIRE(state.createNewPattern());
+    REQUIRE(state.livePatternCount() == kMaxPatterns);
+    REQUIRE_FALSE(state.createNewPattern());
+
+    // Multi-pattern channel alignment on Clone / Move / Delete + instrument clone isolation
+    state.selectPattern(0);
+    state.applyCommand(cmd::SetStep{0, 0, true});
+    state.applyCommand(cmd::SetStep{1, 4, true});
+    state.applyCommand(cmd::TogglePianoRollNote{1, 480, 64, 240, 0.9f});
+    state.applyCommand(cmd::LoadInstrumentPlugin{1, "test.inst"});
+    REQUIRE(state.channels()[1].instrumentPlugin != nullptr);
+    state.channels()[1].instrumentPlugin->setParamNormalized(0, 0.77f);
+    IPluginNode* origInstPtr = state.channels()[1].instrumentPlugin;
+
+    // Also add channel-targeted automation clip targeting channel 2 (index 1)
+    PlaylistClip autoClip;
+    autoClip.kind = PlaylistClipKind::Automation;
+    autoClip.autoTargetIsChannel = true;
+    autoClip.autoTargetNodeId = 1;
+    autoClip.trackIndex = 0;
+    autoClip.startTick = 0;
+    autoClip.durationTicks = kTicksPerBar;
+    state.playlistMutable().clipsMutable().push_back(autoClip);
+
+    // Set distinct pattern 2 step on channel 1
+    state.selectPattern(2);
+    state.applyCommand(cmd::SetStep{1, 8, true});
+    state.selectPattern(0);
+
+    // Clone channel 1 (index 1) -> inserted at index 2 with independent instrument plugin & copied state
+    REQUIRE(state.cloneChannel(1));
+    REQUIRE(state.channelCount() == 5);
+    REQUIRE(state.channels()[2].instrumentPlugin != nullptr);
+    REQUIRE(state.channels()[2].instrumentPlugin != origInstPtr);
+    REQUIRE(state.channels()[2].instrumentPlugin->getParamNormalized(0) == Catch::Approx(0.77f).margin(1e-3f));
+    REQUIRE(state.stepAt(2, 4));
+    REQUIRE(state.channels()[2].pianoRoll.findNoteAt(480, 64) != nullptr);
+    REQUIRE(state.patterns()[2].channelSteps[2] == (uint64_t{1} << 8));
+
+    // Move channel 2 -> 0
+    REQUIRE(state.moveChannel(2, 0));
+    REQUIRE(state.stepAt(0, 4));
+    REQUIRE(state.patterns()[2].channelSteps[0] == (uint64_t{1} << 8));
+    REQUIRE(state.playlist().clips()[0].autoTargetNodeId == 2); // shifted from 1 -> 2
+
+    // Undo move & undo clone
+    REQUIRE(state.undo());
+    REQUIRE(state.stepAt(2, 4));
+    REQUIRE(state.undo());
+    REQUIRE(state.channelCount() == 4);
+
+    // Delete channel 0..2 leaving 1 channel; refuse deleting last remaining channel
+    REQUIRE(state.deleteChannel(3));
+    REQUIRE(state.deleteChannel(2));
+    REQUIRE(state.deleteChannel(1));
+    REQUIRE(state.channelCount() == 1);
+    const size_t undoBeforeLast = state.undoDepth();
+    REQUIRE_FALSE(state.deleteChannel(0));
+    REQUIRE(state.channelCount() == 1);
+    REQUIRE(state.undoDepth() == undoBeforeLast);
+    REQUIRE_FALSE(state.lastError().empty());
+
+    // RT-safe SetActiveChannelCount contraction & shared SampleData ref-checked reaping
+    REQUIRE(state.undo());
+    REQUIRE(state.undo());
+    REQUIRE(state.undo());
+    REQUIRE(state.channelCount() == 4);
+
+    // Load a real sample file into channel 0, clone channel 0 so 0 and 1 share SampleData*
+    const auto tmpWav = std::filesystem::temp_directory_path() / "leeos_pass2_shared.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(tmpWav.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 4096);
+        for (int i = 0; i < 4096; ++i)
+        {
+            buf.setSample(0, i, 0.25f * std::sin(static_cast<float>(i) * 0.1f));
+            buf.setSample(1, i, 0.25f * std::sin(static_cast<float>(i) * 0.1f));
+        }
+        writer->writeFromAudioSampleBuffer(buf, 0, 4096);
+    }
+    state.applyCommand(cmd::LoadSample{0, tmpWav.string()});
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    const SampleData* sharedPtr = state.channels()[0].activeSample;
+    REQUIRE(sharedPtr != nullptr);
+    REQUIRE(state.cloneChannel(0));
+    REQUIRE(state.channels()[1].activeSample == sharedPtr);
+
+    std::vector<float> bufL(512), bufR(512);
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(bufL.data(), bufR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+    }
+
+    // Delete channel 1 (trailing cloned reference); sharedPtr MUST remain alive for channel 0
+    REQUIRE(state.deleteChannel(1));
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(bufL.data(), bufR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+    }
+    state.reapTrashQueue();
+    REQUIRE(state.liveSampleCount() >= 1);
+    REQUIRE(state.channels()[0].activeSample == sharedPtr);
+
+    // Golden-render soak: play -> mutate (clone/move/delete) -> undo -> deterministic parity
+    state.applyCommand(cmd::SetStep{0, 0, true});
+    AudioCommand startPlay;
+    startPlay.type = AudioCommandType::SetTransportPlaying;
+    startPlay.boolValue1 = true;
+    startPlay.boolValue2 = true;
+    engine.commandQueue().tryPush(startPlay);
+
+    std::vector<float> refL(2048, 0.0f), refR(2048, 0.0f);
+    for (int off = 0; off < 2048; off += 512)
+        engine.processBlock(refL.data() + off, refR.data() + off, 512);
+    for (int i = 0; i < 2048; ++i)
+    {
+        REQUIRE(std::isfinite(refL[static_cast<std::size_t>(i)]));
+        REQUIRE(std::isfinite(refR[static_cast<std::size_t>(i)]));
+    }
+
+    REQUIRE(state.cloneChannel(0));
+    REQUIRE(state.moveChannel(1, 3));
+    REQUIRE(state.deleteChannel(3));
+    for (int k = 0; k < 4; ++k)
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(bufL.data(), bufR.data(), 512);
+        REQUIRE(guard.allocations() == 0);
+        for (int i = 0; i < 512; ++i)
+        {
+            REQUIRE(std::isfinite(bufL[static_cast<std::size_t>(i)]));
+            REQUIRE(std::isfinite(bufR[static_cast<std::size_t>(i)]));
+        }
+    }
+    state.reapTrashQueue();
+
+    REQUIRE(state.undo());
+    REQUIRE(state.undo());
+    REQUIRE(state.undo());
+    engine.commandQueue().tryPush(startPlay);
+    std::vector<float> postL(2048, 0.0f), postR(2048, 0.0f);
+    for (int off = 0; off < 2048; off += 512)
+        engine.processBlock(postL.data() + off, postR.data() + off, 512);
+
+    float maxDiff = 0.0f;
+    for (int i = 0; i < 2048; ++i)
+    {
+        maxDiff = std::max(maxDiff, std::abs(refL[static_cast<std::size_t>(i)] - postL[static_cast<std::size_t>(i)]));
+        maxDiff = std::max(maxDiff, std::abs(refR[static_cast<std::size_t>(i)] - postR[static_cast<std::size_t>(i)]));
+    }
+    REQUIRE(maxDiff < 1e-6f);
+
+    engine.clearActivePlanForTeardown();
+    std::error_code ec;
+    std::filesystem::remove(tmpWav, ec);
+}

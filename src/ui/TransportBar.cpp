@@ -21,6 +21,14 @@ void TransportBar::updateFromState(const ProjectState& state, const EngineTeleme
     isRecording_ = state.isRecording();
     transportMode_ = state.transportMode();
     activePatternIndex_ = state.activePatternIndex();
+    livePatterns_.clear();
+    for (int i = 0; i < static_cast<int>(state.patterns().size()); ++i)
+    {
+        const auto& p = state.patterns()[static_cast<std::size_t>(i)];
+        if (!p.tombstone)
+            livePatterns_.push_back(PatternMenuEntry{i, p.name});
+    }
+    livePatternCount_ = static_cast<int>(livePatterns_.size());
     bpm_ = state.bpm();
     currentBar_ = telemetry.currentBar.load(std::memory_order_relaxed);
     currentBeat_ = telemetry.currentBeat.load(std::memory_order_relaxed);
@@ -59,6 +67,11 @@ juce::Rectangle<int> TransportBar::bpmPlusBounds() const noexcept
 juce::Rectangle<int> TransportBar::modeButtonBounds() const noexcept
 {
     return {398, 6, 60, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::patternBadgeBounds() const noexcept
+{
+    return {466, 6, 62, getHeight() - 12};
 }
 
 juce::Rectangle<int> TransportBar::snapButtonBounds() const noexcept
@@ -129,9 +142,11 @@ void TransportBar::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
         g.drawText(isSong ? "SONG" : "PAT", mRect, juce::Justification::centred);
 
-        const juce::Rectangle<int> patRect(466, 6, 62, getHeight() - 12);
+        const juce::Rectangle<int> patRect = patternBadgeBounds();
         g.setColour(theme::kBgPane);
         g.fillRoundedRectangle(patRect.toFloat(), 3.0f);
+        g.setColour(theme::kBorderUnfocused);
+        g.drawRoundedRectangle(patRect.toFloat(), 3.0f, 1.0f);
         g.setColour(theme::kTextPrimary);
         g.setFont(juce::FontOptions(12.0f));
         g.drawText("Pat " + juce::String(activePatternIndex_ + 1), patRect, juce::Justification::centred);
@@ -198,6 +213,12 @@ void TransportBar::mouseDown(const juce::MouseEvent& event)
         return;
     }
 
+    if (patternBadgeBounds().contains(pos))
+    {
+        simulatePatternClick(event.mods.isRightButtonDown() || event.mods.isShiftDown());
+        return;
+    }
+
     if (bpmMinusBounds().contains(pos))
     {
         if (dispatchCommand_)
@@ -247,6 +268,75 @@ void TransportBar::simulateBpmDragSequence(const std::vector<double>& bpms)
     for (double b : bpms)
         dispatchCommand_(cmd::SetBpm{std::clamp(b, 20.0, 999.0)});
     dispatchCommand_(cmd::CommitUndoTransaction{});
+}
+
+void TransportBar::showPatternMenu()
+{
+    juce::PopupMenu menu;
+    constexpr int kNewPatternId = 1;
+    constexpr int kClonePatternId = 2;
+    constexpr int kRenamePatternId = 3;
+    constexpr int kDeletePatternId = 4;
+    constexpr int kJumpBaseId = 100;
+
+    menu.addItem(kNewPatternId, "New Pattern (gn)");
+    menu.addItem(kClonePatternId, "Clone Pattern");
+    menu.addItem(kRenamePatternId, "Rename Pattern...");
+    menu.addItem(kDeletePatternId, "Delete Pattern", livePatternCount_ > 1);
+    menu.addSeparator();
+
+    for (const auto& entry : livePatterns_)
+    {
+        const bool isCurrent = (entry.index == activePatternIndex_);
+        const juce::String label = "Pat " + juce::String(entry.index + 1) + ": " + juce::String(entry.name);
+        menu.addItem(kJumpBaseId + entry.index, label, true, isCurrent);
+    }
+
+    const int activePat = activePatternIndex_;
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+        [dispatch = dispatchCommand_, onRename = onRequestPatternRename_, activePat](int result)
+        {
+            if (result == kRenamePatternId)
+            {
+                if (onRename)
+                    onRename();
+                return;
+            }
+            if (!dispatch)
+                return;
+            if (result == kNewPatternId)
+                dispatch(cmd::CreateNewPattern{});
+            else if (result == kClonePatternId)
+                dispatch(cmd::ClonePattern{0, true, {}});
+            else if (result == kDeletePatternId)
+                dispatch(cmd::DeletePattern{activePat});
+            else if (result >= kJumpBaseId)
+                dispatch(cmd::SelectPattern{result - kJumpBaseId, {}});
+        });
+}
+
+void TransportBar::simulatePatternClick(bool rightOrShift)
+{
+    if (rightOrShift)
+    {
+        showPatternMenu();
+        return;
+    }
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::CyclePattern{1});
+}
+
+void TransportBar::simulatePatternWheel(float deltaY)
+{
+    if (std::abs(deltaY) < 1e-4f || !dispatchCommand_)
+        return;
+    dispatchCommand_(cmd::CyclePattern{(deltaY > 0.0f) ? 1 : -1});
+}
+
+void TransportBar::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    if (patternBadgeBounds().contains(event.getPosition()))
+        simulatePatternWheel(wheel.deltaY);
 }
 
 } // namespace leeos

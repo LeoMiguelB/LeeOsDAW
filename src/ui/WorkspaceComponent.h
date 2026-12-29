@@ -82,10 +82,12 @@ public:
     const FuzzyPaletteOverlay& fuzzyPalette() const noexcept { return fuzzyPalette_; }
     const SamplePickerModel& samplePickerModel() const noexcept { return samplePickerModel_; }
     const SamplePickerOverlay& samplePickerOverlay() const noexcept { return samplePickerOverlay_; }
+    SamplePickerOverlay& samplePickerOverlay() noexcept { return samplePickerOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
     PlaylistPane& playlistPane() noexcept { return playlistPane_; }
     PianoRollPane& pianoRollPane() noexcept { return pianoRollPane_; }
     ChannelRackPane& channelRackPane() noexcept { return channelRackPane_; }
+    BrowserPane& browserPane() noexcept { return browserPane_; }
     MixerPane& mixerPane() noexcept { return mixerPane_; }
     TransportBar& transportBar() noexcept { return transportBar_; }
     StatuslineBar& statuslineBar() noexcept { return statuslineBar_; }
