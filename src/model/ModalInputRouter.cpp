@@ -368,6 +368,8 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         bracketPrefix_ = 0;
         visual_.active = false;
         commandBuffer_.clear();
+        historyCursor_ = -1;
+        commandDraft_.clear();
         fuzzyQuery_.clear();
         samplePickerQuery_.clear();
         return cmds;
@@ -503,6 +505,10 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             clampCursor(ctx);
             cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
                                            cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (key.ch == 'G' || (key.shift && key.ch == 'g'))
+        {
+            cmds.push_back(cmd::SetGhostNotes{CutSelfAction::Toggle});
         }
         else if (key.isSpace)
         {
@@ -739,6 +745,8 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         clearPendingCount();
         mode_ = InputMode::CommandBar;
         commandBuffer_.clear();
+        historyCursor_ = -1;
+        commandDraft_.clear();
         return cmds;
     }
 
@@ -1516,12 +1524,52 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
 {
     std::vector<ProjectCommand> cmds;
 
+    if (key.isUp)
+    {
+        if (commandHistory_.empty())
+            return cmds;
+        if (historyCursor_ == -1)
+        {
+            commandDraft_ = commandBuffer_;
+            historyCursor_ = static_cast<int>(commandHistory_.size()) - 1;
+        }
+        else if (historyCursor_ > 0)
+        {
+            --historyCursor_;
+        }
+        commandBuffer_ = commandHistory_[static_cast<std::size_t>(historyCursor_)];
+        return cmds;
+    }
+
+    if (key.isDown)
+    {
+        if (historyCursor_ == -1)
+            return cmds;
+        ++historyCursor_;
+        if (historyCursor_ >= static_cast<int>(commandHistory_.size()))
+        {
+            historyCursor_ = -1;
+            commandBuffer_ = commandDraft_;
+        }
+        else
+        {
+            commandBuffer_ = commandHistory_[static_cast<std::size_t>(historyCursor_)];
+        }
+        return cmds;
+    }
+
     if (key.ctrl)
     {
         if (key.ch == 'u' || key.ch == 'U')
+        {
             commandBuffer_.clear();
+            historyCursor_ = -1;
+        }
         else if (key.ch == 'w' || key.ch == 'W')
+        {
             deletePreviousWord(commandBuffer_);
+            historyCursor_ = -1;
+        }
         return cmds;
     }
 
@@ -1530,14 +1578,27 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
         if (!commandBuffer_.empty())
         {
             commandBuffer_.pop_back();
+            historyCursor_ = -1;
         }
         return cmds;
     }
 
     if (key.isEnter)
     {
+        const std::string trimmedEntry(trimAsciiWhitespace(commandBuffer_));
+        if (!trimmedEntry.empty())
+        {
+            if (commandHistory_.empty() || commandHistory_.back() != trimmedEntry)
+            {
+                if (commandHistory_.size() >= kMaxCommandHistory)
+                    commandHistory_.erase(commandHistory_.begin());
+                commandHistory_.push_back(trimmedEntry);
+            }
+        }
         const ParseResult res = CommandParser::parse(commandBuffer_);
         commandBuffer_.clear();
+        commandDraft_.clear();
+        historyCursor_ = -1;
         mode_ = InputMode::Normal;
         if (res.ok())
         {
@@ -1575,6 +1636,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
     if (key.ch >= 32 && key.ch < 127)
     {
         commandBuffer_.push_back(key.ch);
+        historyCursor_ = -1;
     }
 
     return cmds;

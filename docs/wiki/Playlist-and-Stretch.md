@@ -186,7 +186,22 @@ LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretch
 # 3. Lock a 128 BPM drum loop to whatever project tempo you set
 :stretch 1 on 1.0 0 128
 :bpm 140
+
+# 4. Target the Audio clip under the Playlist cursor (omit clipId)
+:cliproute ins5
+:clipgain -3.5
+:stretch on 1.25 2
 ```
+
+### Audio Clip Readout & Right-Click Menu
+- Audio clip labels display `#<id> [M|I<n>]` and the Playlist header surfaces `#<id>`, routing (`M`/`I1..I16`), non-zero gain dB, and stretch status (`ST 1.25x +2.0st`) for the clip under the cursor.
+- Right-click an Audio clip for a context menu with **Route to** (`Master` / `Insert 1..16`), **Gain** presets (`+6 dB` .. `-12 dB` / `0 dB Reset`), **Enable/Disable Stretch**, **Mute/Unmute**, and **Delete Clip**.
+
+### Interactive Automation Curves & Breakpoint Editing
+- Automation clips render piecewise-linear envelope curves and draggable breakpoint nodes.
+- **Left-drag** a breakpoint to move it (time clamped to clip bounds, value `0.0..1.0`), coalesced into a single undo transaction.
+- **Right-click** empty clip space to insert a breakpoint; **right-click** an interior breakpoint to delete it (endpoints remain protected).
+- From the **MixerPane**, right-click any strip and pick **Create Automation Clip (Gain)** or **Create Automation Clip (Pan)** to insert a 4-bar flat clip initialized to that strip's current normalized value on the first open Playlist track (auto-opening the Playlist if hidden).
 
 > **Under the Hood:** Whenever you edit the Playlist, LeeOsDAW compiles an immutable `CompiledPlaylistPlan` off the audio thread—pre-allocating every clip's `StftStretcher` buffers—and swaps it lock-free into `AudioEngine`. Live playback stays 100% glitch-free.
 

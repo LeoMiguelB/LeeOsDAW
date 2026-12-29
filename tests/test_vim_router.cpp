@@ -1084,3 +1084,146 @@ TEST_CASE("Pass 2: workspace-wide bracket prefix (]p/[p/[[/]]), gn, mini-preview
     router.handleKey(KeyInput{'i'}, ctx);
     REQUIRE(router.mode() == InputMode::InsertStep);
 }
+
+TEST_CASE("Pass 3 CommandParser and ModalInputRouter: clip cmds, rmsend, ghost, dialogs, history", "[vim][pass3]")
+{
+    // 1. Cursor-targeted vs explicit-ID :stretch, :cliproute, :clipgain
+    {
+        auto r = CommandParser::parse(":stretch on 1.25 2 120");
+        REQUIRE(r.ok());
+        const auto& c = std::get<cmd::SetClipStretch>(*r.command);
+        REQUIRE(c.useCursorClip);
+        REQUIRE(c.enabled);
+        REQUIRE(c.stretchRatio == Catch::Approx(1.25f));
+        REQUIRE(c.pitchSemitones == Catch::Approx(2.0f));
+        REQUIRE(c.originalBpm == Catch::Approx(120.0));
+
+        auto rExp = CommandParser::parse(":stretch 4 off");
+        REQUIRE(rExp.ok());
+        const auto& ce = std::get<cmd::SetClipStretch>(*rExp.command);
+        REQUIRE_FALSE(ce.useCursorClip);
+        REQUIRE(ce.clipId == 4);
+        REQUIRE_FALSE(ce.enabled);
+
+        auto rRoute = CommandParser::parse(":cliproute ins5");
+        REQUIRE(rRoute.ok());
+        REQUIRE(std::get<cmd::SetClipRoute>(*rRoute.command).useCursorClip);
+        REQUIRE(std::get<cmd::SetClipRoute>(*rRoute.command).targetInsert == 5);
+
+        auto rRouteExp = CommandParser::parse(":cliproute 7 master");
+        REQUIRE(rRouteExp.ok());
+        REQUIRE_FALSE(std::get<cmd::SetClipRoute>(*rRouteExp.command).useCursorClip);
+        REQUIRE(std::get<cmd::SetClipRoute>(*rRouteExp.command).clipId == 7);
+        REQUIRE(std::get<cmd::SetClipRoute>(*rRouteExp.command).targetInsert == 0);
+
+        auto rGain = CommandParser::parse(":clipgain -3.5");
+        REQUIRE(rGain.ok());
+        REQUIRE(std::get<cmd::SetClipGain>(*rGain.command).useCursorClip);
+        REQUIRE(std::get<cmd::SetClipGain>(*rGain.command).gainDb == Catch::Approx(-3.5f));
+
+        auto rGainBad = CommandParser::parse(":clipgain 18");
+        REQUIRE_FALSE(rGainBad.ok());
+    }
+
+    // 2. :rmsend and :ghost
+    {
+        auto rRm = CommandParser::parse(":rmsend ins1 ins5");
+        REQUIRE(rRm.ok());
+        REQUIRE(std::get<cmd::RemoveMixerSend>(*rRm.command).fromNode == 1);
+        REQUIRE(std::get<cmd::RemoveMixerSend>(*rRm.command).toNode == 5);
+
+        auto rGh = CommandParser::parse(":ghost off");
+        REQUIRE(rGh.ok());
+        REQUIRE(std::get<cmd::SetGhostNotes>(*rGh.command).action == CutSelfAction::Off);
+
+        auto rGhT = CommandParser::parse(":ghost");
+        REQUIRE(rGhT.ok());
+        REQUIRE(std::get<cmd::SetGhostNotes>(*rGhT.command).action == CutSelfAction::Toggle);
+    }
+
+    // 3. Dialog Ex-command variants (:w!, :e, :e!, :export, :export!)
+    {
+        auto rwBang = CommandParser::parse(":w!");
+        REQUIRE(rwBang.ok());
+        REQUIRE(std::get<cmd::SaveProject>(*rwBang.command).forceDialog);
+
+        auto re = CommandParser::parse(":e");
+        REQUIRE(re.ok());
+        REQUIRE(std::get<cmd::LoadProject>(*re.command).forceDialog);
+
+        auto rePath = CommandParser::parse(":e /tmp/test.leeos");
+        REQUIRE(rePath.ok());
+        REQUIRE_FALSE(std::get<cmd::LoadProject>(*rePath.command).forceDialog);
+
+        auto rx = CommandParser::parse(":export");
+        REQUIRE(rx.ok());
+        REQUIRE(std::get<cmd::ExportAudio>(*rx.command).forceDialog);
+
+        auto rx16 = CommandParser::parse(":export! 16b");
+        REQUIRE(rx16.ok());
+        REQUIRE(std::get<cmd::ExportAudio>(*rx16.command).forceDialog);
+        REQUIRE(std::get<cmd::ExportAudio>(*rx16.command).format == ExportFormat::Wav16PcmTpdf);
+    }
+
+    // 4. gG toggles ghost notes and CommandBar Up/Down history preserves draft
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 4;
+    ctx.patternLength = 16;
+
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto ggCmds = router.handleKey(KeyInput{'G'}, ctx);
+    REQUIRE(ggCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::SetGhostNotes>(ggCmds[0]));
+
+    auto runEx = [&](const std::string& s) {
+        router.handleKey(KeyInput{':'}, ctx);
+        for (char c : s)
+            router.handleKey(KeyInput{c}, ctx);
+        router.handleKey(kEnter(), ctx);
+    };
+
+    runEx("bpm 128");
+    runEx("bpm 128"); // consecutive duplicate suppressed
+    runEx("mode song");
+
+    router.handleKey(KeyInput{':'}, ctx);
+    for (char c : std::string("vol 1"))
+        router.handleKey(KeyInput{c}, ctx);
+
+    KeyInput up; up.isUp = true;
+    KeyInput down; down.isDown = true;
+    router.handleKey(up, ctx);
+    REQUIRE(router.commandBuffer() == "mode song");
+    router.handleKey(up, ctx);
+    REQUIRE(router.commandBuffer() == "bpm 128");
+    router.handleKey(down, ctx);
+    REQUIRE(router.commandBuffer() == "mode song");
+    router.handleKey(down, ctx);
+    REQUIRE(router.commandBuffer() == "vol 1");
+}
+
+TEST_CASE("Pass 3 pure geometry seams: AutomationClipGeometry and VelocityLaneGeometry", "[model][pass3]")
+{
+    AutomationClipGeometry ag{100.0f, 20.0f, 200.0f, 50.0f, 5.0f, 3840 * 4};
+    std::vector<AutomationPoint> pts = {{0, 0.0f}, {3840 * 4, 1.0f}};
+    pts = AutomationClipGeometry::insertAutomationPoint(pts, {3840 * 2, 0.5f}, 3840 * 4);
+    REQUIRE(pts.size() == 3);
+    REQUIRE(pts[1].tickOffset == 3840 * 2);
+
+    const auto px = ag.pointToPixel(pts[1]);
+    REQUIRE(ag.hitTestPoint(pts, px.x, px.y, 7.0f) == 1);
+
+    pts = AutomationClipGeometry::moveAutomationPoint(pts, 1, 3840 * 3, 1.5f, 3840 * 4);
+    REQUIRE(pts[1].value == Catch::Approx(1.0f));
+    pts = AutomationClipGeometry::deleteAutomationPoint(pts, 0, 3840 * 4); // endpoint protected
+    REQUIRE(pts.size() == 3);
+    pts = AutomationClipGeometry::deleteAutomationPoint(pts, 1, 3840 * 4);
+    REQUIRE(pts.size() == 2);
+
+    VelocityLaneGeometry vg{48, 200, 400, 44, 0, 3840};
+    std::vector<PianoRollNote> notes = {{1, 0, 240, 60, 0.85f, false}, {2, 960, 240, 64, 0.4f, false}};
+    const int sx = vg.tickToX(960);
+    REQUIRE(vg.hitTestStalk(notes, sx, 6) == 2);
+    REQUIRE(vg.yToVelocity(vg.velocityToY(0.5f)) == Catch::Approx(0.5f).margin(0.05f));
+}

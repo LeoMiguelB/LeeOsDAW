@@ -22,8 +22,9 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `audio clip` | `:clip audio <trk> <bar> <path> [master\|ins]` (defaults to `master`), OS/Browser drag-and-drop, or `gf` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |
 | `drag and drop` / `drop audio` | Drop `.wav`/`.aiff`/`.flac`/`.ogg` from OS or Browser (`gb`) onto **Playlist** (stacks tracks) or **Channel Rack** (replace/append row) | [Arrange a Song](workflows/arrange-a-song.md), [Make a Beat](workflows/make-a-beat.md) |
 | `move clip` / `drag clip` | Mouse-drag existing Playlist clips (`4 px` threshold, grab-offset preserved, undoable `cmd::MovePlaylistClip`) | [Arrange a Song](workflows/arrange-a-song.md) |
-| `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | [Arrange a Song](workflows/arrange-a-song.md) |
-| `bounce` / `export` / `render` | `:export <path> [32f\|16b]` | [Record & Export](workflows/record-and-export.md) |
+| `cliproute` / `clipgain` / `stretch` | `:cliproute [clipId] <master\|ins>`, `:clipgain [clipId] <-60..+12>`, `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]` | [Arrange a Song](workflows/arrange-a-song.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>`, interactive breakpoint drag/add/delete, Mixer right-click **Create Automation Clip** | [Arrange a Song](workflows/arrange-a-song.md) |
+| `bounce` / `export` / `render` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (native Save dialog when path omitted) | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `bpm lock` / `origBpm` | `:stretch <id> on 1.0 0 <origBpm>` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `browser` | `gb` or `:browser [dir]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
@@ -69,8 +70,11 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `mixer` / `strip` | `Ctrl-w l` to focus Mixer, `h`/`l` switch strips | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `mode` / `pat` / `song` | `Ctrl-t` or `:mode pat\|song` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `mute` | `m` (channel, clip, or mixer strip) | [Mix, Route & Sidechain](workflows/mix-and-route.md), [Arrange a Song](workflows/arrange-a-song.md) |
-| `open` / `save` / `project` | `:w [path]` / `:e <path>` (`.leeos` JSON) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
-| `pan` / `stereo` | `[[` / `]]` (workspace-wide bracket prefix) or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
+| `ghost` / `ghost notes` | `gG` or `:ghost [on\|off\|toggle]` — toggle non-editable Piano Roll ghost notes from other channels | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `history` / `command history` | `Up` / `Down` in `COMMAND` mode (`:` bar, 64-entry cap, draft preservation) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `rmsend` / `remove send` | `:rmsend <insU> <insV\|master>` — undoable send/route removal with sole-Master guard | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
+| `open` / `save` / `project` | `:w [path]` / `:w!` / `:e [path]` / `:e!` (`.leeos` JSON; native Save/Open dialogs when path omitted or `!` used) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `pan` / `stereo` | `[[` / `]]`, Mixer pan bar drag (`Alt+click`/double-click resets to center), or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `pane` / `focus` / `split` | `Ctrl-w h/j/k/l/w`, `Ctrl-w < > + - =` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `param` / `knob` / `automate param` | `:param <target> <slot> <nameOrIdx> <0..1>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `pattern` / `patclone` / `patdel` / `patrename` | `]p`/`[p`, `gn`, Transport Bar click/wheel/right-click menu, `:pat <1..64> [name]`, `:patclone`, `:patdel`, `:patrename` | [Arrange a Song](workflows/arrange-a-song.md) |
@@ -96,7 +100,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `step-notes` / `rack pr sync` | Channel Rack steps shown as muted pitch-60 notes in PR; both sound together | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |
 | `transpose` / `octave` | `K`/`J` (`±1` semi), `Ctrl-k`/`Ctrl-j` (`±12` semi) in `VISUAL` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `triplet` | `:snap 1/3` or `:snap 1/6` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
-| `velocity` | `-` / `=` (`±0.05`) in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `velocity` | `-` / `=` (`±0.05`) in Piano Roll, or drag stalks in bottom Velocity Lane | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `highlight` / `visual` / `select` | `v` to anchor block selection in Rack, PR, or Playlist | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `seek` / `scrub` / `ruler` / `g<Space>` | Click Playlist or Piano Roll top bar/beat ruler (`cmd::SetPlayheadTick`), or press `g<Space>` to seek & play from cursor | [Arrange a Song](workflows/arrange-a-song.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `scroll` / `zoom` / `viewport` | Playlist (`Wheel` tracks, `Shift+Wheel` bars, `Ctrl+Wheel` zoom `{4,8,16,32}`), Piano Roll (`Wheel` pitch, `Shift+Wheel` ticks, `Ctrl+Wheel` zoom), Channel Rack (`Wheel` + cursor follow) | [Arrange a Song](workflows/arrange-a-song.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |

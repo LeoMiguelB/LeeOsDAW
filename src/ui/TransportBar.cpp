@@ -19,6 +19,7 @@ void TransportBar::updateFromState(const ProjectState& state, const EngineTeleme
 {
     isPlaying_ = state.isPlaying();
     isRecording_ = state.isRecording();
+    armedInsert_ = state.armedInsert();
     transportMode_ = state.transportMode();
     activePatternIndex_ = state.activePatternIndex();
     livePatterns_.clear();
@@ -77,6 +78,16 @@ juce::Rectangle<int> TransportBar::patternBadgeBounds() const noexcept
 juce::Rectangle<int> TransportBar::snapButtonBounds() const noexcept
 {
     return {536, 6, 92, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::recButtonBounds() const noexcept
+{
+    return {636, 6, 52, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::armBadgeBounds() const noexcept
+{
+    return {694, 6, 62, getHeight() - 12};
 }
 
 void TransportBar::paint(juce::Graphics& g)
@@ -159,15 +170,29 @@ void TransportBar::paint(juce::Graphics& g)
         const juce::String snapPrefix = snapIsPlaylist_ ? "PL: " : "PR: ";
         g.drawText(snapPrefix + juce::String(gridSnapLabel(activeSnap_)), snapRect, juce::Justification::centred);
 
-        if (isRecording_)
+        const auto recRect = recButtonBounds().toFloat();
+        g.setColour(isRecording_ ? theme::kError : theme::kBgControl);
+        g.fillRoundedRectangle(recRect, 3.0f);
+        if (!isRecording_)
         {
-            const juce::Rectangle<int> recRect(636, 6, 48, getHeight() - 12);
-            g.setColour(theme::kError);
-            g.fillRoundedRectangle(recRect.toFloat(), 3.0f);
-            g.setColour(theme::kBgWindow);
-            g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
-            g.drawText("REC", recRect, juce::Justification::centred);
+            g.setColour(theme::kError.withAlpha(0.75f));
+            g.drawRoundedRectangle(recRect, 3.0f, 1.0f);
         }
+        g.setColour(isRecording_ ? theme::kBgWindow : theme::kError);
+        g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+        g.drawText("REC", recRect, juce::Justification::centred);
+
+        const auto armRect = armBadgeBounds().toFloat();
+        g.setColour(theme::kBgPane);
+        g.fillRoundedRectangle(armRect, 3.0f);
+        g.setColour(armedInsert_ > 0 ? theme::kError.withAlpha(0.8f) : theme::kBorderUnfocused);
+        g.drawRoundedRectangle(armRect, 3.0f, 1.0f);
+        g.setColour(armedInsert_ > 0 ? theme::kTextPrimary : theme::kTextMuted);
+        g.setFont(juce::FontOptions(10.5f, juce::Font::bold));
+        const juce::String armText = armedInsert_ > 0
+            ? ("ARM:I" + juce::String(armedInsert_))
+            : "ARM:--";
+        g.drawText(armText, armRect, juce::Justification::centred);
     }
 
     {
@@ -203,6 +228,12 @@ void TransportBar::mouseDown(const juce::MouseEvent& event)
     {
         if (dispatchCommand_)
             dispatchCommand_(cmd::SetGridSnap{GridSnap::Sixteenth, true, 0});
+        return;
+    }
+
+    if (recButtonBounds().contains(pos))
+    {
+        simulateRecClick();
         return;
     }
 
@@ -331,6 +362,12 @@ void TransportBar::simulatePatternWheel(float deltaY)
     if (std::abs(deltaY) < 1e-4f || !dispatchCommand_)
         return;
     dispatchCommand_(cmd::CyclePattern{(deltaY > 0.0f) ? 1 : -1});
+}
+
+void TransportBar::simulateRecClick()
+{
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::ToggleRecording{});
 }
 
 void TransportBar::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)

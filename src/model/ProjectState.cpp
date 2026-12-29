@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <utility>
 
@@ -299,7 +300,8 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::CloneChannel>(cmd)
         && !std::holds_alternative<cmd::MoveChannel>(cmd)
         && !std::holds_alternative<cmd::BeginUndoTransaction>(cmd)
-        && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd);
+        && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd)
+        && !std::holds_alternative<cmd::SetGhostNotes>(cmd);
 }
 
 void ProjectState::beginUndoTransaction()
@@ -855,6 +857,14 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::SaveProject& c)
         {
+            if (c.forceDialog || (c.path.empty() && currentProjectPath_.empty()))
+            {
+                FileDialogRequest req;
+                req.kind = FileDialogRequest::Kind::SaveProject;
+                fileDialogRequest_ = req;
+                lastStatusMessage_ = "Opening Save Project dialog...";
+                return;
+            }
             const auto res = saveToFile(c.path);
             if (res.ok)
             {
@@ -870,6 +880,14 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::LoadProject& c)
         {
+            if (c.forceDialog || c.path.empty())
+            {
+                FileDialogRequest req;
+                req.kind = FileDialogRequest::Kind::OpenProject;
+                fileDialogRequest_ = req;
+                lastStatusMessage_ = "Opening Open Project dialog...";
+                return;
+            }
             const auto res = loadFromFile(c.path);
             if (res.ok())
             {
@@ -1332,10 +1350,14 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::SetClipStretch& c)
         {
-            auto* clip = playlist_.findClipById(c.clipId);
+            PlaylistClip* clip = c.useCursorClip
+                ? playlist_.findClipAt(focusedCursor_.playlistTrack, focusedCursor_.playlistTick)
+                : playlist_.findClipById(c.clipId);
             if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
             {
-                lastError_ = "Audio clip not found: " + std::to_string(c.clipId);
+                lastError_ = c.useCursorClip
+                    ? "No Audio clip under Playlist cursor"
+                    : ("Audio clip not found: " + std::to_string(c.clipId));
                 lastStatusMessage_ = lastError_;
                 return;
             }
@@ -1343,7 +1365,118 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             clip->stretchRatio = std::clamp(c.stretchRatio, 0.25f, 4.0f);
             clip->pitchSemitones = std::clamp(c.pitchSemitones, -24.0f, 24.0f);
             clip->originalBpm = std::max(0.0, c.originalBpm);
-            lastStatusMessage_ = "Updated stretch on clip #" + std::to_string(c.clipId);
+            lastStatusMessage_ = "Updated stretch on clip #" + std::to_string(clip->id);
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::SetClipRoute& c)
+        {
+            PlaylistClip* clip = c.useCursorClip
+                ? playlist_.findClipAt(focusedCursor_.playlistTrack, focusedCursor_.playlistTick)
+                : playlist_.findClipById(c.clipId);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
+            {
+                lastError_ = c.useCursorClip
+                    ? "No Audio clip under Playlist cursor"
+                    : ("Audio clip not found: " + std::to_string(c.clipId));
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            clip->targetInsert = std::clamp(c.targetInsert, kMasterNodeId, kNumMixerInserts);
+            const std::string dest = (clip->targetInsert == kMasterNodeId)
+                ? "Master"
+                : ("INS " + std::to_string(clip->targetInsert));
+            lastStatusMessage_ = "Routed clip #" + std::to_string(clip->id) + " -> " + dest;
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::SetClipGain& c)
+        {
+            PlaylistClip* clip = c.useCursorClip
+                ? playlist_.findClipAt(focusedCursor_.playlistTrack, focusedCursor_.playlistTick)
+                : playlist_.findClipById(c.clipId);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
+            {
+                lastError_ = c.useCursorClip
+                    ? "No Audio clip under Playlist cursor"
+                    : ("Audio clip not found: " + std::to_string(c.clipId));
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            clip->gainDb = std::clamp(c.gainDb, -60.0f, 12.0f);
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "Clip #%u gain: %.1f dB", clip->id, clip->gainDb);
+            lastStatusMessage_ = buf;
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::SetAutomationPoints& c)
+        {
+            auto* clip = playlist_.findClipById(c.clipId);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Automation)
+            {
+                lastError_ = "Automation clip not found: " + std::to_string(c.clipId);
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            clip->autoPoints = AutomationClipGeometry::normalizePoints(c.points, clip->durationTicks);
+            rebuildAndPushPlaylistPlan();
+        },
+        [this](const cmd::CreateAutomationClipForStrip& c)
+        {
+            const int nodeId = std::clamp(c.targetNodeId, kMasterNodeId, kNumMixerInserts);
+            const auto& spec = mixerNodes_[static_cast<std::size_t>(nodeId)];
+            const float gainDb = (spec.gainLinear <= 0.001f)
+                ? -60.0f
+                : std::clamp(20.0f * std::log10(spec.gainLinear), -60.0f, 6.0f);
+            const float normVal = (c.targetKind == AutomationTargetKind::MixerPan)
+                ? std::clamp((spec.pan + 1.0f) * 0.5f, 0.0f, 1.0f)
+                : std::clamp((gainDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+
+            const int64_t startTick = (c.startTick >= 0)
+                ? (c.startTick / kTicksPerBar) * kTicksPerBar
+                : (playlistVisible_
+                    ? (std::max<int64_t>(0, focusedCursor_.playlistTick) / kTicksPerBar) * kTicksPerBar
+                    : int64_t{0});
+            const int64_t durTicks = int64_t{4} * kTicksPerBar;
+            const int64_t endTick = startTick + durTicks;
+
+            int trackIdx = kMaxPlaylistTracks - 1;
+            for (int t = 0; t < kMaxPlaylistTracks; ++t)
+            {
+                bool overlaps = false;
+                for (const auto& existing : playlist_.clips())
+                {
+                    if (existing.trackIndex == t
+                        && existing.startTick < endTick
+                        && (existing.startTick + existing.durationTicks) > startTick)
+                    {
+                        overlaps = true;
+                        break;
+                    }
+                }
+                if (!overlaps)
+                {
+                    trackIdx = t;
+                    break;
+                }
+            }
+
+            PlaylistClip clip;
+            clip.kind = PlaylistClipKind::Automation;
+            clip.trackIndex = trackIdx;
+            clip.startTick = startTick;
+            clip.durationTicks = durTicks;
+            clip.autoTargetKind = c.targetKind;
+            clip.autoTargetNodeId = nodeId;
+            clip.autoPoints = {
+                AutomationPoint{0, normVal},
+                AutomationPoint{durTicks, normVal}
+            };
+            const std::string targetName = (nodeId == kMasterNodeId) ? "Master" : ("INS " + std::to_string(nodeId));
+            clip.label = targetName + (c.targetKind == AutomationTargetKind::MixerPan ? " Pan" : " Gain");
+            playlist_.addClip(std::move(clip));
+            playlistVisible_ = true;
+            lastStatusMessage_ = "Created 4-bar automation clip: " + targetName
+                + (c.targetKind == AutomationTargetKind::MixerPan ? " Pan" : " Gain")
+                + " on Trk " + std::to_string(trackIdx + 1);
             rebuildAndPushPlaylistPlan();
         },
         [this](const cmd::MutePlaylistClip& c)
@@ -1382,6 +1515,10 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             addMixerSend(c.fromNode, c.toNode, c.gainDb, c.tapPoint);
         },
+        [this](const cmd::RemoveMixerSend& c)
+        {
+            removeMixerSend(c.fromNode, c.toNode);
+        },
         [this](const cmd::ArmMixerInsert& c)
         {
             engine_.recorder().armInsert(c.insertNodeId);
@@ -1402,9 +1539,31 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             else
             {
-                const std::string path = c.outputPath.empty()
-                    ? (std::filesystem::temp_directory_path() / "leeos_take.wav").string()
-                    : c.outputPath;
+                if (engine_.recorder().armedInsert() <= 0)
+                {
+                    lastError_ = "Arm a mixer insert first (:arm ins1 or right-click strip)";
+                    lastStatusMessage_ = lastError_;
+                    return;
+                }
+
+                std::string path = c.outputPath;
+                if (path.empty())
+                {
+                    std::filesystem::path recDir = !currentProjectPath_.empty()
+                        ? (std::filesystem::path(currentProjectPath_).parent_path() / "recordings")
+                        : (std::filesystem::temp_directory_path() / "leeos_recordings");
+                    std::error_code ec;
+                    std::filesystem::create_directories(recDir, ec);
+                    const std::time_t now = std::time(nullptr);
+                    std::tm tmBuf{};
+                    localtime_r(&now, &tmBuf);
+                    char stamp[64];
+                    std::snprintf(stamp, sizeof(stamp), "take_%04d%02d%02d_%02d%02d%02d.wav",
+                                  tmBuf.tm_year + 1900, tmBuf.tm_mon + 1, tmBuf.tm_mday,
+                                  tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
+                    path = (recDir / stamp).string();
+                }
+
                 if (startRecording(path, true))
                 {
                     lastStatusMessage_ = "Recording -> " + path;
@@ -1420,6 +1579,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::ExportAudio& c)
         {
+            if (c.forceDialog || c.outputPath.empty())
+            {
+                FileDialogRequest req;
+                req.kind = FileDialogRequest::Kind::SaveExportWav;
+                req.exportFormat = c.format;
+                fileDialogRequest_ = req;
+                lastStatusMessage_ = "Opening Export WAV dialog...";
+                return;
+            }
             const auto res = exportToWav(c.outputPath, c.format);
             if (res.ok)
             {
@@ -1561,7 +1729,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             const int plTrk = std::clamp(c.playlistTrack, 0, kMaxPlaylistTracks - 1);
             const int64_t plTick = std::max<int64_t>(0, c.playlistTick);
             if (c.openOsDialog)
-                fileDialogRequest_ = FileDialogRequest{clamped, false, forPlaylist, plTrk, plTick};
+                fileDialogRequest_ = FileDialogRequest{
+                    FileDialogRequest::Kind::OpenAudio, clamped, false, forPlaylist, plTrk, plTick, ExportFormat::Wav32Float};
             else
                 samplePickerRequest_ = SamplePickerRequest{clamped, false, forPlaylist, plTrk, plTick};
         },
@@ -1569,11 +1738,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             const int clamped = channels_.empty() ? 0 : std::clamp(c.targetChannel, 0, static_cast<int>(channels_.size()) - 1);
             fileDialogRequest_ = FileDialogRequest{
+                c.pickDirectory ? FileDialogRequest::Kind::OpenDirectory : FileDialogRequest::Kind::OpenAudio,
                 clamped,
                 c.pickDirectory,
                 c.forPlaylist,
                 std::clamp(c.playlistTrack, 0, kMaxPlaylistTracks - 1),
-                std::max<int64_t>(0, c.playlistTick)};
+                std::max<int64_t>(0, c.playlistTick),
+                ExportFormat::Wav32Float};
         },
         [this](const cmd::AddLibraryRoot& c)
         {
@@ -1707,6 +1878,27 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 playlist_.removeClipById(clip->id);
                 rebuildAndPushPlaylistPlan();
+            }
+        },
+        [this](const cmd::SetGhostNotes& c)
+        {
+            if (c.action == CutSelfAction::On)
+                ghostNotesEnabled_ = true;
+            else if (c.action == CutSelfAction::Off)
+                ghostNotesEnabled_ = false;
+            else
+                ghostNotesEnabled_ = !ghostNotesEnabled_;
+            lastStatusMessage_ = ghostNotesEnabled_ ? "Ghost notes: ON" : "Ghost notes: OFF";
+        },
+        [this](const cmd::SetNoteVelocity& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            auto& pr = channels_[static_cast<std::size_t>(c.channel)].pianoRoll;
+            if (pr.setNoteVelocityById(c.noteId, c.velocity))
+            {
+                rebuildAndPushNoteSchedule();
+                pushChannelSteps(c.channel);
             }
         }
     }, cmd);
@@ -2536,6 +2728,57 @@ bool ProjectState::addMixerSend(int fromNode, int toNode, float gainDb, SendTapP
         mixerEdges_ = std::move(backupEdges);
         return false;
     }
+    return true;
+}
+
+bool ProjectState::removeMixerSend(int fromNode, int toNode)
+{
+    if (fromNode < 1 || fromNode > kNumMixerInserts || toNode < 0 || toNode > kNumMixerInserts)
+    {
+        lastError_ = "Invalid send node index";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const bool hasEdge = std::any_of(mixerEdges_.begin(), mixerEdges_.end(), [=](const MixerEdgeSpec& e) {
+        return e.fromNode == fromNode && e.toNode == toNode;
+    });
+    if (!hasEdge)
+    {
+        const std::string dst = (toNode == kMasterNodeId) ? "Master" : ("INS " + std::to_string(toNode));
+        lastError_ = "No send/route from INS " + std::to_string(fromNode) + " to " + dst;
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    auto backupEdges = mixerEdges_;
+    std::erase_if(mixerEdges_, [=](const MixerEdgeSpec& e) {
+        return e.fromNode == fromNode && e.toNode == toNode;
+    });
+
+    const bool hasAudioOutput = std::any_of(mixerEdges_.begin(), mixerEdges_.end(), [=](const MixerEdgeSpec& e) {
+        return e.fromNode == fromNode && e.tapPoint != SendTapPoint::Sidechain;
+    });
+
+    if (!hasAudioOutput)
+    {
+        if (toNode == kMasterNodeId)
+        {
+            mixerEdges_ = std::move(backupEdges);
+            lastError_ = "Cannot remove sole route to Master";
+            lastStatusMessage_ = lastError_;
+            return false;
+        }
+        mixerEdges_.push_back(MixerEdgeSpec{fromNode, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+    }
+
+    if (!rebuildAndPushPlan())
+    {
+        mixerEdges_ = std::move(backupEdges);
+        return false;
+    }
+    const std::string dst = (toNode == kMasterNodeId) ? "Master" : ("INS " + std::to_string(toNode));
+    lastStatusMessage_ = "Removed send INS " + std::to_string(fromNode) + " -> " + dst;
     return true;
 }
 

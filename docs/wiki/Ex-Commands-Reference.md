@@ -52,7 +52,9 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Place Pattern Clip** | `:clip pat <track> <bar> <patIdx> [bars]` | `track`: `1..16`; `bar`: `1..999`; `patIdx`: `1..64`; `bars`: `1..256` (default `1`) |
 | **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `master` or `ins1..ins16` (default `master`) |
 | **Add Automation Clip** | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | Gain ramp by default; `pan` prefix creates a pan lane. `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
-| **Configure Stretch** | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | `clipId`: `>= 1`; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
+| **Configure Stretch** | `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]` | Omit `clipId` to target cursor Audio clip; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
+| **Clip Route** | `:cliproute [clipId] <master\|ins1..ins16>` | Undoable; omit `clipId` to target cursor Audio clip |
+| **Clip Gain** | `:clipgain [clipId] <-60..+12>` | Undoable; gain in dB; omit `clipId` to target cursor Audio clip |
 
 ### Mixer, Sends & Sidechain
 | Command | Syntax | Valid Ranges / Values |
@@ -60,6 +62,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Route Channel** | `:route <ch> <dest>` | `ch`: `1..32`; `dest`: `master`, `0`, `1..16`, `ins1..ins16` |
 | **Route Mixer Insert** | `:route <insU> <dest>` | `insU`: `ins1..ins16`; `dest`: `ins1..ins16` or `master` |
 | **Parallel Send** | `:send <insU> <dest> <gainDb> [pre\|post]` | `insU`: `ins1..ins16`; `dest`: `ins1..ins16` or `master`; `gainDb`: `-60.0..+6.0`; default `post` |
+| **Remove Send** | `:rmsend <insU> <insV\|master>` | Undoable; guards sole Master route, restores Master route if non-Master removal leaves no output |
+| **Ghost Notes** | `:ghost [on\|off\|toggle]` | Toggle non-editable Piano Roll ghost notes from other channels (default on) |
 | **Sidechain Route** | `:sidechain <insU> <insV>` | `insU`, `insV`: `ins1..ins16` (zero-bleed auxiliary key input) |
 | **Set Volume** | `:vol <target> <dB>` | `target`: `<ch>`, `ins1..ins16`, `master`; `dB`: `-60.0` .. `+6.0` |
 | **Set Pan** | `:pan <target> <pan>` | `target`: `<ch>`, `ins1..ins16`, `master`; `pan`: `-1.0` .. `+1.0` |
@@ -69,7 +73,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Arm Insert** | `:arm <ins1..ins16\|off>` | `ins1..ins16` to arm, or `off` / `0` to disarm |
 | **Toggle Recording** | `:rec [path]` | Starts/stops live recording to WAV (auto-imports onto Playlist) |
-| **Offline Export** | `:export <path> [32f\|16b]` | `32f` (32-bit IEEE float WAV, default) or `16b` (16-bit PCM + TPDF dither) |
+| **Offline Export** | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` | `32f` (default) or `16b` (TPDF dither); opens native OS Save dialog when path omitted or `!` used |
 
 ### Plugins & FX Chains
 | Command | Syntax | Valid Ranges / Values |
@@ -88,7 +92,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Toggle Piano Roll** | `:pr` | No arguments (same as `gp`) |
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
-| **Save Project** | `:w [path]` or `:save [path]` | `.leeos` JSON v2 file (reuses current project path if omitted) |
+| **Save Project** | `:w [path]` / `:w!` or `:save [path]` | `.leeos` JSON v2; opens Save As dialog when untitled or `:w!` |
+| **Open Project** | `:e [path]` / `:e!` or `:open [path]` | `.leeos` JSON v2; opens Open Project dialog when path omitted or `:e!` |
 | **Open Project** | `:e <path>` or `:open <path>` | Path to a `.leeos` JSON project file (v1 or v2) |
 | **Quit** | `:q` or `:quit` | No arguments |
 

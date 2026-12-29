@@ -53,8 +53,15 @@ public:
     void simulateClipDrag(uint32_t clipId, int newTrack, int64_t newStartTick);
     void simulateRulerClick(int64_t tick);
     void simulateWheelScroll(float deltaY, bool shift, bool ctrl);
+    void simulateAutomationInsertPoint(uint32_t clipId, int64_t tickOffset, float value);
+    void simulateAutomationDragSequence(uint32_t clipId, int pointIndex, const std::vector<AutomationPoint>& steps);
+    void simulateAutomationDeletePoint(uint32_t clipId, int pointIndex);
+
+    static juce::String formatAudioClipBadge(const PlaylistClip& clip);
+    static juce::String formatClipHeaderInfo(const PlaylistClip& clip);
 
     PlaylistGridGeometry currentGridGeometry() const noexcept;
+    AutomationClipGeometry automationGeometryForClip(const PlaylistClip& clip) const noexcept;
     const PlaylistViewport& viewport() const noexcept { return viewport_; }
 
 private:
@@ -64,6 +71,7 @@ private:
 
     void clearDropPreview() noexcept;
     void updateDropPreview(int x, int y, int fileCount);
+    void showAudioClipMenu(const PlaylistClip& clip);
     juce::Rectangle<int> rulerBounds() const noexcept;
 
     CommandCallback dispatchCommand_;
@@ -95,6 +103,9 @@ private:
     bool dragMoved_ = false;
     int dragPreviewTrack_ = 0;
     int64_t dragPreviewTick_ = 0;
+
+    uint32_t draggingAutoClipId_ = 0;
+    int draggingAutoPointIdx_ = -1;
 };
 
 } // namespace leeos

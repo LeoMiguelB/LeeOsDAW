@@ -105,6 +105,7 @@ public:
     bool setNodeLatencyForTest(int nodeId, int latencySamples);
     bool addMixerEdge(int fromNode, int toNode);
     bool addMixerSend(int fromNode, int toNode, float gainDb, SendTapPoint tapPoint);
+    bool removeMixerSend(int fromNode, int toNode);
 
     // Phase 3: Multi-pattern, Playlist, Recording & Export
     void selectPattern(int patternIndex, const std::string& name = {});
@@ -182,6 +183,8 @@ public:
     const std::string& browserDirectory() const noexcept { return browserDirectory_; }
     bool fuzzyPaletteRequested() const noexcept { return fuzzyPaletteRequested_; }
     void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
+    bool ghostNotesEnabled() const noexcept { return ghostNotesEnabled_; }
+    void setGhostNotesEnabled(bool enabled) noexcept { ghostNotesEnabled_ = enabled; }
 
     struct SamplePickerRequest
     {
@@ -200,11 +203,22 @@ public:
 
     struct FileDialogRequest
     {
+        enum class Kind : uint8_t
+        {
+            OpenAudio,
+            OpenDirectory,
+            SaveProject,
+            OpenProject,
+            SaveExportWav
+        };
+
+        Kind kind = Kind::OpenAudio;
         int targetChannel = 0;
         bool pickDirectory = false;
         bool forPlaylist = false;
         int playlistTrack = 0;
         int64_t playlistTick = 0;
+        ExportFormat exportFormat = ExportFormat::Wav32Float;
     };
     std::optional<FileDialogRequest> consumeFileDialogRequest() noexcept
     {
@@ -263,6 +277,7 @@ private:
     bool pianoRollVisible_ = false;
     bool browserVisible_ = false;
     bool playlistVisible_ = false;
+    bool ghostNotesEnabled_ = true;
     bool stepViewOverride_ = false;
     GridSnap pianoRollSnap_ = GridSnap::Sixteenth;
     GridSnap playlistSnap_ = GridSnap::Bar;

@@ -104,6 +104,9 @@ private:
     void triggerSamplePickerPreview(bool forceAudition);
     void launchOsAudioFileDialog(int targetChannel, bool forPlaylist = false, int playlistTrack = 0, int64_t playlistTick = 0);
     void launchOsFolderDialog();
+    void launchOsSaveProjectDialog();
+    void launchOsOpenProjectDialog();
+    void launchOsExportWavDialog(ExportFormat format);
     std::string formatTargetChannelLabel(int ch) const;
     std::string formatSamplePickerTargetLabel() const;
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);

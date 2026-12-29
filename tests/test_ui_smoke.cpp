@@ -590,8 +590,14 @@ class MockFileDialogBackend final : public leeos::IFileDialogBackend
 public:
     std::optional<std::string> nextFile;
     std::optional<std::string> nextDir;
+    std::optional<std::string> nextSaveProject;
+    std::optional<std::string> nextOpenProject;
+    std::optional<std::string> nextExportWav;
     int fileCalls = 0;
     int dirCalls = 0;
+    int saveProjectCalls = 0;
+    int openProjectCalls = 0;
+    int exportWavCalls = 0;
 
     void openAudioFile(const std::string&, Callback onComplete) override
     {
@@ -605,6 +611,27 @@ public:
         ++dirCalls;
         if (onComplete)
             onComplete(nextDir);
+    }
+
+    void saveProjectFile(const std::string&, Callback onComplete) override
+    {
+        ++saveProjectCalls;
+        if (onComplete)
+            onComplete(nextSaveProject);
+    }
+
+    void openProjectFile(const std::string&, Callback onComplete) override
+    {
+        ++openProjectCalls;
+        if (onComplete)
+            onComplete(nextOpenProject);
+    }
+
+    void saveExportWavFile(const std::string&, Callback onComplete) override
+    {
+        ++exportWavCalls;
+        if (onComplete)
+            onComplete(nextExportWav);
     }
 
     bool isActive() const noexcept override { return false; }
@@ -1147,4 +1174,106 @@ TEST_CASE("Pass 2 offscreen UI: TransportBar pattern selector, ChannelRack drag/
 
     engine.clearActivePlanForTeardown();
     std::filesystem::remove_all(tmpDir, ec);
+}
+
+TEST_CASE("Pass 3 offscreen UI smoke: automation, mixer pan/rmsend/scroll, REC, OS dialogs, ghost/velocity", "[ui][pass3]")
+{
+    using namespace leeos;
+    juce::ScopedJuceInitialiser_GUI guiInit;
+
+    namespace fs = std::filesystem;
+    const auto tmpDir = fs::temp_directory_path() / "leeos_ui_pass3_smoke";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir);
+
+    AudioEngine engine;
+    SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+    ProjectState state(engine, loader);
+    WorkspaceComponent workspace(engine, state);
+    workspace.setSize(1280, 720);
+
+    auto mockDlg = std::make_unique<MockFileDialogBackend>();
+    auto* mockPtr = mockDlg.get();
+    workspace.setFileDialogBackend(std::move(mockDlg));
+
+    // 1. OS Save/Open/Export dialogs via :w (untitled), :e, :export
+    mockPtr->nextSaveProject = (tmpDir / "pass3.leeos").string();
+    workspace.dispatchCommand(cmd::SaveProject{{}, false});
+    REQUIRE(mockPtr->saveProjectCalls == 1);
+    REQUIRE(state.currentProjectPath() == (tmpDir / "pass3.leeos").string());
+
+    mockPtr->nextExportWav = (tmpDir / "pass3_out.wav").string();
+    workspace.dispatchCommand(cmd::ExportAudio{{}, ExportFormat::Wav16PcmTpdf, true});
+    REQUIRE(mockPtr->exportWavCalls == 1);
+    REQUIRE(fs::exists(tmpDir / "pass3_out.wav"));
+
+    mockPtr->nextOpenProject = std::nullopt; // cancel leaves state intact
+    workspace.dispatchCommand(cmd::LoadProject{{}, true});
+    REQUIRE(mockPtr->openProjectCalls == 1);
+
+    // 2. Mixer pan drag coalesced undo, fader/pan resets, :rmsend guard, and horizontal scroll
+    state.applyCommand(cmd::AddMixerSend{1, 5, -6.0f, SendTapPoint::PostFader});
+    REQUIRE(state.removeMixerSend(1, 5));
+    REQUIRE(state.removeMixerSend(2, kMasterNodeId) == false); // sole Master route guard
+
+    workspace.mixerPane().simulatePanDragSequence(1, {0.1f, 0.35f, 0.7f});
+    REQUIRE(state.mixerNodes()[1].pan == Catch::Approx(0.7f));
+    state.undo();
+    REQUIRE(state.mixerNodes()[1].pan == Catch::Approx(0.0f));
+
+    workspace.mixerPane().simulateFaderDrag(1, -12.0f);
+    workspace.mixerPane().simulateFaderReset(1);
+    REQUIRE(state.mixerNodes()[1].gainLinear == Catch::Approx(1.0f).margin(1e-3f));
+
+    workspace.mixerPane().setSize(480, 260);
+    workspace.mixerPane().simulateStripWheelScroll(-1.0f);
+    REQUIRE(workspace.mixerPane().stripViewport().firstVisibleStrip > 0);
+    workspace.resized();
+
+    // 3. Create Automation Clip from Mixer strip & coalesced breakpoint drag
+    REQUIRE_FALSE(state.playlistVisible());
+    workspace.dispatchCommand(cmd::CreateAutomationClipForStrip{1, AutomationTargetKind::MixerGainDb, -1});
+    REQUIRE(state.playlistVisible());
+    REQUIRE(state.playlist().clips().size() == 1);
+    const uint32_t autoId = state.playlist().clips()[0].id;
+    workspace.refreshViews();
+    workspace.playlistPane().simulateAutomationInsertPoint(autoId, kTicksPerBar * 2, 0.5f);
+    workspace.playlistPane().simulateAutomationDragSequence(autoId, 1, {{kTicksPerBar * 2, 0.3f}, {kTicksPerBar * 2, 0.2f}});
+    REQUIRE(state.playlist().findClipById(autoId)->autoPoints[1].value == Catch::Approx(0.2f));
+    state.undo();
+    REQUIRE(state.playlist().findClipById(autoId)->autoPoints[1].value == Catch::Approx(0.5f));
+
+    // 4. TransportBar persistent REC click (error if unarmed)
+    workspace.transportBar().simulateRecClick();
+    REQUIRE_FALSE(state.isRecording());
+    workspace.dispatchCommand(cmd::ArmMixerInsert{1});
+    workspace.transportBar().simulateRecClick();
+    REQUIRE(state.isRecording());
+    workspace.transportBar().simulateRecClick();
+    REQUIRE_FALSE(state.isRecording());
+
+    // 5. Piano Roll Ghost Notes & Velocity Stalk Lane coalesced undo
+    state.applyCommand(cmd::TogglePianoRollNote{0, 0, 60, 240, 0.85f});
+    state.applyCommand(cmd::TogglePianoRollNote{1, 0, 64, 240, 0.8f});
+    const uint32_t noteId = state.channels()[0].pianoRoll.notes()[0].id;
+    state.applyCommand(cmd::TogglePianoRoll{});
+    workspace.refreshViews();
+    REQUIRE(workspace.pianoRollPane().ghostNotesVisible());
+    REQUIRE(workspace.pianoRollPane().ghostNoteCount() >= 1);
+    workspace.pianoRollPane().simulateVelocityStalkDrag(noteId, {0.6f, 0.35f});
+    REQUIRE(state.channels()[0].pianoRoll.notes()[0].velocity == Catch::Approx(0.35f));
+    state.undo();
+    REQUIRE(state.channels()[0].pianoRoll.notes()[0].velocity == Catch::Approx(0.85f));
+
+    // Offscreen 1280x720 paint with all panes visible
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    engine.clearActivePlanForTeardown();
+    fs::remove_all(tmpDir, ec);
 }

@@ -65,7 +65,10 @@ flowchart LR
   - **Mouse:** Click slot body to select & open GUI, click bypass LED to toggle bypass, right-click for Open GUI / Toggle Bypass / Move Up / Move Down / Remove.
   - **Keyboard (`NORMAL` in Mixer):** `1`–`8` or `Ctrl-j`/`Ctrl-k` select FX slot, `b` toggle bypass, `x` remove, `J`/`K` reorder down/up (`cmd::ReorderMixerFx`), `go` open GUI, `gr` reload.
   - **Ex commands:** `:fx ins1 <query>`, `:bypass ins1 <1..8>`, `:rmfx ins1 <1..8>`, `:param`.
-- **Coalesced Fader Undo:** Continuous mouse drags on Mixer faders (and Transport Bar BPM drags) capture one pre-drag snapshot on `mouseDown`, apply live updates without pushing intermediate snapshots during `mouseDrag`, and commit a single undo entry on `mouseUp`.
+- **Coalesced Fader & Pan Undo:** Continuous mouse drags on Mixer faders and pan bars (and Transport Bar BPM drags) capture one pre-drag snapshot on `mouseDown`, apply live updates without pushing intermediate snapshots during `mouseDrag`, and commit a single undo entry on `mouseUp`.
+- **Double-Click / `Alt+Click` Resets:** Double-click or `Alt+click` any fader to reset to `0.0 dB`, or any pan bar to reset to `0.0` (center), as an undoable edit.
+- **Strip Badges, Context Menu & Horizontal Scroll:** Each strip displays a red `REC` arm dot when armed, compact route/send/sidechain badges (`->I5`, `S:2`, `SC`), and a right-click menu for **Arm/Disarm**, **Create Automation Clip (Gain/Pan)**, and **Remove Send**. When the Mixer pane is narrowed alongside the 8-slot FX inspector, scroll horizontally with the mouse wheel or let keyboard navigation auto-follow the selected strip.
+- **Removing Sends (`:rmsend`):** Run `:rmsend <insU> <insV|master>` (undoable) to remove send, sidechain, or route edges. Removing a non-Master route that leaves an insert with no audio output restores a default `0 dB` Master route, while attempting to remove an insert's sole Master route is rejected.
 
 ---
 

@@ -374,6 +374,101 @@ void PlaylistModel::setClips(std::vector<PlaylistClip> clips)
     nextId_ = maxId + 1;
 }
 
+AutomationPixelPoint AutomationClipGeometry::pointToPixel(const AutomationPoint& pt) const noexcept
+{
+    const float usableW = std::max(1.0f, width);
+    const float usableH = std::max(1.0f, height - 2.0f * padY);
+    const int64_t dur = std::max<int64_t>(1, clipDurationTicks);
+    const float tNorm = std::clamp(static_cast<float>(pt.tickOffset) / static_cast<float>(dur), 0.0f, 1.0f);
+    const float vNorm = std::clamp(pt.value, 0.0f, 1.0f);
+    return AutomationPixelPoint{
+        x + tNorm * usableW,
+        y + padY + (1.0f - vNorm) * usableH
+    };
+}
+
+AutomationPoint AutomationClipGeometry::pixelToPoint(float px, float py) const noexcept
+{
+    const float usableW = std::max(1.0f, width);
+    const float usableH = std::max(1.0f, height - 2.0f * padY);
+    const int64_t dur = std::max<int64_t>(1, clipDurationTicks);
+    const float tNorm = std::clamp((px - x) / usableW, 0.0f, 1.0f);
+    const float vNorm = std::clamp(1.0f - ((py - (y + padY)) / usableH), 0.0f, 1.0f);
+    return AutomationPoint{
+        std::clamp(static_cast<int64_t>(std::llround(tNorm * static_cast<float>(dur))), int64_t{0}, dur),
+        vNorm
+    };
+}
+
+int AutomationClipGeometry::hitTestPoint(const std::vector<AutomationPoint>& points, float px, float py, float radiusPx) const noexcept
+{
+    const float r = std::max(1.0f, radiusPx);
+    const float rSq = r * r;
+    int bestIdx = -1;
+    float bestDistSq = rSq;
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        const auto pt = pointToPixel(points[i]);
+        const float dx = px - pt.x;
+        const float dy = py - pt.y;
+        const float dSq = dx * dx + dy * dy;
+        if (dSq <= bestDistSq)
+        {
+            bestDistSq = dSq;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
+
+std::vector<AutomationPoint> AutomationClipGeometry::normalizePoints(std::vector<AutomationPoint> points, int64_t clipDurationTicks)
+{
+    const int64_t dur = std::max<int64_t>(1, clipDurationTicks);
+    for (auto& pt : points)
+    {
+        pt.tickOffset = std::clamp(pt.tickOffset, int64_t{0}, dur);
+        pt.value = std::clamp(pt.value, 0.0f, 1.0f);
+    }
+    std::stable_sort(points.begin(), points.end(),
+                     [](const AutomationPoint& a, const AutomationPoint& b) {
+                         return a.tickOffset < b.tickOffset;
+                     });
+    return points;
+}
+
+std::vector<AutomationPoint> AutomationClipGeometry::insertAutomationPoint(const std::vector<AutomationPoint>& points, AutomationPoint newPt, int64_t clipDurationTicks)
+{
+    auto out = points;
+    const int64_t dur = std::max<int64_t>(1, clipDurationTicks);
+    newPt.tickOffset = std::clamp(newPt.tickOffset, int64_t{0}, dur);
+    newPt.value = std::clamp(newPt.value, 0.0f, 1.0f);
+    out.push_back(newPt);
+    return normalizePoints(std::move(out), dur);
+}
+
+std::vector<AutomationPoint> AutomationClipGeometry::moveAutomationPoint(const std::vector<AutomationPoint>& points, int index, int64_t newTickOffset, float newValue, int64_t clipDurationTicks)
+{
+    auto out = points;
+    if (index < 0 || index >= static_cast<int>(out.size()))
+        return normalizePoints(std::move(out), clipDurationTicks);
+
+    const int64_t dur = std::max<int64_t>(1, clipDurationTicks);
+    auto& pt = out[static_cast<size_t>(index)];
+    pt.tickOffset = std::clamp(newTickOffset, int64_t{0}, dur);
+    pt.value = std::clamp(newValue, 0.0f, 1.0f);
+    return normalizePoints(std::move(out), dur);
+}
+
+std::vector<AutomationPoint> AutomationClipGeometry::deleteAutomationPoint(const std::vector<AutomationPoint>& points, int index, int64_t clipDurationTicks)
+{
+    auto out = normalizePoints(points, clipDurationTicks);
+    // Preserve at least 2 points and protect first/last endpoints from deletion.
+    if (out.size() <= 2 || index <= 0 || index >= static_cast<int>(out.size()) - 1)
+        return out;
+    out.erase(out.begin() + index);
+    return out;
+}
+
 float CompiledAutomationLane::evaluateAt(int64_t songTick) const noexcept
 {
     if (points.empty())

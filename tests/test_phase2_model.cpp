@@ -250,7 +250,8 @@ TEST_CASE("CommandParser parses all Phase 2 Ex-commands and rejects malformed in
     REQUIRE(std::holds_alternative<cmd::SaveProject>(*CommandParser::parse(":w /tmp/beat.leeos").command));
     REQUIRE(std::holds_alternative<cmd::SaveProject>(*CommandParser::parse(":w").command));
     REQUIRE(std::holds_alternative<cmd::LoadProject>(*CommandParser::parse(":e /tmp/beat.leeos").command));
-    REQUIRE_FALSE(CommandParser::parse(":e").ok());
+    REQUIRE(std::get<cmd::LoadProject>(*CommandParser::parse(":e").command).forceDialog);
+    REQUIRE_FALSE(CommandParser::parse(":e a b").ok());
 
     REQUIRE(std::holds_alternative<cmd::ScanPlugins>(*CommandParser::parse(":scan").command));
     REQUIRE(std::holds_alternative<cmd::ScanPlugins>(*CommandParser::parse(":scan /usr/lib/clap").command));

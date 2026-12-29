@@ -458,10 +458,27 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     }
     if (auto dlgReq = state_.consumeFileDialogRequest())
     {
-        if (dlgReq->pickDirectory)
+        switch (dlgReq->kind)
+        {
+        case ProjectState::FileDialogRequest::Kind::OpenDirectory:
             launchOsFolderDialog();
-        else
-            launchOsAudioFileDialog(dlgReq->targetChannel, dlgReq->forPlaylist, dlgReq->playlistTrack, dlgReq->playlistTick);
+            break;
+        case ProjectState::FileDialogRequest::Kind::SaveProject:
+            launchOsSaveProjectDialog();
+            break;
+        case ProjectState::FileDialogRequest::Kind::OpenProject:
+            launchOsOpenProjectDialog();
+            break;
+        case ProjectState::FileDialogRequest::Kind::SaveExportWav:
+            launchOsExportWavDialog(dlgReq->exportFormat);
+            break;
+        case ProjectState::FileDialogRequest::Kind::OpenAudio:
+            if (dlgReq->pickDirectory)
+                launchOsFolderDialog();
+            else
+                launchOsAudioFileDialog(dlgReq->targetChannel, dlgReq->forPlaylist, dlgReq->playlistTrack, dlgReq->playlistTick);
+            break;
+        }
     }
 
     refreshViews();
@@ -517,6 +534,31 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
             onQuitRequested_();
         else if (auto* app = juce::JUCEApplication::getInstance())
             app->quit();
+    }
+
+    if (auto dlgReq = state_.consumeFileDialogRequest())
+    {
+        switch (dlgReq->kind)
+        {
+        case ProjectState::FileDialogRequest::Kind::OpenDirectory:
+            launchOsFolderDialog();
+            break;
+        case ProjectState::FileDialogRequest::Kind::SaveProject:
+            launchOsSaveProjectDialog();
+            break;
+        case ProjectState::FileDialogRequest::Kind::OpenProject:
+            launchOsOpenProjectDialog();
+            break;
+        case ProjectState::FileDialogRequest::Kind::SaveExportWav:
+            launchOsExportWavDialog(dlgReq->exportFormat);
+            break;
+        case ProjectState::FileDialogRequest::Kind::OpenAudio:
+            if (dlgReq->pickDirectory)
+                launchOsFolderDialog();
+            else
+                launchOsAudioFileDialog(dlgReq->targetChannel, dlgReq->forPlaylist, dlgReq->playlistTrack, dlgReq->playlistTick);
+            break;
+        }
     }
 
     refreshViews();
@@ -877,6 +919,79 @@ void WorkspaceComponent::launchOsFolderDialog()
             safeThis->samplePickerModel_.setRootsAndIndex(
                 safeThis->state_.libraryRoots(),
                 safeThis->state_.sampleLibraryIndex().snapshot());
+        }
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+        safeThis->refreshViews();
+    });
+}
+
+void WorkspaceComponent::launchOsSaveProjectDialog()
+{
+    if (!fileDialogBackend_ || fileDialogBackend_->isActive())
+        return;
+
+    const std::string initialDir = !state_.currentProjectPath().empty()
+        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
+        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    fileDialogBackend_->saveProjectFile(initialDir, [safeThis](std::optional<std::string> path) {
+        if (safeThis == nullptr)
+            return;
+        if (path.has_value() && !path->empty())
+        {
+            std::filesystem::path p(*path);
+            if (!p.has_extension())
+                p.replace_extension(".leeos");
+            safeThis->dispatchCommand(cmd::SaveProject{p.string(), false});
+        }
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+        safeThis->refreshViews();
+    });
+}
+
+void WorkspaceComponent::launchOsOpenProjectDialog()
+{
+    if (!fileDialogBackend_ || fileDialogBackend_->isActive())
+        return;
+
+    const std::string initialDir = !state_.currentProjectPath().empty()
+        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
+        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    fileDialogBackend_->openProjectFile(initialDir, [safeThis](std::optional<std::string> path) {
+        if (safeThis == nullptr)
+            return;
+        if (path.has_value() && !path->empty())
+            safeThis->dispatchCommand(cmd::LoadProject{*path, false});
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+        safeThis->refreshViews();
+    });
+}
+
+void WorkspaceComponent::launchOsExportWavDialog(ExportFormat format)
+{
+    if (!fileDialogBackend_ || fileDialogBackend_->isActive())
+        return;
+
+    const std::string initialDir = !state_.currentProjectPath().empty()
+        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
+        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    fileDialogBackend_->saveExportWavFile(initialDir, [safeThis, format](std::optional<std::string> path) {
+        if (safeThis == nullptr)
+            return;
+        if (path.has_value() && !path->empty())
+        {
+            std::filesystem::path p(*path);
+            if (!p.has_extension())
+                p.replace_extension(".wav");
+            safeThis->dispatchCommand(cmd::ExportAudio{p.string(), format, false});
         }
         if (safeThis->isShowing())
             safeThis->grabKeyboardFocus();

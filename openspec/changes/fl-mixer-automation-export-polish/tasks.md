@@ -1,0 +1,38 @@
+# Tasks
+
+## 1. Audio Clip Readout, Cursor-Targeted `:stretch`, `:cliproute`, & `:clipgain`
+
+- [x] 1.1 Extend `src/model/ProjectCommand.h`, `src/model/CommandParser.cpp`, and `src/model/ProjectState.cpp` with undoable `cmd::SetClipRoute`, `cmd::SetClipGain`, and cursor-targeted `cmd::SetClipStretch{useCursorClip=true}` (`:stretch [clipId] <on|off> [ratio] [semi] [origBpm]`, `:cliproute [clipId] <master|ins1..ins16>`, `:clipgain [clipId] <-60..+12>`), and verify unit tests confirm parsing, cursor resolution, explicit-ID compatibility, invalid-clip error handling, and undo/redo.
+- [x] 1.2 Update `src/ui/PlaylistPane.h/.cpp` to render `#<id>`, routing (`M`/`I1..I16`), non-zero gain dB, and stretch metadata in the Playlist header for the cursor clip, prefix Audio clip labels with `#<id> [M|I<n>]`, and add an Audio clip right-click context menu (Route, Gain, Toggle Stretch, Mute, Delete) without changing `<`/`>` clip resizing; verify via offscreen paint and interaction smoke tests in `tests/test_ui_smoke.cpp`.
+- [x] 1.3 Document `:cliproute`, `:clipgain`, cursor-targeted `:stretch`, and Audio clip inspection/menu workflows in BOTH `docs/wiki/` and task-based `docs/` (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`), and verify all command examples match parser syntax.
+
+## 2. Automation Curves, Breakpoint Editing, & Mixer "Create Automation Clip"
+
+- [x] 2.1 Add pure C++20 `AutomationClipGeometry` (`pointToPixel`, `pixelToPoint`, `hitTestPoint`) and breakpoint mutation helpers (`insertAutomationPoint`, `moveAutomationPoint`, `deleteAutomationPoint`) in `src/model/Playlist.h/.cpp`, plus undoable `cmd::SetAutomationPoints` and `cmd::CreateAutomationClipForStrip` in `src/model/ProjectCommand.h` and `src/model/ProjectState.cpp`, and verify unit tests cover clamping, sorting, endpoint preservation, first-open-track placement, and undo/redo.
+- [x] 2.2 Render piecewise-linear envelope curves and circular breakpoint nodes on Automation clips in `src/ui/PlaylistPane.h/.cpp`, wire left-drag breakpoint editing (coalesced single undo transaction via `BeginUndoTransaction`/`CommitUndoTransaction`), right-click add/delete breakpoints, and expose `simulateAutomation*` headless parity helpers; verify in `tests/test_ui_smoke.cpp` that dragging coalesces into one undo step and offscreen paint succeeds.
+- [x] 2.3 Wire "Create Automation Clip (Gain)" and "Create Automation Clip (Pan)" in `src/ui/MixerPane.cpp` right-click menu to dispatch `cmd::CreateAutomationClipForStrip` (auto-opening Playlist if hidden), and verify via headless UI smoke tests in `tests/test_ui_smoke.cpp` that the created 4-bar clip matches the strip's normalized gain/pan and undoes cleanly.
+- [x] 2.4 Update BOTH `docs/wiki/` and task-based `docs/` (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) with Automation curve editing and Mixer "Create Automation Clip" workflows, using Mermaid diagrams if any diagram is added.
+
+## 3. Mixer Pan Drag, Resets, Badges, `:rmsend`, & Horizontal Scrolling
+
+- [x] 3.1 Add undoable `cmd::RemoveMixerSend` and `:rmsend <insU> <insV|master>` in `src/model/ProjectCommand.h`, `src/model/CommandParser.cpp`, and `src/model/ProjectState.h/.cpp` (recompiling `MixerDag`, restoring default Master route if removing a non-Master route leaves an insert with no audio output, and rejecting removal of an insert's sole Master route), and verify unit tests cover send removal, sidechain removal, sole-Master guard, and undo/redo.
+- [x] 3.2 Add pure C++20 `MixerStripViewport` horizontal scroll helper (`kMinStripWidth`, `visibleStripCount`, `followSelectedStrip`, `scroll`) and update `src/ui/MixerPane.h/.cpp` with horizontal pan bar dragging (coalesced undo transaction), double-click and `Alt+click` resets on fader (`0.0 dB`) and pan (`0.0`), red `REC` arm dot, compact route/send/sidechain badges (`->I5`, `S:2`, `SC`), strip right-click menu (Arm/Disarm, Create Automation Clip, Remove Send), and mouse-wheel/cursor-follow horizontal scrolling; verify unit tests for `MixerStripViewport` and offscreen smoke tests in `tests/test_ui_smoke.cpp`.
+- [x] 3.3 Update BOTH `docs/wiki/` and task-based `docs/` (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) covering `:rmsend`, pan dragging, double-click/`Alt+click` resets, strip badges, and horizontal scrolling.
+
+## 4. Persistent `REC` Toggle Button & Native OS Save/Open Dialogs
+
+- [x] 4.1 Update `src/ui/TransportBar.h/.cpp` to render a persistent clickable `REC` toggle button and armed-insert badge (`ARM:I<n>` / `ARM:--`) with `simulateRecClick()`, and update `ProjectState::applyCommand(cmd::ToggleRecording)` to generate a timestamped WAV path in a recordings directory when none is supplied (and report a clear error if no insert is armed); verify via unit and `tests/test_ui_smoke.cpp` tests.
+- [x] 4.2 Extend `src/ui/IFileDialogBackend.h/.cpp` with non-blocking `saveProjectFile`, `openProjectFile`, and `saveExportWavFile`, extend `cmd::SaveProject`, `cmd::LoadProject`, `cmd::ExportAudio`, `CommandParser.cpp`, `ProjectState.h/.cpp`, and `WorkspaceComponent.h/.cpp` so `:w!` (or `:w` with no current path), `:e` / `:e!`, and `:export` / `:export!` launch native OS Save/Open dialogs while preserving explicit-path commands unchanged; verify with `MockFileDialogBackend` confirm & cancel tests in `tests/test_ui_smoke.cpp` and parser unit tests.
+- [x] 4.3 Update BOTH `docs/wiki/` and task-based `docs/` (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) plus `README.md` links for the persistent `REC` workflow and native Save/Open/Export dialogs.
+
+## 5. Piano Roll Ghost Notes, Velocity Stalk Lane, & CommandBar History
+
+- [x] 5.1 Add `ghostNotesEnabled_` (default `true`) and `cmd::SetGhostNotes` (`:ghost [on|off|toggle]` and Normal-mode `gG`), plus pure C++20 `VelocityLaneGeometry` (`velocityToY`, `yToVelocity`, `hitTestStalk`), `PianoRollClip::setNoteVelocityById`, and undoable `cmd::SetNoteVelocity` across `src/model/PianoRoll.h/.cpp`, `src/model/ProjectCommand.h`, `src/model/CommandParser.cpp`, `src/model/ModalInputRouter.cpp`, and `src/model/ProjectState.h/.cpp`; verify with unit tests covering `gG` / `:ghost`, velocity clamping, hit-testing, and undo/redo.
+- [x] 5.2 Update `src/ui/PianoRollPane.h/.cpp` to render faint non-editable ghost notes from other channels behind active notes and a horizontally aligned bottom Velocity Stalk Lane (`~44 px`, hidden gracefully when pane height `< 140 px`) supporting click/drag velocity edits coalesced into a single undo transaction (`simulateVelocityStalkDrag`); verify offscreen paint and interaction smoke tests in `tests/test_ui_smoke.cpp`.
+- [x] 5.3 Implement bounded (64-entry) CommandBar `Up`/`Down` history with consecutive duplicate suppression and draft preservation in `src/model/ModalInputRouter.h/.cpp` and verify with unit tests covering recall, wrap boundaries, draft restoration, and edit-reset behavior.
+- [x] 5.4 Update BOTH `docs/wiki/` and task-based `docs/` (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) plus `README.md` links for Piano Roll Ghost Notes (`gG` / `:ghost`), Velocity Stalk Lane, and CommandBar `Up`/`Down` history.
+
+## 6. Full System, Regression, & 4-Preset Sanitizer Verification
+
+- [x] 6.1 Run the complete unit, integration, headless UI smoke (`test_ui_smoke`, zero real X11 windows), headless system soak, and golden-render null regression test suites and confirm all tests pass.
+- [x] 6.2 Run the 4-preset sanitizer verification matrix (Debug/Release, ASan+UBSan, TSan, RT-safety / zero audio-thread heap allocations) and confirm zero sanitizer warnings, zero data races, and zero RT allocations.

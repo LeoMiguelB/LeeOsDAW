@@ -330,11 +330,13 @@ struct Redo
 struct SaveProject
 {
     std::string path;
+    bool forceDialog = false;
 };
 
 struct LoadProject
 {
     std::string path;
+    bool forceDialog = false;
 };
 
 // Phase 2: Plugins & FX Chains
@@ -571,6 +573,34 @@ struct SetClipStretch
     float stretchRatio = 1.0f;
     float pitchSemitones = 0.0f;
     double originalBpm = 0.0;
+    bool useCursorClip = false;
+};
+
+struct SetClipRoute
+{
+    uint32_t clipId = 0;
+    int targetInsert = kMasterNodeId;
+    bool useCursorClip = false;
+};
+
+struct SetClipGain
+{
+    uint32_t clipId = 0;
+    float gainDb = 0.0f;
+    bool useCursorClip = false;
+};
+
+struct SetAutomationPoints
+{
+    uint32_t clipId = 0;
+    std::vector<AutomationPoint> points;
+};
+
+struct CreateAutomationClipForStrip
+{
+    int targetNodeId = 1;
+    AutomationTargetKind targetKind = AutomationTargetKind::MixerGainDb;
+    int64_t startTick = -1; // -1 = auto (cursor bar if playlist visible, else Bar 1)
 };
 
 struct MutePlaylistClip
@@ -616,6 +646,12 @@ struct AddMixerSend
     SendTapPoint tapPoint = SendTapPoint::PostFader;
 };
 
+struct RemoveMixerSend
+{
+    int fromNode = 1;
+    int toNode = 0;
+};
+
 struct ArmMixerInsert
 {
     int insertNodeId = 0; // 1..16, or 0 = disarm
@@ -630,6 +666,7 @@ struct ExportAudio
 {
     std::string outputPath;
     ExportFormat format = ExportFormat::Wav32Float;
+    bool forceDialog = false;
 };
 
 struct SetSandboxMode
@@ -809,6 +846,18 @@ struct DeleteClipAtCursor
     int64_t tick = 0;
 };
 
+struct SetGhostNotes
+{
+    CutSelfAction action = CutSelfAction::Toggle;
+};
+
+struct SetNoteVelocity
+{
+    int channel = 0;
+    uint32_t noteId = 0;
+    float velocity = 0.85f;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -876,12 +925,17 @@ using ProjectCommand = std::variant<
     cmd::MovePlaylistClip,
     cmd::AddAutomationClip,
     cmd::SetClipStretch,
+    cmd::SetClipRoute,
+    cmd::SetClipGain,
+    cmd::SetAutomationPoints,
+    cmd::CreateAutomationClipForStrip,
     cmd::MutePlaylistClip,
     cmd::SlicePlaylistClip,
     cmd::ResizePlaylistClip,
     cmd::DeletePlaylistRange,
     cmd::PastePlaylistClips,
     cmd::AddMixerSend,
+    cmd::RemoveMixerSend,
     cmd::ArmMixerInsert,
     cmd::ToggleRecording,
     cmd::ExportAudio,
@@ -912,6 +966,8 @@ using ProjectCommand = std::variant<
     cmd::MovePianoRollNote,
     cmd::NudgePianoRollVelocityRange,
     cmd::DeleteNoteAtCursor,
-    cmd::DeleteClipAtCursor>;
+    cmd::DeleteClipAtCursor,
+    cmd::SetGhostNotes,
+    cmd::SetNoteVelocity>;
 
 } // namespace leeos

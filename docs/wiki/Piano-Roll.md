@@ -92,6 +92,8 @@ Press **`v`** inside the Piano Roll to anchor a time/pitch selection box:
 - **Right-Click Delete:** Right-click anywhere on an existing note to delete it cleanly.
 - **Viewport Scroll & Zoom:** `Wheel` scrolls pitch vertically, `Shift+Wheel` scrolls timeline horizontally, and `Ctrl+Wheel` zooms the horizontal tick window (auto-follows keyboard cursor).
 - **Clickable Bar/Beat Ruler:** Click anywhere on the top bar/beat ruler to seek the playhead immediately (`cmd::SetPlayheadTick`) with zero RT allocations.
+- **Ghost Notes (`gG` / `:ghost`):** Notes from other channels in the active pattern render faintly behind the active channel's grid (non-editable, enabled by default). Toggle with **`gG`** in `NORMAL` mode or `:ghost [on|off|toggle]`.
+- **Bottom Velocity Stalk Lane:** A `44 px` velocity stalk lane aligned with the Piano Roll time viewport sits beneath the grid (auto-hidden when pane height `< 140 px`). Click or drag any stalk vertically to adjust that note's velocity (`0.01..1.0`) as a single coalesced undo transaction.
 
 ---
 

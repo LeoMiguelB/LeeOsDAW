@@ -144,6 +144,18 @@ bool PianoRollClip::moveNoteById(uint32_t id, int64_t newStartTick, int newMidiN
     return true;
 }
 
+bool PianoRollClip::setNoteVelocityById(uint32_t id, float velocity)
+{
+    auto it = std::find_if(notes_.begin(), notes_.end(), [id](const PianoRollNote& n) {
+        return n.id == id;
+    });
+    if (it == notes_.end())
+        return false;
+
+    it->velocity = std::clamp(velocity, 0.01f, 1.0f);
+    return true;
+}
+
 bool PianoRollClip::nudgeVelocityAt(int64_t tick, int midiNote, float deltaVelocity)
 {
     PianoRollNote* note = findNoteAt(tick, midiNote);
@@ -425,6 +437,51 @@ bool PianoRollGridGeometry::hitTestNoteEdge(int px, int noteRightX, int rightEdg
 {
     const int zone = std::max(1, rightEdgePx);
     return px >= noteRightX - zone && px <= noteRightX + 2;
+}
+
+int VelocityLaneGeometry::tickToX(int64_t tick) const noexcept
+{
+    if (visibleTicks <= 0 || width <= 0)
+        return x;
+    const double rel = static_cast<double>(tick - firstVisibleTick) / static_cast<double>(visibleTicks);
+    return x + static_cast<int>(std::llround(rel * static_cast<double>(width)));
+}
+
+int VelocityLaneGeometry::velocityToY(float velocity) const noexcept
+{
+    const float v = std::clamp(velocity, 0.01f, 1.0f);
+    const float usableH = std::max(1.0f, static_cast<float>(height - 6));
+    return (y + height - 3) - static_cast<int>(std::llround(v * usableH));
+}
+
+float VelocityLaneGeometry::yToVelocity(int py) const noexcept
+{
+    const float usableH = std::max(1.0f, static_cast<float>(height - 6));
+    const float norm = static_cast<float>((y + height - 3) - py) / usableH;
+    return std::clamp(norm, 0.01f, 1.0f);
+}
+
+uint32_t VelocityLaneGeometry::hitTestStalk(const std::vector<PianoRollNote>& notes, int px, int hitRadiusPx) const noexcept
+{
+    if (width <= 0 || visibleTicks <= 0)
+        return 0;
+    const int rad = std::max(1, hitRadiusPx);
+    uint32_t bestId = 0;
+    int bestDist = rad + 1;
+    const int64_t endTick = firstVisibleTick + visibleTicks;
+    for (const auto& note : notes)
+    {
+        if (note.startTick < firstVisibleTick || note.startTick >= endTick)
+            continue;
+        const int sx = tickToX(note.startTick);
+        const int dist = std::abs(px - sx);
+        if (dist <= rad && dist < bestDist)
+        {
+            bestDist = dist;
+            bestId = note.id;
+        }
+    }
+    return bestId;
 }
 
 int PianoRollClip::nudgeVelocityRange(int64_t minTick,

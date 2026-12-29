@@ -49,12 +49,21 @@ void PianoRollPane::updateViewState(const ProjectState& state,
 
     const int numCh = state.channelCount();
     channelIndex_ = (numCh > 0) ? std::clamp(cursor_.channel, 0, numCh - 1) : 0;
+    ghostNotesEnabled_ = state.ghostNotesEnabled();
+    ghostNotes_.clear();
     if (numCh > 0)
     {
         const auto& ch = state.channels()[static_cast<std::size_t>(channelIndex_)];
         channelName_ = ch.name;
         notes_ = ch.pianoRoll.notes();
         stepMask_ = ch.stepMask;
+        for (int other = 0; other < numCh; ++other)
+        {
+            if (other == channelIndex_)
+                continue;
+            const auto& otherNotes = state.channels()[static_cast<std::size_t>(other)].pianoRoll.notes();
+            ghostNotes_.insert(ghostNotes_.end(), otherNotes.begin(), otherNotes.end());
+        }
     }
     else
     {
@@ -85,12 +94,38 @@ juce::Rectangle<int> PianoRollPane::rulerBounds() const noexcept
 juce::Rectangle<int> PianoRollPane::keyStripBounds() const noexcept
 {
     auto area = getLocalBounds().withTrimmedTop(kHeaderHeight + kRulerHeight).reduced(4);
+    if (shouldShowVelocityLane())
+        area.removeFromBottom(VelocityLaneGeometry::kDefaultLaneHeight);
     return area.removeFromLeft(kKeyStripWidth);
+}
+
+juce::Rectangle<int> PianoRollPane::velocityLaneBounds() const noexcept
+{
+    if (!shouldShowVelocityLane())
+        return {};
+    auto area = getLocalBounds().reduced(4);
+    auto lane = area.removeFromBottom(VelocityLaneGeometry::kDefaultLaneHeight);
+    lane.removeFromLeft(kKeyStripWidth);
+    return lane;
+}
+
+VelocityLaneGeometry PianoRollPane::currentVelocityLaneGeometry() const noexcept
+{
+    const auto lane = velocityLaneBounds();
+    return VelocityLaneGeometry{
+        lane.getX(),
+        lane.getY(),
+        lane.getWidth(),
+        lane.getHeight(),
+        viewport_.firstVisibleTick,
+        viewport_.visibleTicks};
 }
 
 PianoRollGridGeometry PianoRollPane::currentGridGeometry() const noexcept
 {
     auto gridArea = getLocalBounds().withTrimmedTop(kHeaderHeight + kRulerHeight).reduced(4);
+    if (shouldShowVelocityLane())
+        gridArea.removeFromBottom(VelocityLaneGeometry::kDefaultLaneHeight);
     gridArea.removeFromLeft(kKeyStripWidth);
     return PianoRollGridGeometry{
         gridArea.getX(),
@@ -144,6 +179,8 @@ void PianoRollPane::paint(juce::Graphics& g)
 
     const auto ruler = rulerBounds();
     auto gridArea = bounds.withTrimmedTop(kHeaderHeight + kRulerHeight).reduced(4);
+    if (shouldShowVelocityLane())
+        gridArea.removeFromBottom(VelocityLaneGeometry::kDefaultLaneHeight);
     if (gridArea.getWidth() <= kKeyStripWidth + 8 || gridArea.getHeight() <= 16)
         return;
 
@@ -238,6 +275,30 @@ void PianoRollPane::paint(juce::Graphics& g)
 
             g.setColour(theme::kVisualFill);
             g.fillRect(x0, y0, std::max(4.0f, x1 - x0), std::max(4.0f, y1 - y0));
+        }
+    }
+
+    // Draw non-editable ghost notes from other channels behind active notes
+    if (ghostNotesEnabled_)
+    {
+        for (const auto& gn : ghostNotes_)
+        {
+            if (gn.midiNote < baseNote || gn.midiNote >= baseNote + visNotes)
+                continue;
+            if (gn.startTick + gn.durationTicks <= firstTick || gn.startTick >= endTick)
+                continue;
+            const int row = baseNote + visNotes - 1 - gn.midiNote;
+            const int64_t drawStart = std::max(firstTick, gn.startTick);
+            const int64_t drawEnd = std::min(endTick, gn.startTick + gn.durationTicks);
+            const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(drawStart - firstTick) * pxPerTick;
+            const float w = std::max(4.0f, static_cast<float>(drawEnd - drawStart) * pxPerTick - 1.0f);
+            const float y = static_cast<float>(gridArea.getY()) + static_cast<float>(row) * rowH + 1.0f;
+            const float h = std::max(3.0f, rowH - 2.0f);
+
+            g.setColour(theme::kTextMuted.withAlpha(0.18f));
+            g.fillRoundedRectangle(x, y, w, h, 2.0f);
+            g.setColour(theme::kTextMuted.withAlpha(0.32f));
+            g.drawRoundedRectangle(x, y, w, h, 2.0f, 1.0f);
         }
     }
 
@@ -341,6 +402,33 @@ void PianoRollPane::paint(juce::Graphics& g)
         }
     }
 
+    // Draw velocity stalk lane
+    if (shouldShowVelocityLane())
+    {
+        const auto vLane = velocityLaneBounds();
+        const auto vGeom = currentVelocityLaneGeometry();
+        g.setColour(juce::Colour(0xff141722));
+        g.fillRect(vLane);
+        g.setColour(theme::kBorderUnfocused);
+        g.drawHorizontalLine(vLane.getY(), static_cast<float>(vLane.getX() - kKeyStripWidth), static_cast<float>(vLane.getRight()));
+        g.setColour(theme::kTextMuted);
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText("VEL", vLane.getX() - kKeyStripWidth, vLane.getY(), kKeyStripWidth - 4, vLane.getHeight(),
+                   juce::Justification::centredRight);
+
+        for (const auto& n : notes_)
+        {
+            if (n.startTick < firstTick || n.startTick >= endTick)
+                continue;
+            const int sx = vGeom.tickToX(n.startTick);
+            const int topY = vGeom.velocityToY(n.velocity);
+            const int botY = vLane.getBottom() - 3;
+            g.setColour(n.isSlide ? theme::kModePalette : theme::kStepActive);
+            g.fillRect(sx - 1, topY, 3, std::max(2, botY - topY));
+            g.fillEllipse(static_cast<float>(sx - 3), static_cast<float>(topY - 3), 6.0f, 6.0f);
+        }
+    }
+
     // Pane border
     g.setColour(focused_ ? theme::kBorderFocused : theme::kBorderUnfocused);
     g.drawRect(bounds, focused_ ? 2 : 1);
@@ -373,6 +461,23 @@ void PianoRollPane::mouseDown(const juce::MouseEvent& e)
                 geom.visibleNotes - 1);
             const int midiNote = std::clamp(geom.baseMidiNote + (geom.visibleNotes - 1 - row), 0, 127);
             simulateKeyStripClick(midiNote);
+        }
+        return;
+    }
+
+    if (shouldShowVelocityLane() && velocityLaneBounds().contains(e.getPosition()))
+    {
+        const auto vGeom = currentVelocityLaneGeometry();
+        const uint32_t hitId = vGeom.hitTestStalk(notes_, e.x, 6);
+        if (hitId != 0)
+        {
+            dragMode_ = DragMode::Velocity;
+            draggingNoteId_ = hitId;
+            if (dispatchCommand_)
+            {
+                dispatchCommand_(cmd::BeginUndoTransaction{});
+                dispatchCommand_(cmd::SetNoteVelocity{channelIndex_, hitId, vGeom.yToVelocity(e.y)});
+            }
         }
         return;
     }
@@ -427,6 +532,13 @@ void PianoRollPane::mouseDown(const juce::MouseEvent& e)
 
 void PianoRollPane::mouseDrag(const juce::MouseEvent& e)
 {
+    if (dragMode_ == DragMode::Velocity && draggingNoteId_ != 0)
+    {
+        const auto vGeom = currentVelocityLaneGeometry();
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetNoteVelocity{channelIndex_, draggingNoteId_, vGeom.yToVelocity(e.y)});
+        return;
+    }
     if (dragMode_ == DragMode::None || draggingNoteId_ == 0)
         return;
     if (!dragMoved_ && e.getPosition().getDistanceFrom(dragPressPos_) < 4)
@@ -458,6 +570,15 @@ void PianoRollPane::mouseDrag(const juce::MouseEvent& e)
 
 void PianoRollPane::mouseUp(const juce::MouseEvent&)
 {
+    if (dragMode_ == DragMode::Velocity)
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::CommitUndoTransaction{});
+        dragMode_ = DragMode::None;
+        draggingNoteId_ = 0;
+        repaint();
+        return;
+    }
     if (dragMode_ == DragMode::Move && dragMoved_)
     {
         if (dragPreviewStartTick_ != dragOrigStartTick_ || dragPreviewMidiNote_ != dragOrigMidiNote_)
@@ -499,6 +620,16 @@ void PianoRollPane::simulateWheelScroll(float deltaY, bool shift, bool ctrl)
         viewport_.scrollPitch(deltaY > 0.0f ? 2 : -2);
     }
     repaint();
+}
+
+void PianoRollPane::simulateVelocityStalkDrag(uint32_t noteId, const std::vector<float>& velocities)
+{
+    if (velocities.empty() || !dispatchCommand_)
+        return;
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    for (float v : velocities)
+        dispatchCommand_(cmd::SetNoteVelocity{channelIndex_, noteId, std::clamp(v, 0.01f, 1.0f)});
+    dispatchCommand_(cmd::CommitUndoTransaction{});
 }
 
 void PianoRollPane::simulateRulerClick(int64_t tick)

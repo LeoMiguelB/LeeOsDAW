@@ -44,6 +44,8 @@ void MixerPane::updateViewState(const ProjectState& state,
 {
     const auto& nodes = state.mixerNodes();
     const auto& fxSlots = state.mixerFxSlots();
+    const auto& edges = state.mixerEdges();
+    const int armedIns = state.armedInsert();
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
         auto& s = strips_[static_cast<size_t>(i)];
@@ -52,8 +54,35 @@ void MixerPane::updateViewState(const ProjectState& state,
         s.pan = nodes[static_cast<size_t>(i)].pan;
         s.mute = nodes[static_cast<size_t>(i)].mute;
         s.solo = nodes[static_cast<size_t>(i)].solo;
+        s.armed = (i > 0 && i == armedIns);
         s.peakL = telemetry.peakLeft[static_cast<size_t>(i)].load(std::memory_order_relaxed);
         s.peakR = telemetry.peakRight[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        s.primaryRouteTarget = kMasterNodeId;
+        s.sendCount = 0;
+        s.hasSidechainOut = false;
+        s.hasSidechainIn = false;
+        s.outgoingSendTargets.clear();
+        for (const auto& e : edges)
+        {
+            if (e.fromNode == i)
+            {
+                if (e.tapPoint == SendTapPoint::Sidechain)
+                    s.hasSidechainOut = true;
+                else
+                {
+                    if (e.toNode != kMasterNodeId)
+                    {
+                        if (s.sendCount == 0)
+                            s.primaryRouteTarget = e.toNode;
+                        ++s.sendCount;
+                    }
+                }
+                if (std::find(s.outgoingSendTargets.begin(), s.outgoingSendTargets.end(), e.toNode) == s.outgoingSendTargets.end())
+                    s.outgoingSendTargets.push_back(e.toNode);
+            }
+            if (e.toNode == i && e.tapPoint == SendTapPoint::Sidechain)
+                s.hasSidechainIn = true;
+        }
         s.fxCount = static_cast<int>(fxSlots[static_cast<size_t>(i)].size());
         s.hasCrashedFx = false;
         s.fx.fill(FxSlotSnapshot{});
@@ -72,7 +101,12 @@ void MixerPane::updateViewState(const ProjectState& state,
 
     isFocused_ = (router.focusedPane() == FocusedPane::Mixer);
     cursor_ = router.cursor();
+    const int prevSelected = selectedStrip_;
     selectedStrip_ = std::clamp(cursor_.mixerStrip, 0, kNumMixerNodes - 1);
+    if (selectedStrip_ != prevSelected)
+        stripViewport_.followSelectedStrip(selectedStrip_, stripsAreaWidth());
+    else
+        stripViewport_.clamp(stripsAreaWidth());
     repaint();
 }
 
@@ -123,6 +157,39 @@ void MixerPane::simulateFaderDragSequence(int stripIndex, const std::vector<floa
     dispatchCommand_(cmd::CommitUndoTransaction{});
 }
 
+void MixerPane::simulatePanDragSequence(int stripIndex, const std::vector<float>& pans)
+{
+    if (pans.empty() || !dispatchCommand_)
+        return;
+    const int clampedStrip = std::clamp(stripIndex, 0, kNumMixerNodes - 1);
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    for (float p : pans)
+        dispatchCommand_(cmd::SetPan{targetForStrip(clampedStrip), std::clamp(p, -1.0f, 1.0f)});
+    dispatchCommand_(cmd::CommitUndoTransaction{});
+}
+
+void MixerPane::simulateFaderReset(int stripIndex)
+{
+    const int clampedStrip = std::clamp(stripIndex, 0, kNumMixerNodes - 1);
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::SetFaderDb{targetForStrip(clampedStrip), 0.0f});
+}
+
+void MixerPane::simulatePanReset(int stripIndex)
+{
+    const int clampedStrip = std::clamp(stripIndex, 0, kNumMixerNodes - 1);
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::SetPan{targetForStrip(clampedStrip), 0.0f});
+}
+
+void MixerPane::simulateStripWheelScroll(float deltaY)
+{
+    if (std::abs(deltaY) < 1e-4f)
+        return;
+    stripViewport_.scroll(deltaY > 0.0f ? -1 : 1, stripsAreaWidth());
+    repaint();
+}
+
 void MixerPane::simulateFxSlotClick(int slot)
 {
     const int clampedSlot = std::clamp(slot, 0, kMaxFxSlotsPerInsert - 1);
@@ -150,16 +217,20 @@ void MixerPane::simulateFxBypassClick(int slot)
 juce::Rectangle<int> MixerPane::stripBounds(int stripIndex) const noexcept
 {
     const int margin = 6;
-    const int availW = std::max(kNumMixerNodes * 24, stripsAreaWidth() - margin * 2);
-    const float w = static_cast<float>(availW) / static_cast<float>(kNumMixerNodes);
-    const int x = margin + static_cast<int>(static_cast<float>(stripIndex) * w);
+    const int availW = std::max(MixerStripViewport::kMinStripWidth, stripsAreaWidth() - margin * 2);
+    const int visCount = stripViewport_.visibleStripCount(stripsAreaWidth());
+    const int localIdx = stripIndex - stripViewport_.firstVisibleStrip;
+    if (localIdx < 0 || localIdx >= visCount)
+        return {-1000, -1000, 0, 0};
+    const float w = static_cast<float>(availW) / static_cast<float>(visCount);
+    const int x = margin + static_cast<int>(static_cast<float>(localIdx) * w);
     return {x, kHeaderHeight + 6, std::max(18, static_cast<int>(w) - 3), getHeight() - kHeaderHeight - 12};
 }
 
 juce::Rectangle<int> MixerPane::faderTrackBounds(int stripIndex) const noexcept
 {
     const auto r = stripBounds(stripIndex);
-    return {r.getX() + 4, r.getY() + 26, r.getWidth() - 8, std::max(24, r.getHeight() - 78)};
+    return {r.getX() + 4, r.getY() + 26, r.getWidth() - 8, std::max(24, r.getHeight() - 92)};
 }
 
 juce::Rectangle<int> MixerPane::muteButtonBounds(int stripIndex) const noexcept
@@ -173,6 +244,21 @@ juce::Rectangle<int> MixerPane::soloButtonBounds(int stripIndex) const noexcept
     const auto r = stripBounds(stripIndex);
     const int halfW = std::max(10, (r.getWidth() - 6) / 2);
     return {r.getX() + 4 + halfW, r.getBottom() - 44, halfW, 18};
+}
+
+juce::Rectangle<int> MixerPane::panBarBounds(int stripIndex) const noexcept
+{
+    const auto r = stripBounds(stripIndex);
+    return {r.getX() + 4, r.getBottom() - 20, std::max(8, r.getWidth() - 8), 12};
+}
+
+float MixerPane::panFromX(int stripIndex, int x) const noexcept
+{
+    const auto bar = panBarBounds(stripIndex);
+    const float norm = std::clamp(
+        static_cast<float>(x - bar.getX()) / static_cast<float>(std::max(1, bar.getWidth())),
+        0.0f, 1.0f);
+    return norm * 2.0f - 1.0f;
 }
 
 float MixerPane::gainDbFromY(int stripIndex, int y) const noexcept
@@ -208,7 +294,9 @@ void MixerPane::paint(juce::Graphics& g)
                    juce::Justification::centredRight, true);
     }
 
-    for (int i = 0; i < kNumMixerNodes; ++i)
+    const int visCount = stripViewport_.visibleStripCount(stripsAreaWidth());
+    const int endStrip = std::min(kNumMixerNodes, stripViewport_.firstVisibleStrip + visCount);
+    for (int i = stripViewport_.firstVisibleStrip; i < endStrip; ++i)
     {
         const auto& s = strips_[static_cast<size_t>(i)];
         const auto r = stripBounds(i);
@@ -222,6 +310,12 @@ void MixerPane::paint(juce::Graphics& g)
         g.setColour(s.hasCrashedFx ? theme::kError : (i == 0 ? theme::kAccent : theme::kTextPrimary));
         g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
         g.drawText(label, r.getX(), r.getY() + 4, r.getWidth(), 18, juce::Justification::centred);
+
+        if (s.armed)
+        {
+            g.setColour(theme::kError);
+            g.fillEllipse(static_cast<float>(r.getRight() - 10), static_cast<float>(r.getY() + 5), 6.0f, 6.0f);
+        }
 
         const auto track = faderTrackBounds(i);
         g.setColour(theme::kBgWindow);
@@ -248,6 +342,20 @@ void MixerPane::paint(juce::Graphics& g)
         g.setColour(theme::kTextPrimary);
         g.fillRoundedRectangle(static_cast<float>(track.getX()), static_cast<float>(thumbY - 3),
                                static_cast<float>(track.getWidth()), 6.0f, 2.0f);
+
+        juce::String badge;
+        if (s.sendCount > 0)
+            badge = "S:" + juce::String(s.sendCount);
+        else if (s.primaryRouteTarget > 0)
+            badge = "->I" + juce::String(s.primaryRouteTarget);
+        if (s.hasSidechainOut || s.hasSidechainIn)
+            badge = badge.isEmpty() ? "SC" : (badge + " SC");
+        if (badge.isNotEmpty())
+        {
+            g.setColour(theme::kAccent);
+            g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+            g.drawText(badge, r.getX() + 1, r.getBottom() - 60, r.getWidth() - 2, 13, juce::Justification::centred, true);
+        }
 
         const auto mRect = muteButtonBounds(i);
         g.setColour(s.mute ? theme::kError : theme::kBgControl);
@@ -354,10 +462,48 @@ void MixerPane::paint(juce::Graphics& g)
     g.drawRect(getLocalBounds(), isFocused_ ? 2 : 1);
 }
 
+void MixerPane::showStripMenu(int stripIndex)
+{
+    const auto& s = strips_[static_cast<size_t>(stripIndex)];
+    juce::PopupMenu menu;
+    if (stripIndex > 0)
+        menu.addItem(1, s.armed ? "Disarm Recording" : "Arm for Recording");
+    menu.addItem(2, "Create Automation Clip (Gain)");
+    menu.addItem(3, "Create Automation Clip (Pan)");
+
+    if (!s.outgoingSendTargets.empty())
+    {
+        juce::PopupMenu rmMenu;
+        for (int dst : s.outgoingSendTargets)
+        {
+            const juce::String label = (dst == kMasterNodeId) ? "Master" : ("Insert " + juce::String(dst));
+            rmMenu.addItem(100 + dst, label);
+        }
+        menu.addSubMenu("Remove Send", rmMenu);
+    }
+
+    const bool nextArmed = !s.armed;
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+        [dispatch = dispatchCommand_, stripIndex, nextArmed](int result)
+        {
+            if (!dispatch || result == 0)
+                return;
+            if (result == 1 && stripIndex > 0)
+                dispatch(cmd::ArmMixerInsert{nextArmed ? stripIndex : 0});
+            else if (result == 2)
+                dispatch(cmd::CreateAutomationClipForStrip{stripIndex, AutomationTargetKind::MixerGainDb, -1});
+            else if (result == 3)
+                dispatch(cmd::CreateAutomationClipForStrip{stripIndex, AutomationTargetKind::MixerPan, -1});
+            else if (result >= 100 && result <= 100 + kNumMixerInserts)
+                dispatch(cmd::RemoveMixerSend{stripIndex, result - 100});
+        });
+}
+
 void MixerPane::mouseDown(const juce::MouseEvent& event)
 {
     const auto pos = event.getPosition();
     draggingStrip_ = -1;
+    dragTarget_ = DragTarget::None;
 
     // Check 8-slot FX inspector first
     const auto fx = fxInspectorLayout();
@@ -400,10 +546,20 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
         }
     }
 
-    for (int i = 0; i < kNumMixerNodes; ++i)
+    const int visCount = stripViewport_.visibleStripCount(stripsAreaWidth());
+    const int endStrip = std::min(kNumMixerNodes, stripViewport_.firstVisibleStrip + visCount);
+    for (int i = stripViewport_.firstVisibleStrip; i < endStrip; ++i)
     {
         if (!stripBounds(i).contains(pos))
             continue;
+
+        if (event.mods.isRightButtonDown())
+        {
+            if (onSyncFocus_)
+                onSyncFocus_(FocusedPane::Mixer, CursorPos{cursor_.channel, cursor_.step, i});
+            showStripMenu(i);
+            return;
+        }
 
         if (muteButtonBounds(i).contains(pos))
         {
@@ -423,9 +579,33 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
             return;
         }
 
+        if (panBarBounds(i).contains(pos))
+        {
+            if (event.mods.isAltDown() || event.getNumberOfClicks() >= 2)
+            {
+                simulatePanReset(i);
+                return;
+            }
+            draggingStrip_ = i;
+            dragTarget_ = DragTarget::Pan;
+            if (dispatchCommand_)
+                dispatchCommand_(cmd::BeginUndoTransaction{});
+            if (onSyncFocus_)
+                onSyncFocus_(FocusedPane::Mixer, CursorPos{cursor_.channel, cursor_.step, i});
+            if (dispatchCommand_)
+                dispatchCommand_(cmd::SetPan{targetForStrip(i), panFromX(i, pos.x)});
+            return;
+        }
+
         if (faderTrackBounds(i).contains(pos))
         {
+            if (event.mods.isAltDown() || event.getNumberOfClicks() >= 2)
+            {
+                simulateFaderReset(i);
+                return;
+            }
             draggingStrip_ = i;
+            dragTarget_ = DragTarget::Fader;
             if (dispatchCommand_)
                 dispatchCommand_(cmd::BeginUndoTransaction{});
             simulateFaderDrag(i, gainDbFromY(i, pos.y));
@@ -446,6 +626,13 @@ void MixerPane::mouseDrag(const juce::MouseEvent& event)
     if (draggingStrip_ < 0)
         return;
 
+    if (dragTarget_ == DragTarget::Pan)
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetPan{targetForStrip(draggingStrip_), panFromX(draggingStrip_, event.getPosition().x)});
+        return;
+    }
+
     simulateFaderDrag(draggingStrip_, gainDbFromY(draggingStrip_, event.getPosition().y));
 }
 
@@ -454,6 +641,12 @@ void MixerPane::mouseUp(const juce::MouseEvent&)
     if (draggingStrip_ >= 0 && dispatchCommand_)
         dispatchCommand_(cmd::CommitUndoTransaction{});
     draggingStrip_ = -1;
+    dragTarget_ = DragTarget::None;
+}
+
+void MixerPane::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+{
+    simulateStripWheelScroll(wheel.deltaY);
 }
 
 } // namespace leeos

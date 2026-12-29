@@ -85,6 +85,31 @@ struct AutomationPoint
     float value = 0.0f;     // normalized [0.0, 1.0]
 };
 
+struct AutomationPixelPoint
+{
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct AutomationClipGeometry
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    float padY = 5.0f;
+    int64_t clipDurationTicks = kTicksPerBar;
+
+    AutomationPixelPoint pointToPixel(const AutomationPoint& pt) const noexcept;
+    AutomationPoint pixelToPoint(float px, float py) const noexcept;
+    int hitTestPoint(const std::vector<AutomationPoint>& points, float px, float py, float radiusPx = 7.0f) const noexcept;
+
+    static std::vector<AutomationPoint> normalizePoints(std::vector<AutomationPoint> points, int64_t clipDurationTicks);
+    static std::vector<AutomationPoint> insertAutomationPoint(const std::vector<AutomationPoint>& points, AutomationPoint newPt, int64_t clipDurationTicks);
+    static std::vector<AutomationPoint> moveAutomationPoint(const std::vector<AutomationPoint>& points, int index, int64_t newTickOffset, float newValue, int64_t clipDurationTicks);
+    static std::vector<AutomationPoint> deleteAutomationPoint(const std::vector<AutomationPoint>& points, int index, int64_t clipDurationTicks);
+};
+
 struct PlaylistClip
 {
     uint32_t id = 0;

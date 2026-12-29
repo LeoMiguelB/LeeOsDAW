@@ -82,13 +82,26 @@ void PlaylistPane::paint(juce::Graphics& g)
     g.setColour(focused_ ? theme::kBorderFocused : theme::kTextMuted);
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
     const juce::String modeTag = (transportMode_ == TransportMode::Song) ? "[SONG]" : "[PAT]";
-    g.drawText("PLAYLIST  " + modeTag + "  Pat " + juce::String(activePatternIndex_ + 1)
-                   + "  (" + juce::String(static_cast<int>(clips_.size())) + " clips)  "
-                   + "Bars " + juce::String(viewport_.firstVisibleBar + 1) + "-"
-                   + juce::String(viewport_.firstVisibleBar + viewport_.visibleBars)
-                   + " [" + juce::String(viewport_.visibleBars) + "b]",
+    juce::String headerText = "PLAYLIST  " + modeTag + "  Pat " + juce::String(activePatternIndex_ + 1)
+                            + "  (" + juce::String(static_cast<int>(clips_.size())) + " clips)  "
+                            + "Bars " + juce::String(viewport_.firstVisibleBar + 1) + "-"
+                            + juce::String(viewport_.firstVisibleBar + viewport_.visibleBars)
+                            + " [" + juce::String(viewport_.visibleBars) + "b]";
+    for (const auto& c : clips_)
+    {
+        if (c.trackIndex == cursor_.playlistTrack
+            && cursor_.playlistTick >= c.startTick
+            && cursor_.playlistTick < c.startTick + c.durationTicks)
+        {
+            const auto info = formatClipHeaderInfo(c);
+            if (info.isNotEmpty())
+                headerText += "  |  " + info;
+            break;
+        }
+    }
+    g.drawText(headerText,
                header.reduced(8, 0),
-               juce::Justification::centredLeft);
+               juce::Justification::centredLeft, true);
 
     const auto ruler = rulerBounds();
     auto gridArea = bounds.withTrimmedTop(kHeaderHeight + kRulerHeight).reduced(4);
@@ -218,15 +231,50 @@ void PlaylistPane::paint(juce::Graphics& g)
             }
         }
 
+        if (c.kind == PlaylistClipKind::Automation && !c.autoPoints.empty() && w >= 12.0f && h >= 10.0f)
+        {
+            const AutomationClipGeometry ageom{x, y, w, h, 4.0f, std::max<int64_t>(1, c.durationTicks)};
+            juce::Path envPath;
+            for (size_t pi = 0; pi < c.autoPoints.size(); ++pi)
+            {
+                const auto pp = ageom.pointToPixel(c.autoPoints[pi]);
+                if (pi == 0)
+                    envPath.startNewSubPath(pp.x, pp.y);
+                else
+                    envPath.lineTo(pp.x, pp.y);
+            }
+            g.setColour(theme::kTextPrimary.withAlpha(c.muted ? 0.35f : 0.9f));
+            g.strokePath(envPath, juce::PathStrokeType(1.8f));
+            for (const auto& pt : c.autoPoints)
+            {
+                const auto pp = ageom.pointToPixel(pt);
+                g.setColour(theme::kBgWindow);
+                g.fillEllipse(pp.x - 3.5f, pp.y - 3.5f, 7.0f, 7.0f);
+                g.setColour(theme::kCursorBorder);
+                g.drawEllipse(pp.x - 3.5f, pp.y - 3.5f, 7.0f, 7.0f, 1.3f);
+            }
+        }
+
         g.setColour(theme::kTextPrimary);
         g.setFont(juce::FontOptions(10.5f));
-        juce::String text = c.label.empty()
-            ? (c.kind == PlaylistClipKind::Pattern ? ("Pat " + juce::String(c.patternIndex + 1)) : "Clip")
-            : juce::String(c.label);
+        juce::String text;
+        if (c.kind == PlaylistClipKind::Audio)
+        {
+            const juce::String baseName = c.label.empty() ? "Audio" : juce::String(c.label);
+            text = formatAudioClipBadge(c) + " " + baseName;
+        }
+        else if (c.kind == PlaylistClipKind::Pattern)
+        {
+            text = c.label.empty() ? ("Pat " + juce::String(c.patternIndex + 1)) : juce::String(c.label);
+        }
+        else
+        {
+            text = c.label.empty() ? "Auto" : juce::String(c.label);
+        }
         if (c.pendingDecode)
             text = "[Loading...] " + text;
         g.drawText(text, static_cast<int>(x) + 4, static_cast<int>(y), static_cast<int>(w) - 6, static_cast<int>(h),
-                   juce::Justification::centredLeft, true);
+                   c.kind == PlaylistClipKind::Automation ? juce::Justification::topLeft : juce::Justification::centredLeft, true);
     }
 
     // Drop ghost preview (external OS or internal Browser drag)
@@ -330,9 +378,155 @@ void PlaylistPane::updateDropPreview(int x, int y, int fileCount)
     repaint();
 }
 
+juce::String PlaylistPane::formatAudioClipBadge(const PlaylistClip& clip)
+{
+    const juce::String routeTag = (clip.targetInsert == kMasterNodeId)
+        ? "M"
+        : ("I" + juce::String(clip.targetInsert));
+    return "#" + juce::String(clip.id) + " [" + routeTag + "]";
+}
+
+juce::String PlaylistPane::formatClipHeaderInfo(const PlaylistClip& clip)
+{
+    if (clip.kind == PlaylistClipKind::Audio)
+    {
+        juce::String s = "#" + juce::String(clip.id) + " | "
+            + ((clip.targetInsert == kMasterNodeId) ? "M" : ("I" + juce::String(clip.targetInsert)));
+        if (std::abs(clip.gainDb) > 0.05f)
+            s += " | " + juce::String(clip.gainDb, 1) + " dB";
+        if (clip.stretchEnabled)
+        {
+            s += " | ST " + juce::String(clip.stretchRatio, 2) + "x";
+            if (std::abs(clip.pitchSemitones) > 0.05f)
+                s += " " + juce::String(clip.pitchSemitones >= 0.0f ? "+" : "") + juce::String(clip.pitchSemitones, 1) + "st";
+        }
+        return s;
+    }
+    if (clip.kind == PlaylistClipKind::Automation)
+    {
+        return "#" + juce::String(clip.id) + " | AUTO (" + juce::String(static_cast<int>(clip.autoPoints.size())) + " pts)";
+    }
+    return "#" + juce::String(clip.id) + " | Pat " + juce::String(clip.patternIndex + 1);
+}
+
+AutomationClipGeometry PlaylistPane::automationGeometryForClip(const PlaylistClip& clip) const noexcept
+{
+    const auto geom = currentGridGeometry();
+    const int64_t baseTick = static_cast<int64_t>(viewport_.firstVisibleBar) * kTicksPerBar;
+    const int64_t visibleTicks = static_cast<int64_t>(viewport_.visibleBars) * kTicksPerBar;
+    const float pxPerTick = static_cast<float>(geom.width) / static_cast<float>(std::max<int64_t>(1, visibleTicks));
+    const float rowH = static_cast<float>(geom.height) / static_cast<float>(std::max(1, viewport_.visibleTracks));
+    const float x = static_cast<float>(geom.x) + static_cast<float>(clip.startTick - baseTick) * pxPerTick;
+    const float w = std::max(8.0f, static_cast<float>(clip.durationTicks) * pxPerTick - 2.0f);
+    const float y = static_cast<float>(geom.y) + static_cast<float>(clip.trackIndex - viewport_.firstVisibleTrack) * rowH + 2.0f;
+    const float h = std::max(6.0f, rowH - 4.0f);
+    return AutomationClipGeometry{x, y, w, h, 4.0f, std::max<int64_t>(1, clip.durationTicks)};
+}
+
+void PlaylistPane::showAudioClipMenu(const PlaylistClip& clip)
+{
+    juce::PopupMenu routeMenu;
+    routeMenu.addItem(100, "Master", true, clip.targetInsert == kMasterNodeId);
+    for (int ins = 1; ins <= kNumMixerInserts; ++ins)
+        routeMenu.addItem(100 + ins, "Insert " + juce::String(ins), true, clip.targetInsert == ins);
+
+    juce::PopupMenu gainMenu;
+    gainMenu.addItem(201, "+6 dB");
+    gainMenu.addItem(202, "+3 dB");
+    gainMenu.addItem(203, "0 dB (Reset)");
+    gainMenu.addItem(204, "-3 dB");
+    gainMenu.addItem(205, "-6 dB");
+    gainMenu.addItem(206, "-12 dB");
+
+    juce::PopupMenu menu;
+    menu.addSubMenu("Route to", routeMenu);
+    menu.addSubMenu("Gain", gainMenu);
+    menu.addItem(301, clip.stretchEnabled ? "Disable Stretch" : "Enable Stretch");
+    menu.addItem(302, clip.muted ? "Unmute Clip" : "Mute Clip");
+    menu.addItem(303, "Delete Clip");
+
+    const uint32_t clipId = clip.id;
+    const int trk = clip.trackIndex;
+    const int64_t startTick = clip.startTick;
+    const bool stretchNext = !clip.stretchEnabled;
+    const float ratio = clip.stretchRatio;
+    const float semi = clip.pitchSemitones;
+    const double origBpm = clip.originalBpm;
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+        [dispatch = dispatchCommand_, clipId, trk, startTick, stretchNext, ratio, semi, origBpm](int result)
+        {
+            if (!dispatch || result == 0)
+                return;
+            if (result >= 100 && result <= 100 + kNumMixerInserts)
+                dispatch(cmd::SetClipRoute{clipId, result - 100, false});
+            else if (result == 201) dispatch(cmd::SetClipGain{clipId, 6.0f, false});
+            else if (result == 202) dispatch(cmd::SetClipGain{clipId, 3.0f, false});
+            else if (result == 203) dispatch(cmd::SetClipGain{clipId, 0.0f, false});
+            else if (result == 204) dispatch(cmd::SetClipGain{clipId, -3.0f, false});
+            else if (result == 205) dispatch(cmd::SetClipGain{clipId, -6.0f, false});
+            else if (result == 206) dispatch(cmd::SetClipGain{clipId, -12.0f, false});
+            else if (result == 301) dispatch(cmd::SetClipStretch{clipId, stretchNext, ratio, semi, origBpm, false});
+            else if (result == 302) dispatch(cmd::MutePlaylistClip{trk, startTick});
+            else if (result == 303) dispatch(cmd::DeleteClipAtCursor{trk, startTick});
+        });
+}
+
+void PlaylistPane::simulateAutomationInsertPoint(uint32_t clipId, int64_t tickOffset, float value)
+{
+    for (const auto& c : clips_)
+    {
+        if (c.id == clipId && c.kind == PlaylistClipKind::Automation)
+        {
+            auto next = AutomationClipGeometry::insertAutomationPoint(
+                c.autoPoints, AutomationPoint{tickOffset, value}, c.durationTicks);
+            if (dispatchCommand_)
+                dispatchCommand_(cmd::SetAutomationPoints{clipId, std::move(next)});
+            return;
+        }
+    }
+}
+
+void PlaylistPane::simulateAutomationDragSequence(uint32_t clipId, int pointIndex, const std::vector<AutomationPoint>& steps)
+{
+    if (steps.empty() || !dispatchCommand_)
+        return;
+    for (const auto& c : clips_)
+    {
+        if (c.id == clipId && c.kind == PlaylistClipKind::Automation)
+        {
+            auto pts = c.autoPoints;
+            dispatchCommand_(cmd::BeginUndoTransaction{});
+            for (const auto& st : steps)
+            {
+                pts = AutomationClipGeometry::moveAutomationPoint(pts, pointIndex, st.tickOffset, st.value, c.durationTicks);
+                dispatchCommand_(cmd::SetAutomationPoints{clipId, pts});
+            }
+            dispatchCommand_(cmd::CommitUndoTransaction{});
+            return;
+        }
+    }
+}
+
+void PlaylistPane::simulateAutomationDeletePoint(uint32_t clipId, int pointIndex)
+{
+    for (const auto& c : clips_)
+    {
+        if (c.id == clipId && c.kind == PlaylistClipKind::Automation)
+        {
+            auto next = AutomationClipGeometry::deleteAutomationPoint(c.autoPoints, pointIndex, c.durationTicks);
+            if (dispatchCommand_)
+                dispatchCommand_(cmd::SetAutomationPoints{clipId, std::move(next)});
+            return;
+        }
+    }
+}
+
 void PlaylistPane::mouseDown(const juce::MouseEvent& e)
 {
     draggingClipId_ = 0;
+    draggingAutoClipId_ = 0;
+    draggingAutoPointIdx_ = -1;
     dragMoved_ = false;
 
     if (rulerBounds().contains(e.getPosition()))
@@ -360,6 +554,44 @@ void PlaylistPane::mouseDown(const juce::MouseEvent& e)
 
     if (hit != nullptr)
     {
+        if (e.mods.isRightButtonDown())
+        {
+            if (hit->kind == PlaylistClipKind::Audio)
+            {
+                showAudioClipMenu(*hit);
+                return;
+            }
+            if (hit->kind == PlaylistClipKind::Automation)
+            {
+                const auto ageom = automationGeometryForClip(*hit);
+                const int ptIdx = ageom.hitTestPoint(hit->autoPoints, static_cast<float>(e.x), static_cast<float>(e.y), 8.0f);
+                if (ptIdx > 0 && ptIdx < static_cast<int>(hit->autoPoints.size()) - 1)
+                {
+                    simulateAutomationDeletePoint(hit->id, ptIdx);
+                }
+                else if (ptIdx == -1)
+                {
+                    const auto np = ageom.pixelToPoint(static_cast<float>(e.x), static_cast<float>(e.y));
+                    simulateAutomationInsertPoint(hit->id, np.tickOffset, np.value);
+                }
+                return;
+            }
+        }
+
+        if (hit->kind == PlaylistClipKind::Automation && !e.mods.isRightButtonDown())
+        {
+            const auto ageom = automationGeometryForClip(*hit);
+            const int ptIdx = ageom.hitTestPoint(hit->autoPoints, static_cast<float>(e.x), static_cast<float>(e.y), 8.0f);
+            if (ptIdx >= 0)
+            {
+                draggingAutoClipId_ = hit->id;
+                draggingAutoPointIdx_ = ptIdx;
+                if (dispatchCommand_)
+                    dispatchCommand_(cmd::BeginUndoTransaction{});
+                return;
+            }
+        }
+
         draggingClipId_ = hit->id;
         dragOrigTrack_ = hit->trackIndex;
         dragOrigTick_ = hit->startTick;
@@ -382,6 +614,24 @@ void PlaylistPane::mouseDown(const juce::MouseEvent& e)
 
 void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
 {
+    if (draggingAutoClipId_ != 0 && draggingAutoPointIdx_ >= 0)
+    {
+        for (const auto& c : clips_)
+        {
+            if (c.id == draggingAutoClipId_ && c.kind == PlaylistClipKind::Automation)
+            {
+                const auto ageom = automationGeometryForClip(c);
+                const auto np = ageom.pixelToPoint(static_cast<float>(e.x), static_cast<float>(e.y));
+                auto next = AutomationClipGeometry::moveAutomationPoint(
+                    c.autoPoints, draggingAutoPointIdx_, np.tickOffset, np.value, c.durationTicks);
+                if (dispatchCommand_)
+                    dispatchCommand_(cmd::SetAutomationPoints{draggingAutoClipId_, std::move(next)});
+                break;
+            }
+        }
+        return;
+    }
+
     if (draggingClipId_ == 0)
         return;
 
@@ -405,6 +655,15 @@ void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
 
 void PlaylistPane::mouseUp(const juce::MouseEvent&)
 {
+    if (draggingAutoClipId_ != 0)
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::CommitUndoTransaction{});
+        draggingAutoClipId_ = 0;
+        draggingAutoPointIdx_ = -1;
+        repaint();
+        return;
+    }
     if (draggingClipId_ != 0 && dragMoved_
         && (dragPreviewTrack_ != dragOrigTrack_ || dragPreviewTick_ != dragOrigTick_))
     {

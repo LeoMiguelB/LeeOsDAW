@@ -634,16 +634,38 @@ ParseResult CommandParser::parse(std::string_view input)
             return {std::nullopt, "Usage: :w [path]"};
         }
         std::string path = (tokens.size() == 2) ? tokens[1] : std::string{};
-        return {cmd::SaveProject{std::move(path)}, {}};
+        return {cmd::SaveProject{std::move(path), false}, {}};
+    }
+
+    if (cmdName == "w!" || cmdName == "save!")
+    {
+        if (tokens.size() != 1)
+        {
+            return {std::nullopt, "Usage: :w!"};
+        }
+        return {cmd::SaveProject{{}, true}, {}};
     }
 
     if (cmdName == "e" || cmdName == "open")
     {
+        if (tokens.size() == 1)
+        {
+            return {cmd::LoadProject{{}, true}, {}};
+        }
         if (tokens.size() != 2 || tokens[1].empty())
         {
-            return {std::nullopt, "Usage: :e <path>"};
+            return {std::nullopt, "Usage: :e [path]"};
         }
-        return {cmd::LoadProject{tokens[1]}, {}};
+        return {cmd::LoadProject{tokens[1], false}, {}};
+    }
+
+    if (cmdName == "e!" || cmdName == "open!")
+    {
+        if (tokens.size() != 1)
+        {
+            return {std::nullopt, "Usage: :e!"};
+        }
+        return {cmd::LoadProject{{}, true}, {}};
     }
 
     if (cmdName == "scan")
@@ -921,27 +943,83 @@ ParseResult CommandParser::parse(std::string_view input)
 
     if (cmdName == "stretch")
     {
-        if (tokens.size() < 3 || tokens.size() > 6)
-            return {std::nullopt, "Usage: :stretch <clipId> <on|off> [ratio] [semitones] [origBpm]"};
+        if (tokens.size() < 2 || tokens.size() > 6)
+            return {std::nullopt, "Usage: :stretch [clipId] <on|off> [ratio] [semitones] [origBpm]"};
+        const std::string firstArg = toLowerAscii(tokens[1]);
+        const bool cursorMode = (firstArg == "on" || firstArg == "off");
         int clipId = 0;
-        if (!parseInt(tokens[1], clipId) || clipId < 1)
-            return {std::nullopt, "Clip ID must be >= 1"};
-        const std::string enStr = toLowerAscii(tokens[2]);
+        size_t modeIdx = 1;
+        if (!cursorMode)
+        {
+            if (tokens.size() < 3)
+                return {std::nullopt, "Usage: :stretch [clipId] <on|off> [ratio] [semitones] [origBpm]"};
+            if (!parseInt(tokens[1], clipId) || clipId < 1)
+                return {std::nullopt, "Clip ID must be >= 1"};
+            modeIdx = 2;
+        }
+        const std::string enStr = toLowerAscii(tokens[modeIdx]);
         if (enStr != "on" && enStr != "off")
             return {std::nullopt, "Stretch mode must be on or off"};
+        if (tokens.size() > modeIdx + 4)
+            return {std::nullopt, "Usage: :stretch [clipId] <on|off> [ratio] [semitones] [origBpm]"};
         double ratio = 1.0, semi = 0.0, origBpm = 0.0;
-        if (tokens.size() >= 4 && (!parseDouble(tokens[3], ratio) || ratio < 0.25 || ratio > 4.0))
+        if (tokens.size() >= modeIdx + 2 && (!parseDouble(tokens[modeIdx + 1], ratio) || ratio < 0.25 || ratio > 4.0))
             return {std::nullopt, "Stretch ratio must be in [0.25, 4.0]"};
-        if (tokens.size() >= 5 && (!parseDouble(tokens[4], semi) || semi < -24.0 || semi > 24.0))
+        if (tokens.size() >= modeIdx + 3 && (!parseDouble(tokens[modeIdx + 2], semi) || semi < -24.0 || semi > 24.0))
             return {std::nullopt, "Pitch semitones must be in [-24, +24]"};
-        if (tokens.size() >= 6 && (!parseDouble(tokens[5], origBpm) || origBpm < 0.0 || origBpm > 999.0))
+        if (tokens.size() >= modeIdx + 4 && (!parseDouble(tokens[modeIdx + 3], origBpm) || origBpm < 0.0 || origBpm > 999.0))
             return {std::nullopt, "Original BPM must be in [0, 999]"};
         return {cmd::SetClipStretch{
-            static_cast<uint32_t>(clipId),
+            static_cast<uint32_t>(cursorMode ? 0 : clipId),
             enStr == "on",
             static_cast<float>(ratio),
             static_cast<float>(semi),
-            origBpm}, {}};
+            origBpm,
+            cursorMode}, {}};
+    }
+
+    if (cmdName == "cliproute")
+    {
+        if (tokens.size() == 2)
+        {
+            int targetIns = kMasterNodeId;
+            if (!parseInsertOrMaster(tokens[1], targetIns, true))
+                return {std::nullopt, "Target insert must be master or ins1..ins16"};
+            return {cmd::SetClipRoute{0, targetIns, true}, {}};
+        }
+        if (tokens.size() == 3)
+        {
+            int clipId = 0;
+            if (!parseInt(tokens[1], clipId) || clipId < 1)
+                return {std::nullopt, "Clip ID must be >= 1"};
+            int targetIns = kMasterNodeId;
+            if (!parseInsertOrMaster(tokens[2], targetIns, true))
+                return {std::nullopt, "Target insert must be master or ins1..ins16"};
+            return {cmd::SetClipRoute{static_cast<uint32_t>(clipId), targetIns, false}, {}};
+        }
+        return {std::nullopt, "Usage: :cliproute [clipId] <master|ins1..ins16>"};
+    }
+
+    if (cmdName == "clipgain")
+    {
+        if (tokens.size() == 2)
+        {
+            double gainDb = 0.0;
+            if (!parseDouble(tokens[1], gainDb) || gainDb < -60.0 || gainDb > 12.0)
+                return {std::nullopt, "Clip gain must be in [-60.0, +12.0] dB"};
+            return {cmd::SetClipGain{0, static_cast<float>(gainDb), true}, {}};
+        }
+        if (tokens.size() == 3)
+        {
+            int clipId = 0;
+            if (!parseInt(tokens[1], clipId) || clipId < 1)
+                return {std::nullopt, "Clip ID must be >= 1"};
+            double gainDb = 0.0;
+            if (!parseDouble(tokens[2], gainDb) || gainDb < -60.0 || gainDb > 12.0)
+                return {std::nullopt, "Clip gain must be in [-60.0, +12.0] dB"};
+            return {cmd::SetClipGain{static_cast<uint32_t>(clipId), static_cast<float>(gainDb), false}, {}};
+        }
+        return {std::nullopt, "Usage: :clipgain [clipId] <-60..+12>"};
     }
 
     if (cmdName == "send")
@@ -977,6 +1055,34 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::AddMixerSend{fromNode, toNode, 0.0f, SendTapPoint::Sidechain}, {}};
     }
 
+    if (cmdName == "rmsend")
+    {
+        if (tokens.size() != 3)
+            return {std::nullopt, "Usage: :rmsend <insU> <insV|master>"};
+        int fromNode = 0, toNode = 0;
+        if (!parseInsertOrMaster(tokens[1], fromNode, false))
+            return {std::nullopt, "Source must be ins1..ins16"};
+        if (!parseInsertOrMaster(tokens[2], toNode, true))
+            return {std::nullopt, "Destination must be ins1..ins16 or master"};
+        return {cmd::RemoveMixerSend{fromNode, toNode}, {}};
+    }
+
+    if (cmdName == "ghost")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :ghost [on|off|toggle]"};
+        CutSelfAction action = CutSelfAction::Toggle;
+        if (tokens.size() == 2)
+        {
+            const std::string arg = toLowerAscii(tokens[1]);
+            if (arg == "on") action = CutSelfAction::On;
+            else if (arg == "off") action = CutSelfAction::Off;
+            else if (arg == "toggle") action = CutSelfAction::Toggle;
+            else return {std::nullopt, "ghost action must be on, off, or toggle"};
+        }
+        return {cmd::SetGhostNotes{action}, {}};
+    }
+
     if (cmdName == "arm")
     {
         if (tokens.size() != 2)
@@ -999,8 +1105,10 @@ ParseResult CommandParser::parse(std::string_view input)
 
     if (cmdName == "export")
     {
-        if (tokens.size() < 2 || tokens.size() > 3)
-            return {std::nullopt, "Usage: :export <path> [32f|16b]"};
+        if (tokens.size() == 1)
+            return {cmd::ExportAudio{{}, ExportFormat::Wav32Float, true}, {}};
+        if (tokens.size() > 3)
+            return {std::nullopt, "Usage: :export [path] [32f|16b]"};
         ExportFormat fmt = ExportFormat::Wav32Float;
         if (tokens.size() == 3)
         {
@@ -1009,7 +1117,22 @@ ParseResult CommandParser::parse(std::string_view input)
             else if (f == "16b") fmt = ExportFormat::Wav16PcmTpdf;
             else return {std::nullopt, "Export format must be 32f or 16b"};
         }
-        return {cmd::ExportAudio{tokens[1], fmt}, {}};
+        return {cmd::ExportAudio{tokens[1], fmt, false}, {}};
+    }
+
+    if (cmdName == "export!")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :export! [32f|16b]"};
+        ExportFormat fmt = ExportFormat::Wav32Float;
+        if (tokens.size() == 2)
+        {
+            const std::string f = toLowerAscii(tokens[1]);
+            if (f == "32f") fmt = ExportFormat::Wav32Float;
+            else if (f == "16b") fmt = ExportFormat::Wav16PcmTpdf;
+            else return {std::nullopt, "Export format must be 32f or 16b"};
+        }
+        return {cmd::ExportAudio{{}, fmt, true}, {}};
     }
 
     if (cmdName == "sandbox")

@@ -15,11 +15,8 @@ When you want to record a microphone, guitar, hardware synth, or external drum m
    :arm ins6
    ```
    *(To disarm later, run `:arm off` or `:arm 0`.)*
-2. **Start Recording (`:rec [path]`):**
-   Optionally specify a WAV filename (if omitted, LeeOsDAW generates a take filename automatically):
-   ```text
-   :rec vocal_take1.wav
-   ```
+2. **Start Recording (`:rec [path]` or persistent `REC` button):**
+   Click the persistent **`REC`** button in the Transport Bar (next to the `ARM:I<n>` / `ARM:--` badge) or run `:rec [path]`. If omitted, LeeOsDAW generates a timestamped `take_YYYYMMDD_HHMMSS.wav` file inside a `recordings/` directory (reporting a clear error if no insert is armed).
    Press **`Space`** to play along with your beat or Song arrangement while recording.
 3. **Stop Recording & Auto-Import (`:rec`):**
    Run `:rec` again to stop. As soon as the background disk writer flushes and closes the WAV file, LeeOsDAW **automatically imports the recorded take onto your Playlist** as an Audio clip starting at the exact tick where you began recording—routed to your armed insert!
@@ -56,8 +53,10 @@ flowchart LR
 When your beat or Song arrangement is ready to share, master, or drop into another project, bounce it faster than real time using **`:export`**:
 
 ```text
-:export <path> [32f | 16b]
+:export [path] [32f | 16b]
+:export! [32f | 16b]
 ```
+Running `:export` without a path (or `:export!`) opens a non-blocking native OS Save WAV dialog while keeping playback undisturbed.
 
 ### Choosing Your Export Format
 

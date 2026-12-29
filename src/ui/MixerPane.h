@@ -43,6 +43,42 @@ struct MixerFxInspectorLayout
     }
 };
 
+struct MixerStripViewport
+{
+    static constexpr int kMinStripWidth = 36;
+
+    int firstVisibleStrip = 0;
+
+    int visibleStripCount(int stripsAreaWidth) const noexcept
+    {
+        return std::clamp(stripsAreaWidth / kMinStripWidth, 1, kNumMixerNodes);
+    }
+
+    void clamp(int stripsAreaWidth) noexcept
+    {
+        const int vis = visibleStripCount(stripsAreaWidth);
+        const int maxFirst = std::max(0, kNumMixerNodes - vis);
+        firstVisibleStrip = std::clamp(firstVisibleStrip, 0, maxFirst);
+    }
+
+    void followSelectedStrip(int selectedStrip, int stripsAreaWidth) noexcept
+    {
+        const int vis = visibleStripCount(stripsAreaWidth);
+        const int sel = std::clamp(selectedStrip, 0, kNumMixerNodes - 1);
+        if (sel < firstVisibleStrip)
+            firstVisibleStrip = sel;
+        else if (sel >= firstVisibleStrip + vis)
+            firstVisibleStrip = sel - vis + 1;
+        clamp(stripsAreaWidth);
+    }
+
+    void scroll(int delta, int stripsAreaWidth) noexcept
+    {
+        firstVisibleStrip += delta;
+        clamp(stripsAreaWidth);
+    }
+};
+
 class MixerPane : public juce::Component
 {
 public:
@@ -55,15 +91,21 @@ public:
 
     void simulateFaderDrag(int stripIndex, float gainDb);
     void simulateFaderDragSequence(int stripIndex, const std::vector<float>& gainDbs);
+    void simulatePanDragSequence(int stripIndex, const std::vector<float>& pans);
+    void simulateFaderReset(int stripIndex);
+    void simulatePanReset(int stripIndex);
+    void simulateStripWheelScroll(float deltaY);
     void simulateFxSlotClick(int slot);
     void simulateFxBypassClick(int slot);
 
     MixerFxInspectorLayout fxInspectorLayout() const noexcept;
+    const MixerStripViewport& stripViewport() const noexcept { return stripViewport_; }
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
+    void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
 private:
     struct FxSlotSnapshot
@@ -84,10 +126,18 @@ private:
         float peakR = 0.0f;
         int fxCount = 0;
         bool hasCrashedFx = false;
+        bool armed = false;
+        int primaryRouteTarget = 0;
+        int sendCount = 0;
+        bool hasSidechainOut = false;
+        bool hasSidechainIn = false;
+        std::vector<int> outgoingSendTargets;
         std::array<FxSlotSnapshot, kMaxFxSlotsPerInsert> fx{};
     };
 
     static constexpr int kHeaderHeight = 28;
+
+    enum class DragTarget { None, Fader, Pan };
 
     static CommandTarget targetForStrip(int stripIndex) noexcept;
     int stripsAreaWidth() const noexcept;
@@ -95,16 +145,21 @@ private:
     juce::Rectangle<int> faderTrackBounds(int stripIndex) const noexcept;
     juce::Rectangle<int> muteButtonBounds(int stripIndex) const noexcept;
     juce::Rectangle<int> soloButtonBounds(int stripIndex) const noexcept;
+    juce::Rectangle<int> panBarBounds(int stripIndex) const noexcept;
     float gainDbFromY(int stripIndex, int y) const noexcept;
+    float panFromX(int stripIndex, int x) const noexcept;
+    void showStripMenu(int stripIndex);
 
     std::function<void(const ProjectCommand&)> dispatchCommand_;
     std::function<void(FocusedPane, CursorPos)> onSyncFocus_;
 
     std::array<StripSnapshot, kNumMixerNodes> strips_{};
+    MixerStripViewport stripViewport_{};
     bool isFocused_ = false;
     int selectedStrip_ = 1;
     CursorPos cursor_{};
     int draggingStrip_ = -1;
+    DragTarget dragTarget_ = DragTarget::None;
 };
 
 } // namespace leeos

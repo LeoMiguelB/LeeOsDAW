@@ -43,17 +43,23 @@ public:
     void simulateNoteResizeDrag(int64_t startTick, int midiNote, int64_t deltaTicks);
     void simulateRulerClick(int64_t tick);
     void simulateWheelScroll(float deltaY, bool shift, bool ctrl);
+    void simulateVelocityStalkDrag(uint32_t noteId, const std::vector<float>& velocities);
 
     PianoRollGridGeometry currentGridGeometry() const noexcept;
+    VelocityLaneGeometry currentVelocityLaneGeometry() const noexcept;
     const PianoRollViewport& viewport() const noexcept { return viewport_; }
+    bool ghostNotesVisible() const noexcept { return ghostNotesEnabled_; }
+    size_t ghostNoteCount() const noexcept { return ghostNotes_.size(); }
 
 private:
     static constexpr int kHeaderHeight = 26;
     static constexpr int kRulerHeight = 20;
     static constexpr int kKeyStripWidth = 44;
 
+    bool shouldShowVelocityLane() const noexcept { return getHeight() >= VelocityLaneGeometry::kMinPaneHeightForLane; }
     juce::Rectangle<int> rulerBounds() const noexcept;
     juce::Rectangle<int> keyStripBounds() const noexcept;
+    juce::Rectangle<int> velocityLaneBounds() const noexcept;
 
     CommandCallback dispatchCommand_;
     FocusSyncCallback onSyncFocus_;
@@ -70,10 +76,12 @@ private:
     bool isPlaying_ = false;
     int64_t playheadTick_ = 0;
     std::vector<PianoRollNote> notes_;
+    std::vector<PianoRollNote> ghostNotes_;
+    bool ghostNotesEnabled_ = true;
     uint64_t stepMask_ = 0;
     bool viewportInitialized_ = false;
 
-    enum class DragMode { None, Move, Resize };
+    enum class DragMode { None, Move, Resize, Velocity };
     DragMode dragMode_ = DragMode::None;
     uint32_t draggingNoteId_ = 0;
     int64_t dragOrigStartTick_ = 0;

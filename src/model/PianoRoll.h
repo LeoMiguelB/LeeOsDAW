@@ -54,6 +54,26 @@ struct PianoRollGridGeometry
     float rowHeight() const noexcept;
 };
 
+struct PianoRollNote;
+
+struct VelocityLaneGeometry
+{
+    static constexpr int kDefaultLaneHeight = 44;
+    static constexpr int kMinPaneHeightForLane = 140;
+
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = kDefaultLaneHeight;
+    int64_t firstVisibleTick = 0;
+    int64_t visibleTicks = 3840;
+
+    int tickToX(int64_t tick) const noexcept;
+    int velocityToY(float velocity) const noexcept;
+    float yToVelocity(int py) const noexcept;
+    uint32_t hitTestStalk(const std::vector<PianoRollNote>& notes, int px, int hitRadiusPx = 6) const noexcept;
+};
+
 struct PianoRollNote
 {
     uint32_t id = 0;
@@ -116,6 +136,7 @@ public:
 
     bool resizeNoteAt(int64_t tick, int midiNote, int64_t deltaTicks);
     bool moveNoteById(uint32_t id, int64_t newStartTick, int newMidiNote);
+    bool setNoteVelocityById(uint32_t id, float velocity);
     bool nudgeVelocityAt(int64_t tick, int midiNote, float deltaVelocity);
     bool toggleSlideAt(int64_t tick, int midiNote);
 

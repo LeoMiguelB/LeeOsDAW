@@ -22,6 +22,7 @@ public:
     void simulateBpmDragSequence(const std::vector<double>& bpms);
     void simulatePatternClick(bool rightOrShift = false);
     void simulatePatternWheel(float deltaY);
+    void simulateRecClick();
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& event) override;
@@ -38,6 +39,8 @@ private:
     juce::Rectangle<int> modeButtonBounds() const noexcept;
     juce::Rectangle<int> patternBadgeBounds() const noexcept;
     juce::Rectangle<int> snapButtonBounds() const noexcept;
+    juce::Rectangle<int> recButtonBounds() const noexcept;
+    juce::Rectangle<int> armBadgeBounds() const noexcept;
     void showPatternMenu();
 
     std::function<void(const ProjectCommand&)> dispatchCommand_;
@@ -51,6 +54,7 @@ private:
 
     bool isPlaying_ = false;
     bool isRecording_ = false;
+    int armedInsert_ = 0;
     TransportMode transportMode_ = TransportMode::Pattern;
     int activePatternIndex_ = 0;
     int livePatternCount_ = 1;

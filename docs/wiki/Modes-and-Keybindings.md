@@ -43,7 +43,7 @@ stateDiagram-v2
 | **`INSERT`** | `i` | Rapid entry in **Channel Rack** (toggle step & advance right) or **Piano Roll** (place note & advance right by grid snap). |
 | **`PLAY`** | `P` (`Shift+p`) | Turn your computer keyboard into a 2-octave chromatic piano for the focused channel. |
 | **`VISUAL`** | `v` | Select a rectangular block of steps (**Channel Rack**), notes (**Piano Roll**), or clips (**Playlist**) to yank, delete, transpose, or quantize. |
-| **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:pat 2`, `:clip pat 1 1 1 4`, `:stretch 1 on 1.5`, `:send ins1 ins5 -6 pre`, `:export song.wav 16b`, `:w song.leeos`, `:q`). |
+| **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:cliproute ins5`, `:clipgain -3.5`, `:stretch on 1.5`, `:rmsend ins1 ins5`, `:ghost toggle`, `:export! 16b`, `:w!`, `:e`). Press `Up`/`Down` to browse 64-entry command history (draft preserved). |
 | **`PALETTE`** | `/` | Fuzzy-search and run any **Action**, **Plugin**, **Parameter**, or **Sample** instantaneously. |
 | **`PICKER`** | `gf` / `:pick` / `:load` | Neovim-style floating **Sample Picker** modal with `FUZZY` multi-token search, `TREE` browsing, live waveform/audio audition, persistent library roots, and `Ctrl-o` native OS dialog fallback. |
 

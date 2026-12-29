@@ -177,7 +177,12 @@ private:
     bool ctrlWPending_ = false;
     bool gPrefixPending_ = false;
     char bracketPrefix_ = 0;
+    static constexpr std::size_t kMaxCommandHistory = 64;
+
     std::string commandBuffer_;
+    std::vector<std::string> commandHistory_;
+    int historyCursor_ = -1; // -1 = live draft
+    std::string commandDraft_;
     std::string fuzzyQuery_;
     std::string samplePickerQuery_;
     std::string lastStatusMessage_;
