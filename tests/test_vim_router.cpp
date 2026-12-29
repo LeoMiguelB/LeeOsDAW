@@ -1227,3 +1227,138 @@ TEST_CASE("Pass 3 pure geometry seams: AutomationClipGeometry and VelocityLaneGe
     REQUIRE(vg.hitTestStalk(notes, sx, 6) == 2);
     REQUIRE(vg.yToVelocity(vg.velocityToY(0.5f)) == Catch::Approx(0.5f).margin(0.05f));
 }
+
+TEST_CASE("Vim word motions w/b/e and W/B work across all 5 panes with Visual support and preserve Mixer b bypass", "[vim][motions]")
+{
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 4;
+    ctx.patternLength = 16;
+    ctx.browserItemCount = 20;
+    ctx.pianoRollVisible = true;
+    ctx.playlistVisible = true;
+    ctx.browserVisible = true;
+    ctx.gridSnapTicks = 240;
+    ctx.playlistSnapTicks = kTicksPerBar;
+    ctx.readStep = [](int, int step) {
+        return step == 0 || step == 1 || step == 6 || step == 10;
+    };
+    ctx.findPianoRollToken = [](int, int64_t tick, int dir, bool toEnd) -> std::optional<std::pair<int64_t, int>> {
+        // Two notes: [480..960) pitch 64, [1920..2400) pitch 72
+        struct N { int64_t s; int64_t e; int p; };
+        const std::array<N, 2> ns = {{{480, 720, 64}, {1920, 2160, 72}}};
+        if (toEnd)
+        {
+            for (const auto& n : ns)
+                if (n.e > tick) return std::make_pair(n.e, n.p);
+        }
+        else if (dir > 0)
+        {
+            for (const auto& n : ns)
+                if (n.s > tick) return std::make_pair(n.s, n.p);
+        }
+        else
+        {
+            for (int i = static_cast<int>(ns.size()) - 1; i >= 0; --i)
+                if (ns[static_cast<std::size_t>(i)].s < tick)
+                    return std::make_pair(ns[static_cast<std::size_t>(i)].s, ns[static_cast<std::size_t>(i)].p);
+        }
+        return std::nullopt;
+    };
+    ctx.findPlaylistClipToken = [](int, int64_t tick, int dir, bool toEnd) -> std::optional<int64_t> {
+        const std::array<std::pair<int64_t, int64_t>, 2> cs = {{{kTicksPerBar, kTicksPerBar * 2}, {kTicksPerBar * 5, kTicksPerBar * 7}}};
+        if (toEnd)
+        {
+            for (const auto& c : cs)
+                if (c.second - kTicksPerBar > tick) return c.second - kTicksPerBar;
+        }
+        else if (dir > 0)
+        {
+            for (const auto& c : cs)
+                if (c.first > tick) return c.first;
+        }
+        else
+        {
+            for (int i = static_cast<int>(cs.size()) - 1; i >= 0; --i)
+                if (cs[static_cast<std::size_t>(i)].first < tick)
+                    return cs[static_cast<std::size_t>(i)].first;
+        }
+        return std::nullopt;
+    };
+
+    auto sendKey = [&](char ch, bool shift = false) {
+        KeyInput k;
+        k.ch = ch;
+        k.shift = shift;
+        return router.handleKey(k, ctx);
+    };
+
+    // Channel Rack: steps active at 0, 1, 6, 10
+    CursorPos c;
+    c.channel = 0; c.step = 0;
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, c, ctx);
+    sendKey('e'); REQUIRE(router.cursor().step == 1);
+    sendKey('w'); REQUIRE(router.cursor().step == 6);
+    sendKey('w'); REQUIRE(router.cursor().step == 10);
+    sendKey('w'); REQUIRE(router.cursor().step == 12); // fallback to next beat boundary
+    sendKey('b'); REQUIRE(router.cursor().step == 10);
+    sendKey('B', true); REQUIRE(router.cursor().step == 6);
+    sendKey('W', true); REQUIRE(router.cursor().step == 10);
+
+    // Visual selection extends with 'w'
+    sendKey('v');
+    sendKey('w');
+    REQUIRE(router.visualSelection().active);
+    REQUIRE(router.visualSelection().endStep == router.cursor().step);
+    KeyInput esc; esc.isEscape = true; router.handleKey(esc, ctx);
+
+    // Piano Roll pitch snapping & bar chunking (use 2-bar pattern so W advances full bar)
+    ctx.patternLength = 32;
+    c.noteTick = 0; c.midiNote = 60;
+    router.syncFocusAndCursor(FocusedPane::PianoRoll, c, ctx);
+    sendKey('w');
+    REQUIRE(router.cursor().noteTick == 480);
+    REQUIRE(router.cursor().midiNote == 64);
+    sendKey('w');
+    REQUIRE(router.cursor().noteTick == 1920);
+    REQUIRE(router.cursor().midiNote == 72);
+    sendKey('b');
+    REQUIRE(router.cursor().noteTick == 480);
+    REQUIRE(router.cursor().midiNote == 64);
+    sendKey('W', true);
+    REQUIRE(router.cursor().noteTick == 480 + kTicksPerBar);
+
+    // Playlist clip tokens + T / { / }
+    c.playlistTrack = 0; c.playlistTick = 0;
+    router.syncFocusAndCursor(FocusedPane::Playlist, c, ctx);
+    sendKey('w'); REQUIRE(router.cursor().playlistTick == kTicksPerBar);
+    sendKey('w'); REQUIRE(router.cursor().playlistTick == kTicksPerBar * 5);
+    sendKey('b'); REQUIRE(router.cursor().playlistTick == kTicksPerBar);
+    sendKey('W', true); REQUIRE(router.cursor().playlistTick == kTicksPerBar * 5);
+    sendKey('B', true); REQUIRE(router.cursor().playlistTick == kTicksPerBar);
+
+    auto tCmds = sendKey('T', true);
+    REQUIRE(tCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::TogglePlaylistStretchMode>(tCmds[0]));
+
+    sendKey('2');
+    auto stretchUp = sendKey('}', true);
+    REQUIRE(stretchUp.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::StretchPlaylistClip>(stretchUp[0]));
+    REQUIRE(std::get<cmd::StretchPlaylistClip>(stretchUp[0]).deltaTicks == 2 * kTicksPerBar);
+
+    // Browser 5-row jumps
+    c.browserIndex = 0;
+    router.syncFocusAndCursor(FocusedPane::Browser, c, ctx);
+    sendKey('w'); REQUIRE(router.cursor().browserIndex == 5);
+    sendKey('b'); REQUIRE(router.cursor().browserIndex == 0);
+
+    // Mixer bare 'b' remains ToggleFxBypass; w/W/B jump 4 strips
+    c.mixerStrip = 0;
+    router.syncFocusAndCursor(FocusedPane::Mixer, c, ctx);
+    auto bCmds = sendKey('b');
+    REQUIRE(bCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::ToggleFxBypass>(bCmds[0]));
+    sendKey('w'); REQUIRE(router.cursor().mixerStrip == 4);
+    sendKey('B', true); REQUIRE(router.cursor().mixerStrip == 0);
+}

@@ -125,6 +125,8 @@ Examples:
 | Key | **Channel Rack** | **Piano Roll** | **Playlist** | **Mixer** | **Browser** | Count? |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | `h` / `l` | Move left / right across steps | Move left / right by grid snap (`240` ticks default) | Move left / right by Playlist snap (`1 bar` = `3840` ticks default) | Select previous / next strip (`M`, `1`..`16`) | *(no-op)* | Yes |
+| `w` / `b` / `e` | Next / prev active step (fallback: 4-step beat) / end of active run | Next / prev note start (snaps pitch; fallback: bar) / note end | Next / prev clip start (fallback: bar) / clip end | `w`: +4 strips; **`b`: FX slot bypass (preserved)** | `w`/`b`: ±5 rows | Yes |
+| `W` / `B` | Jump ±4 steps (1 beat) | Jump ±1 bar (`3840` ticks) | Jump ±4 bars | Jump ±4 strips | Jump ±5 rows | Yes |
 | `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Move down / up across Playlist tracks (`1..16`) | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
 | `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor; if a muted **step-note** (pitch 60) is there instead, toggle that **step** off | Place / remove clip of active Pattern at cursor (uses active pattern length) | *(no-op)* | Activate / open selected directory or load sample | No |
 | `x` | Clear step at cursor | Delete note **overlapping** cursor | Delete clip **overlapping** cursor | **Remove** selected FX slot (`cursor_.fxSlot`) | *(no-op)* | No |
@@ -143,7 +145,8 @@ Examples:
 | `-` / `=` (or `+`) | Nudge channel gain `±0.5 dB` | Nudge note velocity `±0.05` | *(no-op)* | Nudge strip fader `±0.5 dB` | `h`/`-`/`Backspace` ascends directory | Yes |
 | `[[` / `]]` | Nudge channel pan `±0.05` (workspace-wide bracket prefix) | Nudge active channel pan `±0.05` | Nudge target pan `±0.05` | Nudge strip pan `±0.05` | Nudge target pan `±0.05` | Yes |
 | `Space` / `Enter` | `Enter` toggles step (or opens Piano Roll on mini-preview) | Toggle note | Toggle clip | *(no-op)* | `Space` / single-click auditions audio; `Enter` / double-click loads or descends; `l` descends dirs | No |
-| `<` / `>` | Cycle target mixer insert (`M` ↔ `I1`..`I16`) | Shrink / extend note duration by 1 grid snap | Shrink / extend clip duration by 1 Playlist snap | *(no-op)* | *(no-op)* | Piano Roll & Playlist |
+| `<` / `>` | Cycle target mixer insert (`M` ↔ `I1`..`I16`) | Shrink / extend note duration by 1 grid snap | Shrink / extend clip duration by 1 Playlist snap (or **time-stretch Audio clips** when Stretch mode `T` is ON) | *(no-op)* | *(no-op)* | Piano Roll & Playlist |
+| `T` / `{` / `}` | *(no-op)* | *(no-op)* | `T`: toggle **`[STRETCH]`** mode; `{` / `}`: always **stretch** Audio clip shorter / longer | *(no-op)* | *(no-op)* | `{` / `}` |
 
 ---
 
@@ -168,6 +171,7 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 | Key | In **Channel Rack** | In **Piano Roll** | In **Playlist** |
 | :--- | :--- | :--- | :--- |
 | `[count]h` / `l` / `j` / `k` | Expand/shrink rectangular step selection | Expand/shrink time & pitch note selection | Expand/shrink track & timeline clip selection |
+| `[count]w` / `b` / `e` / `W` / `B` | Extend selection by active-step token or 4-step beat | Extend selection by note token (snaps pitch) or 1 bar | Extend selection by clip token or 4 bars |
 | `0` / `^` / `$` | Extend selection to start / end of row | Extend selection to start / end of pattern | Extend selection to start / end of song |
 | `[count]<` / `>` | *(no-op)* | **Shorten / prolong** all highlighted notes (stays in `VISUAL`) | **Shorten / prolong** all highlighted clips (stays in `VISUAL`) |
 | `[count]F` | **Fill preset** inside the selection: hits every `<count>` steps (default **2**) starting at the selection's first step, all selected channels (stays in `VISUAL`) | *(no-op)* | *(no-op)* |

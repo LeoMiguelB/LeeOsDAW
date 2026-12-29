@@ -171,6 +171,7 @@ public:
     const PlaylistModel& playlist() const noexcept { return playlist_; }
     PlaylistModel& playlistMutable() noexcept { return playlist_; }
     bool playlistVisible() const noexcept { return playlistVisible_; }
+    bool playlistStretchMode() const noexcept { return playlistStretchMode_; }
     int armedInsert() const noexcept { return engine_.recorder().armedInsert(); }
     bool isRecording() const noexcept { return engine_.recorder().isRecording(); }
 
@@ -277,6 +278,7 @@ private:
     bool pianoRollVisible_ = false;
     bool browserVisible_ = false;
     bool playlistVisible_ = false;
+    bool playlistStretchMode_ = false;
     bool ghostNotesEnabled_ = true;
     bool stepViewOverride_ = false;
     GridSnap pianoRollSnap_ = GridSnap::Sixteenth;

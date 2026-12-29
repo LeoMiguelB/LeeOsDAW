@@ -221,6 +221,53 @@ int64_t PlaylistGridGeometry::snapDraggedClipTick(int64_t rawTick, int64_t grabO
     return std::max<int64_t>(0, ((proposed + snap / 2) / snap) * snap);
 }
 
+bool PlaylistGridGeometry::hitTestClipRightEdge(int px, int clipRightX, int rightEdgePx) noexcept
+{
+    const int tol = std::max(1, rightEdgePx);
+    return px >= clipRightX - tol && px <= clipRightX + tol;
+}
+
+std::array<float, 64> computeWindowedWaveformPeaks(const SampleData& sample, int64_t offsetSamples, int64_t spanSamples) noexcept
+{
+    std::array<float, 64> peaks{};
+    const int64_t totalFrames = static_cast<int64_t>(sample.numFrames);
+    if (totalFrames <= 0 || spanSamples <= 0 || static_cast<int64_t>(sample.left.size()) < totalFrames)
+        return peaks;
+    if (offsetSamples >= totalFrames)
+        return peaks;
+
+    const int64_t startSample = std::max<int64_t>(0, offsetSamples);
+    const int64_t endSample = std::clamp<int64_t>(offsetSamples + spanSamples, startSample + 1, totalFrames);
+    const int64_t windowFrames = endSample - startSample;
+    const bool hasRight = !sample.right.empty() && static_cast<int64_t>(sample.right.size()) >= totalFrames;
+
+    float maxAbs = 0.0f;
+    for (int b = 0; b < 64; ++b)
+    {
+        const int64_t bStart = startSample + (static_cast<int64_t>(b) * windowFrames) / 64;
+        const int64_t bEnd = std::min(
+            endSample,
+            std::max(bStart + 1, startSample + (static_cast<int64_t>(b + 1) * windowFrames) / 64));
+        float binPeak = 0.0f;
+        for (int64_t f = bStart; f < bEnd; ++f)
+        {
+            const float l = std::fabs(sample.left[static_cast<std::size_t>(f)]);
+            const float r = hasRight ? std::fabs(sample.right[static_cast<std::size_t>(f)]) : l;
+            binPeak = std::max(binPeak, std::max(l, r));
+        }
+        peaks[static_cast<std::size_t>(b)] = binPeak;
+        maxAbs = std::max(maxAbs, binPeak);
+    }
+
+    if (maxAbs > 1e-6f)
+    {
+        const float inv = 1.0f / maxAbs;
+        for (float& bin : peaks)
+            bin = std::clamp(bin * inv, 0.0f, 1.0f);
+    }
+    return peaks;
+}
+
 bool PlaylistModel::moveClip(uint32_t id, int newTrackIndex, int64_t newStartTick)
 {
     auto* c = findClipById(id);
@@ -241,7 +288,7 @@ bool PlaylistModel::resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTick
     return true;
 }
 
-bool PlaylistModel::sliceClipAt(int trackIndex, int64_t sliceTick)
+bool PlaylistModel::sliceClipAt(int trackIndex, int64_t sliceTick, double bpm, double engineSampleRate)
 {
     auto* c = findClipAt(trackIndex, sliceTick);
     if (c == nullptr)
@@ -260,9 +307,63 @@ bool PlaylistModel::sliceClipAt(int trackIndex, int64_t sliceTick)
     rightClip.startTick = sliceTick;
     rightClip.durationTicks = rightDur;
     if (rightClip.kind == PlaylistClipKind::Pattern)
+    {
         rightClip.patternOffsetTicks += leftDur;
+    }
+    else if (rightClip.kind == PlaylistClipKind::Audio && c->sample != nullptr && c->sample->numFrames > 0)
+    {
+        const double safeBpm = (bpm > 0.0) ? bpm : 120.0;
+        const double sampleRate = (c->sample->sampleRate > 0.0) ? c->sample->sampleRate : engineSampleRate;
+        double effStretch = 1.0;
+        if (c->stretchEnabled)
+        {
+            effStretch = (c->originalBpm > 0.0 && safeBpm > 0.0)
+                ? std::clamp((c->originalBpm / safeBpm) * static_cast<double>(c->stretchRatio), 0.25, 4.0)
+                : std::clamp(static_cast<double>(c->stretchRatio), 0.25, 4.0);
+        }
+
+        const double leftSeconds = (static_cast<double>(leftDur) / static_cast<double>(kPpqn)) * (60.0 / safeBpm);
+        const double rightSeconds = (static_cast<double>(rightDur) / static_cast<double>(kPpqn)) * (60.0 / safeBpm);
+        const int64_t deltaSamples = static_cast<int64_t>(std::llround(leftSeconds * sampleRate / effStretch));
+        const int64_t leftSpanSamples = std::max<int64_t>(1, static_cast<int64_t>(std::llround(leftSeconds * sampleRate / effStretch)));
+        const int64_t rightSpanSamples = std::max<int64_t>(1, static_cast<int64_t>(std::llround(rightSeconds * sampleRate / effStretch)));
+
+        const int64_t maxFrames = static_cast<int64_t>(c->sample->numFrames);
+        rightClip.sourceOffsetSamples = std::clamp<int64_t>(c->sourceOffsetSamples + deltaSamples, 0, maxFrames);
+
+        c->waveformPeaks = computeWindowedWaveformPeaks(*c->sample, c->sourceOffsetSamples, leftSpanSamples);
+        c->hasWaveformPeaks = true;
+        rightClip.waveformPeaks = computeWindowedWaveformPeaks(*rightClip.sample, rightClip.sourceOffsetSamples, rightSpanSamples);
+        rightClip.hasWaveformPeaks = true;
+    }
 
     addClip(std::move(rightClip));
+    return true;
+}
+
+bool PlaylistModel::stretchAudioClipToDuration(PlaylistClip& clip, int64_t targetDurationTicks, double currentBpm) noexcept
+{
+    if (clip.kind != PlaylistClipKind::Audio)
+        return false;
+
+    const int64_t oldDur = std::max<int64_t>(240, clip.durationTicks);
+    const int64_t clampedTarget = std::max<int64_t>(240, targetDurationTicks);
+    const double currentRatio = clip.stretchEnabled
+        ? std::clamp(static_cast<double>(clip.stretchRatio), 0.25, 4.0)
+        : 1.0;
+
+    const double rawNewRatio = currentRatio * (static_cast<double>(clampedTarget) / static_cast<double>(oldDur));
+    const double clampedRatio = std::clamp(rawNewRatio, 0.25, 4.0);
+    const int64_t achievableDur = std::max<int64_t>(
+        240,
+        static_cast<int64_t>(std::llround(static_cast<double>(oldDur) * (clampedRatio / currentRatio))));
+
+    clip.stretchEnabled = true;
+    clip.stretchRatio = static_cast<float>(clampedRatio);
+    clip.durationTicks = achievableDur;
+    clip.durationManuallyEdited = true;
+    if (clip.originalBpm <= 0.0 && currentBpm > 0.0)
+        clip.originalBpm = currentBpm;
     return true;
 }
 

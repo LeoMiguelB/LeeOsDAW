@@ -18,7 +18,9 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
 | Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` (uses active pattern length) or `:clip pat <trk> <bar> <pat> [bars]` |
 | Place Audio clip | Playlist or `COMMAND` | Drag-and-drop (OS/Browser), `gf` / `:pick`, or `:clip audio <trk> <bar> <path> [master\|ins]` |
-| Re-route / gain / stretch Audio clip | Playlist (right-click) or `COMMAND` | `:cliproute [id] <master\|ins>`, `:clipgain [id] <dB>`, `:stretch [id] on\|off ...` (omitting `id` targets cursor clip) |
+| Re-route / gain / stretch Audio clip | Playlist (right-click) or `COMMAND` | `:cliproute [id] <master\|ins>`, `:clipgain [id] <dB>`, `:stretch [id] on\|off ...`, `:fit <bars>` (`0.125..256.0`) |
+| Toggle Stretch mode / direct stretch | Playlist (`NORMAL` / mouse) | `T` (`[STRETCH]` badge) toggles `<`/`>` & right-edge drag; `{`/`}` always stretch Audio clips |
+| Navigate by word / chunk | All panes (`NORMAL` / `VISUAL`) | `[count]w`/`b`/`e` (musical tokens), `[count]W`/`B` (grid chunks; Mixer bare `b` stays FX bypass) |
 | Move existing clip | Playlist (mouse) | Drag clip (`4 px` threshold, snaps with grab offset, undoable) |
 | Scroll / zoom viewport | Playlist (mouse) | `Wheel` tracks, `Shift+Wheel` bars, `Ctrl+Wheel` zoom (`4`/`8`/`16`/`32` bars) |
 | Seek playhead | Playlist (mouse / keys) | Click top bar/beat ruler, or `g<Space>` to seek & play from cursor |
@@ -74,7 +76,8 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
 
 ### 4. Edit clips: move, slice, mute, resize & duplicate
 - **Move a clip with the mouse:** Drag any Pattern, Audio, or Automation clip (`4 px` threshold) to reposition it across tracks and snapped bars with grab-offset preservation and a yellow ghost outline (`u` undoes). Clicking a clip without dragging selects it without deleting.
-- **Slice (chop) a clip:** Move the cursor where you want the cut (adjust snap with `gs` or `:snap pl 1/2` for mid-bar cuts) and press **`S`** (`Shift+s`).
+- **Slice (chop) a clip:** Move the cursor where you want the cut (adjust snap with `gs` or `:snap pl 1/2` for mid-bar cuts) and press **`S`** (`Shift+s`). Strictly inside a sliceable clip, the Playlist draws a vertical cut line and top notch caret on the cursor's exact left edge and shows `Cut @ Bar B.b (S)` in the header. Slicing an Audio clip advances the right half's `sourceOffsetSamples` and recomputes windowed 64-bin waveforms for both halves.
+- **Stretch or trim a clip:** Press **`T`** to toggle **`[STRETCH]`** mode so `[count]<`/`>` and right-edge mouse drags time-stretch Audio clips (single undo step) instead of trimming; press **`[count]{`/`}`** or run **`:fit <bars>`** to stretch directly regardless of `T`.
 - **Mute a clip:** Press **`m`** to mute/unmute the clip under the cursor.
 - **Resize a clip:** Press **`[count]<`** / **`[count]>`** to shorten or prolong by Playlist snap units.
 - **Copy an entire section (multi-track):**

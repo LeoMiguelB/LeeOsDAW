@@ -22,7 +22,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `audio clip` | `:clip audio <trk> <bar> <path> [master\|ins]` (defaults to `master`), OS/Browser drag-and-drop, or `gf` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |
 | `drag and drop` / `drop audio` | Drop `.wav`/`.aiff`/`.flac`/`.ogg` from OS or Browser (`gb`) onto **Playlist** (stacks tracks) or **Channel Rack** (replace/append row) | [Arrange a Song](workflows/arrange-a-song.md), [Make a Beat](workflows/make-a-beat.md) |
 | `move clip` / `drag clip` | Mouse-drag existing Playlist clips (`4 px` threshold, grab-offset preserved, undoable `cmd::MovePlaylistClip`) | [Arrange a Song](workflows/arrange-a-song.md) |
-| `cliproute` / `clipgain` / `stretch` | `:cliproute [clipId] <master\|ins>`, `:clipgain [clipId] <-60..+12>`, `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]` | [Arrange a Song](workflows/arrange-a-song.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `cliproute` / `clipgain` / `stretch` / `fit` | `:cliproute [clipId] <master\|ins>`, `:clipgain [clipId] <-60..+12>`, `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]`, `:fit <bars>`, Playlist `T` (`[STRETCH]`), `{`/`}`, right-edge drag | [Arrange a Song](workflows/arrange-a-song.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `word motion` / `w` / `b` / `e` / `W` / `B` | Counted musical-token (`w`/`b`/`e`) and grid-chunk (`W`/`B`) motions across panes in `NORMAL`/`VISUAL` (Mixer bare `b` stays FX bypass) | [Modes & Keybindings](wiki/Modes-and-Keybindings.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>`, interactive breakpoint drag/add/delete, Mixer right-click **Create Automation Clip** | [Arrange a Song](workflows/arrange-a-song.md) |
 | `bounce` / `export` / `render` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (native Save dialog when path omitted) | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
@@ -94,7 +95,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `route` | `<`/`>` in Channel Rack, or `:route <src> <dest>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `sandbox` / `isolate` | `:sandbox <per-plugin\|shared\|off>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `scan` | `:scan [dir]` (crash-isolated `leeos_plugin_scanner`) | [Use & Recover Plugins](workflows/use-plugins.md) |
-| `slice` / `split clip` / `chop` | `S` (`Shift+s`) on a Playlist clip | [Arrange a Song](workflows/arrange-a-song.md) |
+| `slice` / `split clip` / `chop` / `cut indicator` | `S` (`Shift+s`) on a Playlist clip (left-edge cut line, top notch caret, `Cut @ Bar B.b (S)`, windowed Audio waveforms) | [Arrange a Song](workflows/arrange-a-song.md) |
 | `solo` | `s` (channel or mixer strip; propagates through buses) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `stft` / `time-stretch` | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `step-notes` / `rack pr sync` | Channel Rack steps shown as muted pitch-60 notes in PR; both sound together | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |

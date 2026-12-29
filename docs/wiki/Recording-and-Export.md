@@ -60,10 +60,10 @@ Running `:export` without a path (or `:export!`) opens a non-blocking native OS 
 
 ### Choosing Your Export Format
 
-| Format Flag | Bit Depth & Encoding | Best Used For |
-| :---: | :--- | :--- |
-| **`32f`** *(default)* | **32-bit IEEE Float WAV** | Mastering, stems, archiving—preserves full floating-point dynamic range with zero quantization noise and no hard-clipping above `0 dBFS`. |
-| **`16b`** | **16-bit Signed PCM WAV + TPDF Dither** | Final release, CD, streaming uploads, or portable players—applies deterministic Triangular Probability Density Function (**TPDF**) dithering before rounding to 16-bit PCM to eliminate harsh quantization distortion on quiet tails. |
+|      Format Flag      | Bit Depth & Encoding                    | Best Used For                                                                                                                                                                                                                         |
+| :-------------------: | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`32f`** *(default)* | **32-bit IEEE Float WAV**               | Mastering, stems, archiving—preserves full floating-point dynamic range with zero quantization noise and no hard-clipping above `0 dBFS`.                                                                                             |
+|       **`16b`**       | **16-bit Signed PCM WAV + TPDF Dither** | Final release, CD, streaming uploads, or portable players—applies deterministic Triangular Probability Density Function (**TPDF**) dithering before rounding to 16-bit PCM to eliminate harsh quantization distortion on quiet tails. |
 
 ### Examples
 ```text

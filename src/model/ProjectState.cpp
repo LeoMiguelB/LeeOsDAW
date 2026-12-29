@@ -274,6 +274,7 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::TogglePianoRoll>(cmd)
         && !std::holds_alternative<cmd::ToggleBrowser>(cmd)
         && !std::holds_alternative<cmd::TogglePlaylist>(cmd)
+        && !std::holds_alternative<cmd::TogglePlaylistStretchMode>(cmd)
         && !std::holds_alternative<cmd::SetTransportMode>(cmd)
         && !std::holds_alternative<cmd::ArmMixerInsert>(cmd)
         && !std::holds_alternative<cmd::ToggleRecording>(cmd)
@@ -1486,11 +1487,30 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::SlicePlaylistClip& c)
         {
-            if (playlist_.sliceClipAt(c.trackIndex, c.sliceTick))
+            if (playlist_.sliceClipAt(c.trackIndex, c.sliceTick, bpm_, engine_.sampleRate()))
                 rebuildAndPushPlaylistPlan();
         },
         [this](const cmd::ResizePlaylistClip& c)
         {
+            if (playlistStretchMode_)
+            {
+                if (auto* clip = playlist_.findClipAt(c.trackIndex, c.tick);
+                    clip != nullptr && clip->kind == PlaylistClipKind::Audio)
+                {
+                    if (PlaylistModel::stretchAudioClipToDuration(*clip, clip->durationTicks + c.deltaTicks, bpm_))
+                    {
+                        rebuildAndPushPlaylistPlan();
+                        char buf[96];
+                        std::snprintf(buf, sizeof(buf), "Trk %d Stretch: %.2fx (%s bars)%s",
+                                      c.trackIndex + 1,
+                                      clip->stretchRatio,
+                                      formatBars(clip->durationTicks).c_str(),
+                                      clip->originalBpm > 0.0 ? " [BPM-LOCK]" : "");
+                        lastStatusMessage_ = buf;
+                    }
+                    return;
+                }
+            }
             if (playlist_.resizeClipAt(c.trackIndex, c.tick, c.deltaTicks))
             {
                 rebuildAndPushPlaylistPlan();
@@ -1499,6 +1519,81 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     lastStatusMessage_ = "Trk " + std::to_string(c.trackIndex + 1)
                         + " Clip Len: " + formatBars(clip->durationTicks) + " bars";
                 }
+            }
+        },
+        [this](const cmd::TogglePlaylistStretchMode&)
+        {
+            playlistStretchMode_ = !playlistStretchMode_;
+            lastStatusMessage_ = playlistStretchMode_
+                ? "Playlist Stretch Mode: ON (>/< and drag stretch Audio clips)"
+                : "Playlist Stretch Mode: OFF (>/< and drag trim clips)";
+        },
+        [this](const cmd::StretchPlaylistClip& c)
+        {
+            auto* clip = playlist_.findClipAt(c.trackIndex, c.tick);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
+            {
+                lastStatusMessage_ = "Place cursor on an Audio clip to stretch";
+                return;
+            }
+            if (PlaylistModel::stretchAudioClipToDuration(*clip, clip->durationTicks + c.deltaTicks, bpm_))
+            {
+                rebuildAndPushPlaylistPlan();
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "Trk %d Stretch: %.2fx (%s bars)",
+                              c.trackIndex + 1,
+                              clip->stretchRatio,
+                              formatBars(clip->durationTicks).c_str());
+                lastStatusMessage_ = buf;
+            }
+        },
+        [this](const cmd::FitAudioClipBars& c)
+        {
+            auto* clip = playlist_.findClipAt(focusedCursor_.playlistTrack, focusedCursor_.playlistTick);
+            if (clip == nullptr || clip->kind != PlaylistClipKind::Audio)
+            {
+                lastError_ = "Place Playlist cursor on an Audio clip before :fit";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            const int64_t targetTicks = std::max<int64_t>(
+                240,
+                static_cast<int64_t>(std::llround(c.targetBars * static_cast<double>(kTicksPerBar))));
+            if (PlaylistModel::stretchAudioClipToDuration(*clip, targetTicks, bpm_))
+            {
+                rebuildAndPushPlaylistPlan();
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "Fit Audio clip to %s bars (%.2fx)",
+                              formatBars(clip->durationTicks).c_str(),
+                              clip->stretchRatio);
+                lastStatusMessage_ = buf;
+            }
+        },
+        [this](const cmd::ResizeOrStretchPlaylistClipById& c)
+        {
+            auto* clip = playlist_.findClipById(c.clipId);
+            if (clip == nullptr)
+                return;
+            if (c.stretch && clip->kind == PlaylistClipKind::Audio)
+            {
+                if (PlaylistModel::stretchAudioClipToDuration(*clip, c.newDurationTicks, bpm_))
+                {
+                    rebuildAndPushPlaylistPlan();
+                    char buf[96];
+                    std::snprintf(buf, sizeof(buf), "Clip #%u Stretch: %.2fx (%s bars)",
+                                  clip->id,
+                                  clip->stretchRatio,
+                                  formatBars(clip->durationTicks).c_str());
+                    lastStatusMessage_ = buf;
+                }
+            }
+            else
+            {
+                clip->durationTicks = std::max<int64_t>(240, c.newDurationTicks);
+                clip->durationManuallyEdited = true;
+                rebuildAndPushPlaylistPlan();
+                lastStatusMessage_ = "Clip #" + std::to_string(clip->id)
+                    + " Len: " + formatBars(clip->durationTicks) + " bars";
             }
         },
         [this](const cmd::DeletePlaylistRange& c)

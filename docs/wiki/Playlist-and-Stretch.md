@@ -72,8 +72,12 @@ Press **`ga`** in `NORMAL` mode (or run `:playlist`) to toggle and focus the doc
 | Mouse wheel | `Wheel` vertical track scroll, `Shift+Wheel` horizontal bar scroll, `Ctrl+Wheel` horizontal zoom (`4` / `8` / `16` / `32` bars across all 16 tracks × 256 bars) | No |
 | Ruler click | Click any bar on the top timeline ruler to seek the playhead immediately (`cmd::SetPlayheadTick`) | No |
 | `m` | Toggle **Mute** on the clip at cursor | No |
-| `S` (`Shift+s`) | **Slice** the clip under the cursor into two clips at the cursor tick | No |
-| `<` / `>` | Shrink / extend clip duration by 1 Playlist snap | Yes |
+| `S` (`Shift+s`) | **Slice** the clip under the cursor into two clips at the cursor tick (shows left-edge cut line, top notch caret, and `Cut @ Bar B.b (S)` header readout strictly inside a sliceable clip; advances Audio `sourceOffsetSamples` and recomputes windowed 64-bin waveforms) | No |
+| `T` (`Shift+t`) | Toggle FL-style **Stretch Mode** (`[STRETCH]` header badge): switches `<`/`>` and mouse right-edge clip drag on Audio clips between trim (OFF) and pitch-preserving STFT stretch (ON) | No |
+| `{` / `}` | Direct 1-key Audio clip **stretch** shorter / longer by Playlist snap regardless of `T` (auto-stamps `originalBpm` when unset; clamped to `[0.25x, 4.0x]`) | Yes |
+| `<` / `>` | Shrink / extend clip duration by 1 Playlist snap (stretches Audio clips when `[STRETCH]` mode is ON) | Yes |
+| `w` / `b` / `e` / `W` / `B` | Jump to next/prev clip start, clip end, or ±4-bar chunk (also works in `VISUAL` mode) | Yes |
+| Mouse drag (right edge) | Trim clip (or pitch-preserving stretch Audio clip when `[STRETCH]` is ON), coalesced into a single undo transaction | No |
 | `p` | Paste yanked Playlist clips at the cursor | Yes |
 | `v` | Enter **`VISUAL`** mode to select a block of clips across tracks & bars | No |
 | `gf` | Open the floating **Sample Picker** targeting the focused Playlist track & bar | No |
@@ -191,7 +195,13 @@ LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretch
 :cliproute ins5
 :clipgain -3.5
 :stretch on 1.25 2
+
+# 5. Snap the Audio clip under the Playlist cursor to an exact bar count (0.125..256.0)
+:fit 4
+:fit 2.5
 ```
+
+> **Interactive FL-Style Stretching & Multi-Loop Playback:** Pressing **`T`** toggles **`[STRETCH]`** mode (`>`/`<` and right-edge mouse drags stretch Audio clips with single-step undo coalescing), while **`[count]{`/`}`** and **`:fit <bars>`** always stretch regardless of `T`. Interactive stretching preserves `pitchSemitones`, scales `stretchRatio` multiplicatively clamped to **`[0.25x, 4.0x]`** (clamping duration to the achievable range), and auto-stamps `originalBpm` to the project BPM when unset so stretched clips stay tempo-locked across future `:bpm` edits. Song-mode Audio clips (standard and STFT-stretched) loop cleanly across every `songTicks` boundary with zero RT heap allocations.
 
 ### Audio Clip Readout & Right-Click Menu
 - Audio clip labels display `#<id> [M|I<n>]` and the Playlist header surfaces `#<id>`, routing (`M`/`I1..I16`), non-zero gain dB, and stretch status (`ST 1.25x +2.0st`) for the clip under the cursor.

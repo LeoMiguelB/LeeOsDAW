@@ -54,6 +54,7 @@ struct PlaylistGridGeometry
     std::optional<PlaylistSlot> pointToSlot(int px, int py, int64_t snapTicks) const noexcept;
     std::optional<int64_t> pointToRulerTick(int px, int64_t snapTicks) const noexcept;
     static int64_t snapDraggedClipTick(int64_t rawTick, int64_t grabOffsetTicks, int64_t snapTicks) noexcept;
+    static bool hitTestClipRightEdge(int px, int clipRightX, int rightEdgePx = 6) noexcept;
 };
 
 struct PatternData
@@ -157,6 +158,8 @@ struct PlaylistYankBuffer
     std::vector<PlaylistClip> clips;
 };
 
+std::array<float, 64> computeWindowedWaveformPeaks(const SampleData& sample, int64_t offsetSamples, int64_t spanSamples) noexcept;
+
 class PlaylistModel
 {
 public:
@@ -170,7 +173,8 @@ public:
     bool toggleMuteAt(int trackIndex, int64_t tick);
     bool moveClip(uint32_t id, int newTrackIndex, int64_t newStartTick);
     bool resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTicks);
-    bool sliceClipAt(int trackIndex, int64_t sliceTick);
+    bool sliceClipAt(int trackIndex, int64_t sliceTick, double bpm = 120.0, double engineSampleRate = 48000.0);
+    static bool stretchAudioClipToDuration(PlaylistClip& clip, int64_t targetDurationTicks, double currentBpm) noexcept;
 
     PlaylistYankBuffer yankRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick) const;
     int deleteRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick);
@@ -206,6 +210,7 @@ struct CompiledAudioClipRuntime
     std::unique_ptr<StftStretcher> stretcher;
     double readPos = 0.0;
     bool wasPlaying = false;
+    int64_t lastLoopIdx = -1;
 };
 
 struct CompiledAutomationLane

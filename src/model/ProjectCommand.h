@@ -622,6 +622,29 @@ struct ResizePlaylistClip
     int64_t deltaTicks = kTicksPerBar;
 };
 
+struct TogglePlaylistStretchMode
+{
+};
+
+struct StretchPlaylistClip
+{
+    int trackIndex = 0;
+    int64_t tick = 0;
+    int64_t deltaTicks = kTicksPerBar;
+};
+
+struct FitAudioClipBars
+{
+    double targetBars = 1.0;
+};
+
+struct ResizeOrStretchPlaylistClipById
+{
+    uint32_t clipId = 0;
+    int64_t newDurationTicks = kTicksPerBar;
+    bool stretch = false;
+};
+
 struct DeletePlaylistRange
 {
     int minTrack = 0;
@@ -932,6 +955,10 @@ using ProjectCommand = std::variant<
     cmd::MutePlaylistClip,
     cmd::SlicePlaylistClip,
     cmd::ResizePlaylistClip,
+    cmd::TogglePlaylistStretchMode,
+    cmd::StretchPlaylistClip,
+    cmd::FitAudioClipBars,
+    cmd::ResizeOrStretchPlaylistClipById,
     cmd::DeletePlaylistRange,
     cmd::PastePlaylistClips,
     cmd::AddMixerSend,

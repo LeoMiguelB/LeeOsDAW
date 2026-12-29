@@ -1274,6 +1274,56 @@ TEST_CASE("Pass 3 offscreen UI smoke: automation, mixer pan/rmsend/scroll, REC, 
         REQUIRE(img.isValid());
     }
 
+    // 6. Truthful Playlist Cut / Slice indicator + Right-Edge Drag Stretch coalesced undo
+    {
+        PlaylistClip aClip;
+        aClip.kind = PlaylistClipKind::Audio;
+        aClip.trackIndex = 1;
+        aClip.startTick = 0;
+        aClip.durationTicks = kTicksPerBar * 2;
+        aClip.originalBpm = 0.0;
+        const uint32_t aId = state.playlistMutable().addClip(aClip);
+
+        REQUIRE(PlaylistPane::findSliceableClipAt(state.playlist().clips(), 1, 0) == nullptr);
+        REQUIRE(PlaylistPane::findSliceableClipAt(state.playlist().clips(), 1, kTicksPerBar) != nullptr);
+        REQUIRE(PlaylistPane::formatCutHeaderBadge(kTicksPerBar + kPpqn) == "Cut @ Bar 2.2 (S)");
+
+        // Sync focus inside clip and paint offscreen with Cut caret & [STRETCH] badge
+        state.applyCommand(cmd::TogglePlaylistStretchMode{});
+        REQUIRE(state.playlistStretchMode());
+        ModalInputRouter plRouter;
+        GridContext plCtx;
+        plCtx.playlistVisible = true;
+        plCtx.playlistSnapTicks = kTicksPerBar;
+        CursorPos plCur;
+        plCur.playlistTrack = 1;
+        plCur.playlistTick = kTicksPerBar;
+        plRouter.syncFocusAndCursor(FocusedPane::Playlist, plCur, plCtx);
+        workspace.playlistPane().updateViewState(state, plRouter, engine.telemetry());
+
+        juce::Image imgCut(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics gCut(imgCut);
+        workspace.paintEntireComponent(gCut, true);
+        REQUIRE(imgCut.isValid());
+
+        // Right-edge drag in Stretch mode coalesces into a single undo transaction
+        workspace.playlistPane().simulateClipRightEdgeDrag(aId, {kTicksPerBar * 3, kTicksPerBar * 4});
+        {
+            const auto* c = state.playlist().findClipById(aId);
+            REQUIRE(c != nullptr);
+            REQUIRE(c->stretchEnabled);
+            REQUIRE(c->durationTicks == kTicksPerBar * 4);
+            REQUIRE(c->originalBpm == Catch::Approx(state.bpm()));
+        }
+        state.undo();
+        {
+            const auto* c = state.playlist().findClipById(aId);
+            REQUIRE(c != nullptr);
+            REQUIRE(c->durationTicks == kTicksPerBar * 2);
+            REQUIRE_FALSE(c->stretchEnabled);
+        }
+    }
+
     engine.clearActivePlanForTeardown();
     fs::remove_all(tmpDir, ec);
 }

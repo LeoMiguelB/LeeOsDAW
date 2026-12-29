@@ -171,3 +171,138 @@ TEST_CASE("AudioEngine Song mode plays Pattern clips, STFT-stretched Audio clips
 
     engine.clearActivePlanForTeardown();
 }
+
+TEST_CASE("AudioEngine Song mode loops standard and STFT-stretched Audio clips identically across uneven block sizes", "[phase3][playlist][engine][rt][multiloop]")
+{
+    constexpr double kSr = 48000.0;
+    constexpr double kBpm = 120.0;
+    // 1 bar at 120 BPM = 2.0 seconds = 96000 frames
+    constexpr int kLoopFrames = 96000;
+    constexpr int kNumLoops = 3;
+
+    SampleData sample;
+    sample.sampleRate = kSr;
+    sample.numFrames = kLoopFrames;
+    sample.left.resize(kLoopFrames);
+    sample.right.resize(kLoopFrames);
+    for (int i = 0; i < kLoopFrames; ++i)
+    {
+        const float env = 0.25f + 0.5f * (static_cast<float>(i) / static_cast<float>(kLoopFrames));
+        const float v = env * std::sin(2.0f * std::numbers::pi_v<float> * 261.63f * static_cast<float>(i) / static_cast<float>(kSr));
+        sample.left[static_cast<std::size_t>(i)] = v;
+        sample.right[static_cast<std::size_t>(i)] = v;
+    }
+
+    const auto runTest = [&](bool stretchEnabled, int blockSize)
+    {
+        AudioEngine engine;
+        engine.prepareToPlay(kSr, 512);
+
+        std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+        std::vector<MixerEdgeSpec> edges;
+        for (int i = 0; i < kNumMixerNodes; ++i)
+            nodes[static_cast<std::size_t>(i)].nodeId = i;
+        for (int i = 1; i <= kNumMixerInserts; ++i)
+            edges.push_back(MixerEdgeSpec{i, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+        auto dag = MixerDag::compile(nodes, edges, 4096, kSr);
+        REQUIRE(dag.ok());
+
+        std::vector<PatternData> patterns(1);
+        PlaylistModel pl;
+        PlaylistClip aClip;
+        aClip.kind = PlaylistClipKind::Audio;
+        aClip.trackIndex = 0;
+        aClip.startTick = 0;
+        aClip.durationTicks = kTicksPerBar;
+        aClip.sample = &sample;
+        aClip.targetInsert = 1;
+        aClip.stretchEnabled = stretchEnabled;
+        aClip.stretchRatio = 1.0f;
+        aClip.originalBpm = stretchEnabled ? kBpm : 0.0;
+        pl.addClip(aClip);
+
+        auto compiledPl = compilePlaylistPlan(pl, patterns, 1);
+        REQUIRE(compiledPl != nullptr);
+
+        auto push = [&](const AudioCommand& c) { REQUIRE(engine.commandQueue().tryPush(c)); };
+        {
+            AudioCommand c; c.type = AudioCommandType::SwapPlan; c.ptrValue = dag.plan.get(); push(c);
+        }
+        {
+            AudioCommand c; c.type = AudioCommandType::SwapPlaylistPlan; c.ptrValue = compiledPl.get(); push(c);
+        }
+        {
+            AudioCommand c; c.type = AudioCommandType::SetTransportMode; c.intValue = 1; push(c);
+        }
+        {
+            AudioCommand c; c.type = AudioCommandType::SetBpm; c.doubleValue = kBpm; push(c);
+        }
+        {
+            AudioCommand c; c.type = AudioCommandType::SetTransportPlaying; c.boolValue1 = true; push(c);
+        }
+
+        const int totalFrames = kLoopFrames * kNumLoops;
+        std::vector<float> outL(static_cast<std::size_t>(totalFrames), 0.0f);
+        std::vector<float> outR(static_cast<std::size_t>(totalFrames), 0.0f);
+        std::size_t allocs = 0;
+        {
+            leeos::test::RtAllocGuard guard;
+            for (int off = 0; off < totalFrames; off += blockSize)
+            {
+                const int n = std::min(blockSize, totalFrames - off);
+                engine.processBlock(outL.data() + off, outR.data() + off, n);
+            }
+            allocs = guard.allocations();
+        }
+        REQUIRE(allocs == 0);
+        leeos::test::assertBufferFinite(outL.data(), outR.data(), totalFrames);
+
+        auto rms = [&](int start, int count) {
+            double sum = 0.0;
+            for (int i = 0; i < count; ++i)
+            {
+                const double s = outL[static_cast<std::size_t>(start + i)];
+                sum += s * s;
+            }
+            return std::sqrt(sum / static_cast<double>(count));
+        };
+
+        const double rms1 = rms(0, kLoopFrames);
+        const double rms2 = rms(kLoopFrames, kLoopFrames);
+        const double rms3 = rms(2 * kLoopFrames, kLoopFrames);
+        REQUIRE(rms1 > 0.05);
+        REQUIRE(rms2 == Catch::Approx(rms1).margin(stretchEnabled ? 0.02 : 1e-4));
+        REQUIRE(rms3 == Catch::Approx(rms1).margin(stretchEnabled ? 0.02 : 1e-4));
+
+        // Compare Loop 2 and Loop 3 sample-wise against Loop 1
+        float maxDiff2 = 0.0f;
+        float maxDiff3 = 0.0f;
+        for (int i = 0; i < kLoopFrames; ++i)
+        {
+            const float s1 = outL[static_cast<std::size_t>(i)];
+            const float s2 = outL[static_cast<std::size_t>(kLoopFrames + i)];
+            const float s3 = outL[static_cast<std::size_t>(2 * kLoopFrames + i)];
+            maxDiff2 = std::max(maxDiff2, std::abs(s2 - s1));
+            maxDiff3 = std::max(maxDiff3, std::abs(s3 - s1));
+        }
+        if (!stretchEnabled)
+        {
+            REQUIRE(maxDiff2 < 1e-4f);
+            REQUIRE(maxDiff3 < 1e-4f);
+        }
+        else
+        {
+            // STFT re-priming on each loop wrap stays closely consistent across loops
+            REQUIRE(maxDiff2 < 0.05f);
+            REQUIRE(maxDiff3 < 0.05f);
+        }
+
+        engine.clearActivePlanForTeardown();
+    };
+
+    for (int bs : {127, 128, 512})
+    {
+        SECTION("Standard blockSize=" + std::to_string(bs)) { runTest(false, bs); }
+        SECTION("STFT stretch blockSize=" + std::to_string(bs)) { runTest(true, bs); }
+    }
+}

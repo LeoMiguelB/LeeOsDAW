@@ -193,3 +193,90 @@ TEST_CASE("CommandParser and ModalInputRouter Phase 3 grammar and 100,000-keystr
         REQUIRE(cur.channel < ctx.numChannels);
     }
 }
+
+TEST_CASE(":fit <bars> parses cleanly and rejects out-of-range values", "[phase3][parser][stretch]")
+{
+    auto ok = CommandParser::parse(":fit 2.5");
+    REQUIRE(ok.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::FitAudioClipBars>(*ok.command));
+    REQUIRE(std::get<cmd::FitAudioClipBars>(*ok.command).targetBars == Catch::Approx(2.5));
+
+    auto okMin = CommandParser::parse(":fit 0.125");
+    REQUIRE(okMin.command.has_value());
+    auto okMax = CommandParser::parse(":fit 256");
+    REQUIRE(okMax.command.has_value());
+
+    REQUIRE_FALSE(CommandParser::parse(":fit").command.has_value());
+    REQUIRE_FALSE(CommandParser::parse(":fit 0").command.has_value());
+    REQUIRE_FALSE(CommandParser::parse(":fit 300").command.has_value());
+    REQUIRE_FALSE(CommandParser::parse(":fit abc").command.has_value());
+}
+
+TEST_CASE("ProjectState Playlist Stretch Toggle, direct stretch, :fit, and BPM-lock undo", "[phase3][state][stretch]")
+{
+    AudioEngine engine;
+    SampleLoader loader;
+    ProjectState state(engine, loader);
+
+    PlaylistClip audio;
+    audio.kind = PlaylistClipKind::Audio;
+    audio.trackIndex = 0;
+    audio.startTick = 0;
+    audio.durationTicks = kTicksPerBar * 2;
+    audio.pitchSemitones = -2.0f;
+    audio.originalBpm = 0.0;
+    const uint32_t id = state.playlistMutable().addClip(audio);
+
+    CursorPos cur;
+    cur.playlistTrack = 0;
+    cur.playlistTick = 0;
+    state.setFocusedCursorForReload(cur);
+
+    // Default stretch mode is OFF: ResizePlaylistClip trims without enabling stretch
+    REQUIRE_FALSE(state.playlistStretchMode());
+    state.applyCommand(cmd::ResizePlaylistClip{0, 0, kTicksPerBar});
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->durationTicks == kTicksPerBar * 3);
+        REQUIRE_FALSE(c->stretchEnabled);
+    }
+
+    // Toggle stretch mode ON: ResizePlaylistClip stretches Audio clip
+    state.applyCommand(cmd::TogglePlaylistStretchMode{});
+    REQUIRE(state.playlistStretchMode());
+    state.applyCommand(cmd::ResizePlaylistClip{0, 0, kTicksPerBar * 3});
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->stretchEnabled);
+        REQUIRE(c->stretchRatio == Catch::Approx(2.0f));
+        REQUIRE(c->pitchSemitones == Catch::Approx(-2.0f));
+        REQUIRE(c->originalBpm == Catch::Approx(120.0));
+    }
+
+    // Undo restores pre-stretch duration & state
+    state.undo();
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->durationTicks == kTicksPerBar * 3);
+        REQUIRE_FALSE(c->stretchEnabled);
+    }
+
+    // :fit 4 works even when stretch mode is OFF
+    state.applyCommand(cmd::TogglePlaylistStretchMode{});
+    REQUIRE_FALSE(state.playlistStretchMode());
+    state.applyCommand(cmd::FitAudioClipBars{4.0});
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->stretchEnabled);
+        REQUIRE(c->durationTicks == kTicksPerBar * 4);
+        REQUIRE(c->originalBpm == Catch::Approx(120.0));
+    }
+
+    // Subsequent :bpm change preserves stamped originalBpm
+    state.applyCommand(cmd::SetBpm{140.0});
+    REQUIRE(state.playlist().findClipById(id)->originalBpm == Catch::Approx(120.0));
+}

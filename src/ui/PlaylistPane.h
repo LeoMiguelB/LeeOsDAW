@@ -56,7 +56,10 @@ public:
     void simulateAutomationInsertPoint(uint32_t clipId, int64_t tickOffset, float value);
     void simulateAutomationDragSequence(uint32_t clipId, int pointIndex, const std::vector<AutomationPoint>& steps);
     void simulateAutomationDeletePoint(uint32_t clipId, int pointIndex);
+    void simulateClipRightEdgeDrag(uint32_t clipId, const std::vector<int64_t>& targetDurationsTicks);
 
+    static const PlaylistClip* findSliceableClipAt(const std::vector<PlaylistClip>& clips, int track, int64_t tick) noexcept;
+    static juce::String formatCutHeaderBadge(int64_t tick);
     static juce::String formatAudioClipBadge(const PlaylistClip& clip);
     static juce::String formatClipHeaderInfo(const PlaylistClip& clip);
 
@@ -79,6 +82,7 @@ private:
 
     PlaylistViewport viewport_{};
     bool focused_ = false;
+    bool stretchMode_ = false;
     TransportMode transportMode_ = TransportMode::Pattern;
     int activePatternIndex_ = 0;
     CursorPos cursor_{};
@@ -106,6 +110,10 @@ private:
 
     uint32_t draggingAutoClipId_ = 0;
     int draggingAutoPointIdx_ = -1;
+
+    uint32_t resizingClipId_ = 0;
+    int64_t resizeClipStartTick_ = 0;
+    int64_t resizeLastDurationTicks_ = kTicksPerBar;
 };
 
 } // namespace leeos

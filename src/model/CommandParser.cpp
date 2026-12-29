@@ -941,6 +941,16 @@ ParseResult CommandParser::parse(std::string_view input)
             static_cast<float>(v1)}, {}};
     }
 
+    if (cmdName == "fit")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :fit <bars> (0.125..256.0)"};
+        double bars = 0.0;
+        if (!parseDouble(tokens[1], bars) || bars < 0.125 || bars > 256.0)
+            return {std::nullopt, "Bars must be in [0.125, 256.0]"};
+        return {cmd::FitAudioClipBars{bars}, {}};
+    }
+
     if (cmdName == "stretch")
     {
         if (tokens.size() < 2 || tokens.size() > 6)

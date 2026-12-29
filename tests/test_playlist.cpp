@@ -289,3 +289,76 @@ TEST_CASE("PlaylistViewport scroll, zoom, auto-follow, and scrolled geometry", "
     REQUIRE(rulerTick.has_value());
     REQUIRE(*rulerTick == int64_t{20} * kTicksPerBar);
 }
+
+TEST_CASE("Audio clip slicing advances sourceOffsetSamples and recomputes windowed 64-bin waveformPeaks", "[playlist][slice]")
+{
+    SampleData sample;
+    sample.sampleRate = 48000.0;
+    sample.numFrames = 192000; // 4.0s = 2 bars at 120 BPM
+    sample.left.assign(static_cast<std::size_t>(sample.numFrames), 0.0f);
+    // First half quiet (0.1), second half loud (0.9) with a ramp in the middle
+    for (int i = 0; i < 96000; ++i)
+        sample.left[static_cast<std::size_t>(i)] = (i < 48000) ? 0.05f : 0.1f;
+    for (int i = 96000; i < 192000; ++i)
+        sample.left[static_cast<std::size_t>(i)] = (i < 144000) ? 0.2f : 0.9f;
+
+    PlaylistModel pl;
+    PlaylistClip clip;
+    clip.kind = PlaylistClipKind::Audio;
+    clip.trackIndex = 0;
+    clip.startTick = 0;
+    clip.durationTicks = 2 * kTicksPerBar;
+    clip.sample = &sample;
+    pl.addClip(clip);
+
+    REQUIRE(pl.sliceClipAt(0, kTicksPerBar, 120.0, 48000.0));
+    REQUIRE(pl.clips().size() == 2);
+
+    const auto* left = pl.findClipAt(0, 0);
+    const auto* right = pl.findClipAt(0, kTicksPerBar);
+    REQUIRE(left != nullptr);
+    REQUIRE(right != nullptr);
+    REQUIRE(left->sourceOffsetSamples == 0);
+    REQUIRE(right->sourceOffsetSamples == 96000);
+    REQUIRE(left->hasWaveformPeaks);
+    REQUIRE(right->hasWaveformPeaks);
+    // Left half normalized peaks: start ~0.5, end ~1.0
+    REQUIRE(left->waveformPeaks[0] == Catch::Approx(0.5f).margin(0.05f));
+    REQUIRE(left->waveformPeaks[63] == Catch::Approx(1.0f).margin(0.05f));
+    // Right half normalized peaks: start ~0.222, end ~1.0
+    REQUIRE(right->waveformPeaks[0] == Catch::Approx(0.2f / 0.9f).margin(0.05f));
+    REQUIRE(right->waveformPeaks[63] == Catch::Approx(1.0f).margin(0.05f));
+}
+
+TEST_CASE("PlaylistModel::stretchAudioClipToDuration scales multiplicatively, clamps [0.25x,4.0x], preserves pitch, and stamps originalBpm", "[playlist][stretch]")
+{
+    PlaylistClip clip;
+    clip.kind = PlaylistClipKind::Audio;
+    clip.durationTicks = kTicksPerBar * 2;
+    clip.stretchEnabled = false;
+    clip.stretchRatio = 1.0f;
+    clip.pitchSemitones = 3.5f;
+    clip.originalBpm = 0.0;
+
+    // Stretch from 2 bars to 4 bars at 128 BPM
+    REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 4, 128.0));
+    REQUIRE(clip.stretchEnabled);
+    REQUIRE(clip.stretchRatio == Catch::Approx(2.0f));
+    REQUIRE(clip.durationTicks == kTicksPerBar * 4);
+    REQUIRE(clip.pitchSemitones == Catch::Approx(3.5f));
+    REQUIRE(clip.originalBpm == Catch::Approx(128.0));
+    REQUIRE(clip.durationManuallyEdited);
+
+    // Attempt to stretch to 16 bars (would be 8.0x) -> clamps to 4.0x and achievable 8 bars
+    REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 16, 140.0));
+    REQUIRE(clip.stretchRatio == Catch::Approx(4.0f));
+    REQUIRE(clip.durationTicks == kTicksPerBar * 8);
+    // Already stamped originalBpm is NOT overwritten
+    REQUIRE(clip.originalBpm == Catch::Approx(128.0));
+    REQUIRE(clip.pitchSemitones == Catch::Approx(3.5f));
+
+    // Hit lower clamp 0.25x
+    REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, 240, 128.0));
+    REQUIRE(clip.stretchRatio == Catch::Approx(0.25f));
+    REQUIRE(clip.durationTicks == kTicksPerBar / 2);
+}

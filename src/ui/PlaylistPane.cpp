@@ -51,6 +51,7 @@ void PlaylistPane::updateViewState(const ProjectState& state,
                                    const EngineTelemetry& telemetry)
 {
     focused_ = (router.focusedPane() == FocusedPane::Playlist);
+    stretchMode_ = state.playlistStretchMode();
     transportMode_ = state.transportMode();
     activePatternIndex_ = state.activePatternIndex();
     cursor_ = router.cursor();
@@ -82,11 +83,17 @@ void PlaylistPane::paint(juce::Graphics& g)
     g.setColour(focused_ ? theme::kBorderFocused : theme::kTextMuted);
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
     const juce::String modeTag = (transportMode_ == TransportMode::Song) ? "[SONG]" : "[PAT]";
-    juce::String headerText = "PLAYLIST  " + modeTag + "  Pat " + juce::String(activePatternIndex_ + 1)
+    const juce::String stretchTag = stretchMode_ ? "  [STRETCH]" : "";
+    const PlaylistClip* sliceableClip = focused_
+        ? findSliceableClipAt(clips_, cursor_.playlistTrack, cursor_.playlistTick)
+        : nullptr;
+    juce::String headerText = "PLAYLIST  " + modeTag + stretchTag + "  Pat " + juce::String(activePatternIndex_ + 1)
                             + "  (" + juce::String(static_cast<int>(clips_.size())) + " clips)  "
                             + "Bars " + juce::String(viewport_.firstVisibleBar + 1) + "-"
                             + juce::String(viewport_.firstVisibleBar + viewport_.visibleBars)
                             + " [" + juce::String(viewport_.visibleBars) + "b]";
+    if (sliceableClip != nullptr)
+        headerText += "  |  " + formatCutHeaderBadge(cursor_.playlistTick);
     for (const auto& c : clips_)
     {
         if (c.trackIndex == cursor_.playlistTrack
@@ -318,6 +325,16 @@ void PlaylistPane::paint(juce::Graphics& g)
         const float y = static_cast<float>(gridArea.getY()) + static_cast<float>(cursor_.playlistTrack - firstTrack) * rowH;
         g.setColour(focused_ ? theme::kCursorBorder : theme::kTextMuted);
         g.drawRect(x, y, w, rowH, focused_ ? 2.0f : 1.0f);
+
+        if (sliceableClip != nullptr)
+        {
+            const juce::Colour cutCol(0xffff6b6b);
+            g.setColour(cutCol);
+            g.drawLine(x, y, x, y + rowH, 2.5f);
+            juce::Path notch;
+            notch.addTriangle(x - 5.0f, y, x + 5.0f, y, x, y + 7.0f);
+            g.fillPath(notch);
+        }
     }
 
     // Playhead
@@ -376,6 +393,24 @@ void PlaylistPane::updateDropPreview(int x, int y, int fileCount)
         dropPreviewCount_ = fileCount;
     }
     repaint();
+}
+
+const PlaylistClip* PlaylistPane::findSliceableClipAt(const std::vector<PlaylistClip>& clips, int track, int64_t tick) noexcept
+{
+    for (const auto& c : clips)
+    {
+        if (c.trackIndex == track && c.startTick < tick && tick < c.startTick + c.durationTicks)
+            return &c;
+    }
+    return nullptr;
+}
+
+juce::String PlaylistPane::formatCutHeaderBadge(int64_t tick)
+{
+    const int64_t safeTick = std::max<int64_t>(0, tick);
+    const int64_t bar = safeTick / kTicksPerBar + 1;
+    const int64_t beat = (safeTick % kTicksPerBar) / kPpqn + 1;
+    return "Cut @ Bar " + juce::String(bar) + "." + juce::String(beat) + " (S)";
 }
 
 juce::String PlaylistPane::formatAudioClipBadge(const PlaylistClip& clip)
@@ -508,6 +543,21 @@ void PlaylistPane::simulateAutomationDragSequence(uint32_t clipId, int pointInde
     }
 }
 
+void PlaylistPane::simulateClipRightEdgeDrag(uint32_t clipId, const std::vector<int64_t>& targetDurationsTicks)
+{
+    if (!dispatchCommand_ || targetDurationsTicks.empty())
+        return;
+    dispatchCommand_(cmd::BeginUndoTransaction{});
+    for (int64_t dur : targetDurationsTicks)
+    {
+        dispatchCommand_(cmd::ResizeOrStretchPlaylistClipById{
+            clipId,
+            std::max<int64_t>(240, dur),
+            stretchMode_});
+    }
+    dispatchCommand_(cmd::CommitUndoTransaction{});
+}
+
 void PlaylistPane::simulateAutomationDeletePoint(uint32_t clipId, int pointIndex)
 {
     for (const auto& c : clips_)
@@ -592,6 +642,25 @@ void PlaylistPane::mouseDown(const juce::MouseEvent& e)
             }
         }
 
+        if (!e.mods.isRightButtonDown())
+        {
+            const auto geom = currentGridGeometry();
+            const int64_t baseTick = static_cast<int64_t>(viewport_.firstVisibleBar) * kTicksPerBar;
+            const int64_t visibleTicks = std::max<int64_t>(1, static_cast<int64_t>(viewport_.visibleBars) * kTicksPerBar);
+            const float pxPerTick = static_cast<float>(geom.width) / static_cast<float>(visibleTicks);
+            const int clipRightX = static_cast<int>(std::round(
+                static_cast<float>(geom.x) + static_cast<float>(hit->startTick + hit->durationTicks - baseTick) * pxPerTick));
+            if (PlaylistGridGeometry::hitTestClipRightEdge(e.x, clipRightX, 6))
+            {
+                resizingClipId_ = hit->id;
+                resizeClipStartTick_ = hit->startTick;
+                resizeLastDurationTicks_ = hit->durationTicks;
+                if (dispatchCommand_)
+                    dispatchCommand_(cmd::BeginUndoTransaction{});
+                return;
+            }
+        }
+
         draggingClipId_ = hit->id;
         dragOrigTrack_ = hit->trackIndex;
         dragOrigTick_ = hit->startTick;
@@ -632,6 +701,27 @@ void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
         return;
     }
 
+    if (resizingClipId_ != 0)
+    {
+        const auto geom = currentGridGeometry();
+        const auto rawOpt = geom.pointToRulerTick(
+            std::clamp(e.x, geom.x, std::max(geom.x, geom.x + geom.width - 1)),
+            playlistSnapTicks_);
+        if (rawOpt.has_value())
+        {
+            const int64_t snap = std::max<int64_t>(240, playlistSnapTicks_);
+            const int64_t rawEnd = std::max<int64_t>(resizeClipStartTick_ + 240, *rawOpt);
+            const int64_t snappedDur = std::max<int64_t>(240, ((rawEnd - resizeClipStartTick_ + snap / 2) / snap) * snap);
+            if (snappedDur != resizeLastDurationTicks_)
+            {
+                resizeLastDurationTicks_ = snappedDur;
+                if (dispatchCommand_)
+                    dispatchCommand_(cmd::ResizeOrStretchPlaylistClipById{resizingClipId_, snappedDur, stretchMode_});
+            }
+        }
+        return;
+    }
+
     if (draggingClipId_ == 0)
         return;
 
@@ -655,6 +745,14 @@ void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
 
 void PlaylistPane::mouseUp(const juce::MouseEvent&)
 {
+    if (resizingClipId_ != 0)
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::CommitUndoTransaction{});
+        resizingClipId_ = 0;
+        repaint();
+        return;
+    }
     if (draggingAutoClipId_ != 0)
     {
         if (dispatchCommand_)

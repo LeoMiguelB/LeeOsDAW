@@ -53,6 +53,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `master` or `ins1..ins16` (default `master`) |
 | **Add Automation Clip** | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | Gain ramp by default; `pan` prefix creates a pan lane. `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
 | **Configure Stretch** | `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]` | Omit `clipId` to target cursor Audio clip; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
+| **Fit Audio Clip** | `:fit <bars>` | Stretch Audio clip under Playlist cursor to exact bar length (`0.125..256.0`), clamped to `[0.25x, 4.0x]`, auto-stamps `originalBpm` |
 | **Clip Route** | `:cliproute [clipId] <master\|ins1..ins16>` | Undoable; omit `clipId` to target cursor Audio clip |
 | **Clip Gain** | `:clipgain [clipId] <-60..+12>` | Undoable; gain in dB; omit `clipId` to target cursor Audio clip |
 
@@ -228,6 +229,16 @@ Enables or disables LeeOsDAW's 0 ms RAM-read-ahead **STFT phase-vocoder** on an 
 :stretch 1 on 1.0 7              # Pitch-shift clip 1 up +7 semitones (length unchanged)
 :stretch 2 on 1.0 0 128          # Lock a 128 BPM loop to the current project BPM
 :stretch 1 off                   # Disable stretching on clip 1
+```
+
+### `:fit` — Fit Cursor Audio Clip to Exact Bar Count
+```text
+:fit <bars 0.125..256.0>
+```
+Stretches the Audio clip under the Playlist cursor using pitch-preserving STFT stretch, multiplicative ratio scaling clamped to `[0.25x, 4.0x]` (clamping clip duration to the achievable range), and automatic `originalBpm` stamping when unset.
+```text
+:fit 4      # Fit Audio clip to exactly 4 bars
+:fit 2.5    # Fit Audio clip to 2.5 bars
 ```
 
 ---

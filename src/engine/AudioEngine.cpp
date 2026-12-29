@@ -271,7 +271,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 if (auto* pl = activePlaylistPlan_.load(std::memory_order_acquire))
                 {
                     for (auto& ac : pl->audioClips)
+                    {
                         ac.wasPlaying = false;
+                        ac.lastLoopIdx = -1;
+                    }
                 }
             }
             break;
@@ -282,7 +285,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             if (auto* pl = activePlaylistPlan_.load(std::memory_order_acquire))
             {
                 for (auto& ac : pl->audioClips)
+                {
                     ac.wasPlaying = false;
+                    ac.lastLoopIdx = -1;
+                }
             }
             const int64_t targetTick = std::max<int64_t>(0, static_cast<int64_t>(std::llround(cmd.doubleValue)));
             clock_.seekToTick(targetTick);
@@ -464,8 +470,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 }
 
                 // 3. Render active in-RAM Audio clips (standard or real-time STFT Stretch)
-                const double wrappedStart = std::fmod(startTotal, songTicks);
-                const double wrappedEnd = wrappedStart + (endTotal - startTotal);
+                const int64_t firstLoop = static_cast<int64_t>(std::floor(startTotal / songTicks));
+                const int64_t lastLoop = static_cast<int64_t>(std::floor((endTotal - 1e-9) / songTicks));
                 const double currentBpm = clock_.bpm();
 
                 for (auto& ac : playlistPlan->audioClips)
@@ -473,72 +479,83 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                     if (ac.sample == nullptr || ac.sample->numFrames <= 0)
                         continue;
 
-                    const double cStart = static_cast<double>(ac.startTick);
-                    const double cEnd = static_cast<double>(ac.endTick);
-                    if (wrappedEnd <= cStart || wrappedStart >= cEnd)
+                    bool playedInBlock = false;
+                    for (int64_t loopIdx = firstLoop; loopIdx <= lastLoop; ++loopIdx)
+                    {
+                        const double loopOrigin = static_cast<double>(loopIdx) * songTicks;
+                        const double absClipStart = loopOrigin + static_cast<double>(ac.startTick);
+                        const double absClipEnd = loopOrigin + static_cast<double>(ac.endTick);
+                        if (endTotal <= absClipStart + 1e-9 || startTotal >= absClipEnd - 1e-9)
+                            continue;
+
+                        const int startOff = (startTotal < absClipStart)
+                            ? std::clamp<int>(static_cast<int>(std::ceil(((absClipStart - startTotal) / tps) - 1e-7)), 0, chunkSamples)
+                            : 0;
+                        const int endOff = (endTotal > absClipEnd)
+                            ? std::clamp<int>(static_cast<int>(std::floor(((absClipEnd - startTotal) / tps) + 1e-7)), startOff, chunkSamples)
+                            : chunkSamples;
+                        const int renderN = endOff - startOff;
+                        if (renderN <= 0)
+                            continue;
+
+                        const int target = std::clamp(ac.targetInsert, 0, kNumMixerInserts);
+                        float* dstL = plan->nodeInputL(target) + startOff;
+                        float* dstR = plan->nodeInputR(target) + startOff;
+
+                        if (ac.stretchEnabled && ac.stretcher != nullptr)
+                        {
+                            double effStretch = static_cast<double>(ac.stretchRatio);
+                            if (ac.originalBpm > 0.0 && currentBpm > 0.0)
+                                effStretch = std::clamp((ac.originalBpm / currentBpm) * static_cast<double>(ac.stretchRatio), 0.25, 4.0);
+
+                            if (!ac.wasPlaying || ac.lastLoopIdx != loopIdx)
+                            {
+                                const double startFrame = static_cast<double>(ac.sourceOffsetSamples)
+                                    + std::max(0.0, (startTotal - absClipStart) / tps) / effStretch;
+                                ac.stretcher->primeFromSample(*ac.sample, startFrame, effStretch, ac.pitchSemitones);
+                                ac.wasPlaying = true;
+                                ac.lastLoopIdx = loopIdx;
+                            }
+                            ac.stretcher->renderAdd(*ac.sample, effStretch, ac.pitchSemitones, ac.gainLinear,
+                                                    1.0f, 1.0f, dstL, dstR, renderN);
+                        }
+                        else
+                        {
+                            const double step = ac.sample->sampleRate / sampleRate_;
+                            if (!ac.wasPlaying || ac.lastLoopIdx != loopIdx)
+                            {
+                                ac.readPos = static_cast<double>(ac.sourceOffsetSamples)
+                                    + std::max(0.0, (startTotal - absClipStart) / tps) * step;
+                                ac.wasPlaying = true;
+                                ac.lastLoopIdx = loopIdx;
+                            }
+                            const auto& srcL = ac.sample->left;
+                            const auto& srcR = ac.sample->right.empty() ? ac.sample->left : ac.sample->right;
+                            const int maxFrames = ac.sample->numFrames;
+                            for (int s = 0; s < renderN; ++s)
+                            {
+                                const int idx0 = static_cast<int>(ac.readPos);
+                                if (idx0 >= 0 && idx0 < maxFrames)
+                                {
+                                    const float frac = static_cast<float>(ac.readPos - static_cast<double>(idx0));
+                                    const int idx1 = std::min(idx0 + 1, maxFrames - 1);
+                                    const float l = srcL[static_cast<std::size_t>(idx0)]
+                                        + frac * (srcL[static_cast<std::size_t>(idx1)] - srcL[static_cast<std::size_t>(idx0)]);
+                                    const float r = srcR[static_cast<std::size_t>(idx0)]
+                                        + frac * (srcR[static_cast<std::size_t>(idx1)] - srcR[static_cast<std::size_t>(idx0)]);
+                                    dstL[s] += l * ac.gainLinear;
+                                    dstR[s] += r * ac.gainLinear;
+                                }
+                                ac.readPos += step;
+                            }
+                        }
+                        playedInBlock = true;
+                    }
+
+                    if (!playedInBlock)
                     {
                         ac.wasPlaying = false;
-                        continue;
-                    }
-
-                    const int startOff = (wrappedStart < cStart)
-                        ? std::clamp<int>(static_cast<int>(std::ceil(((cStart - wrappedStart) / tps) - 1e-7)), 0, chunkSamples)
-                        : 0;
-                    const int endOff = (wrappedEnd > cEnd)
-                        ? std::clamp<int>(static_cast<int>(std::floor(((cEnd - wrappedStart) / tps) + 1e-7)), startOff, chunkSamples)
-                        : chunkSamples;
-                    const int renderN = endOff - startOff;
-                    if (renderN <= 0)
-                        continue;
-
-                    const int target = std::clamp(ac.targetInsert, 0, kNumMixerInserts);
-                    float* dstL = plan->nodeInputL(target) + startOff;
-                    float* dstR = plan->nodeInputR(target) + startOff;
-
-                    if (ac.stretchEnabled && ac.stretcher != nullptr)
-                    {
-                        double effStretch = static_cast<double>(ac.stretchRatio);
-                        if (ac.originalBpm > 0.0 && currentBpm > 0.0)
-                            effStretch = std::clamp((ac.originalBpm / currentBpm) * static_cast<double>(ac.stretchRatio), 0.25, 4.0);
-
-                        if (!ac.wasPlaying)
-                        {
-                            const double startFrame = static_cast<double>(ac.sourceOffsetSamples)
-                                + std::max(0.0, (wrappedStart - cStart) / tps) / effStretch;
-                            ac.stretcher->primeFromSample(*ac.sample, startFrame, effStretch, ac.pitchSemitones);
-                            ac.wasPlaying = true;
-                        }
-                        ac.stretcher->renderAdd(*ac.sample, effStretch, ac.pitchSemitones, ac.gainLinear,
-                                                1.0f, 1.0f, dstL, dstR, renderN);
-                    }
-                    else
-                    {
-                        if (!ac.wasPlaying)
-                        {
-                            ac.readPos = static_cast<double>(ac.sourceOffsetSamples)
-                                + std::max(0.0, (wrappedStart - cStart) / tps) * (ac.sample->sampleRate / sampleRate_);
-                            ac.wasPlaying = true;
-                        }
-                        const double step = ac.sample->sampleRate / sampleRate_;
-                        const auto& srcL = ac.sample->left;
-                        const auto& srcR = ac.sample->right.empty() ? ac.sample->left : ac.sample->right;
-                        const int maxFrames = ac.sample->numFrames;
-                        for (int s = 0; s < renderN; ++s)
-                        {
-                            const int idx0 = static_cast<int>(ac.readPos);
-                            if (idx0 >= 0 && idx0 < maxFrames)
-                            {
-                                const float frac = static_cast<float>(ac.readPos - static_cast<double>(idx0));
-                                const int idx1 = std::min(idx0 + 1, maxFrames - 1);
-                                const float l = srcL[static_cast<std::size_t>(idx0)]
-                                    + frac * (srcL[static_cast<std::size_t>(idx1)] - srcL[static_cast<std::size_t>(idx0)]);
-                                const float r = srcR[static_cast<std::size_t>(idx0)]
-                                    + frac * (srcR[static_cast<std::size_t>(idx1)] - srcR[static_cast<std::size_t>(idx0)]);
-                                dstL[s] += l * ac.gainLinear;
-                                dstR[s] += r * ac.gainLinear;
-                            }
-                            ac.readPos += step;
-                        }
+                        ac.lastLoopIdx = -1;
                     }
                 }
             }

@@ -74,6 +74,7 @@ struct GridContext
     bool pianoRollVisible = false;
     bool browserVisible = false;
     bool playlistVisible = false;
+    bool playlistStretchMode = false;
     int64_t gridSnapTicks = 240; // 1/16th note at 960 PPQN
     int64_t playlistSnapTicks = kTicksPerBar;
     int64_t songEndTick = kTicksPerBar;
@@ -81,6 +82,8 @@ struct GridContext
     std::function<bool(int ch)> channelShowsPianoRollPreview;
     std::function<PianoRollYankBuffer(int ch, int64_t minTick, int64_t maxTick, int minNote, int maxNote)> yankPianoRollNotes;
     std::function<PlaylistYankBuffer(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick)> yankPlaylistClips;
+    std::function<std::optional<std::pair<int64_t, int>>(int ch, int64_t tick, int dir, bool toEnd)> findPianoRollToken;
+    std::function<std::optional<int64_t>(int track, int64_t tick, int dir, bool toEnd)> findPlaylistClipToken;
 };
 
 class ModalInputRouter
@@ -152,6 +155,7 @@ public:
 
 private:
     void clampCursor(const GridContext& ctx) noexcept;
+    void applyWordMotion(char key, int count, const GridContext& ctx);
     int consumeCountOrDefault(int def = 1) noexcept;
     void clearPendingCount() noexcept;
     CommandTarget currentTarget() const noexcept;

@@ -1,0 +1,31 @@
+# Tasks
+
+## 1. Playlist Audio Clip Multi-Loop Playback & Audio Slicing
+
+- [x] 1.1 Add `lastLoopIdx = -1` to `CompiledAudioClipRuntime` in `src/model/Playlist.h` and update `AudioEngine::processBlock` in `src/engine/AudioEngine.cpp` so Song-mode Audio clips iterate `loopIdx` from `firstLoop` to `lastLoop`, split chunks cleanly across the `songTicks` loop boundary, reset `readPos` or re-prime `StftStretcher::primeFromSample` on every new loop wrap, and reset `lastLoopIdx` on stop/seek; verify compilation and zero RT heap allocations in `rt-alloc-check`.
+- [x] 1.2 Add dedicated multi-loop regression tests in `tests/test_playlist_engine.cpp` verifying Loops 1, 2, and 3 produce identical finite non-silent audio for both standard and STFT-stretched Audio clips across uneven block sizes (`127`, `128`, `512`) with zero RT heap allocations, and verify Phase 1–3 golden-render null tests remain `< 1e-6f`.
+- [x] 1.3 Add a pure windowed 64-bin waveform peak helper and update `PlaylistModel::sliceClipAt` (`src/model/Playlist.h/.cpp`) plus `cmd::SlicePlaylistClip` handling in `src/model/ProjectState.cpp` so slicing an Audio clip advances `rightClip.sourceOffsetSamples` (accounting for sample rate, `stretchRatio`, and BPM-locked effective stretch) and recomputes both halves' `waveformPeaks` strictly from their `[sourceOffsetSamples, sourceOffsetSamples + spanSamples)` sample windows; verify with unit tests in `tests/test_project_state.cpp` and `tests/test_playlist_engine.cpp`.
+
+## 2. Vim Word Motions (`w` / `b` / `e` and `W` / `B`)
+
+- [x] 2.1 Add pure C++20 token-query callbacks (`PianoRoll` note tokens and `Playlist` clip tokens) to `GridContext` in `src/model/ModalInputRouter.h` and wire them in `WorkspaceComponent::makeGridContext()` (`src/ui/WorkspaceComponent.cpp`); verify `ModalInputRouter` remains free of JUCE/UI dependencies.
+- [x] 2.2 Implement counted `w` / `b` / `e` (musical tokens with grid fallback) and `W` / `B` (fixed grid chunks) in `ModalInputRouter` (`src/model/ModalInputRouter.cpp`) for both `NORMAL` and `VISUAL` modes across Channel Rack, Piano Roll (snapping `cursor_.midiNote` to the landed note's pitch), Playlist, Browser (`w`/`b` 5-row jumps), and Mixer (keeping bare `b` as FX bypass and binding `w`/`W`/`B` to 4-strip jumps).
+- [x] 2.3 Add comprehensive Catch2 unit tests in `tests/test_modal_input.cpp` covering `w`/`b`/`e`/`W`/`B` with counts, empty-grid fallbacks, Piano Roll pitch snapping, Visual selection extension across all panes, and Mixer bare `b` FX bypass preservation, and verify all new tests pass.
+- [x] 2.4 Update BOTH `docs/wiki/` (Keybindings & Modal Vim reference) and task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) plus `README.md` with the `w`/`b`/`e`/`W`/`B` motion tables and Mixer `b` exception; verify all documented links and bindings match `ModalInputRouter`.
+
+## 3. Truthful Playlist Cut / Slice Indicator
+
+- [x] 3.1 Add pure helpers `PlaylistPane::findSliceableClipAt` and `PlaylistPane::formatCutHeaderBadge` (`src/ui/PlaylistPane.h/.cpp`) and update `PlaylistPane::paint` so when `focused_` and `cursor_.playlistTick` is strictly inside a sliceable clip (`c.startTick < tick && tick < c.startTick + c.durationTicks`), it draws a high-contrast vertical cut line + top notch caret on the exact left edge (`cursor_.playlistTick`) of the cursor box and displays `Cut @ Bar B.b (S)` in the Playlist header, rendering only the normal cursor box on empty space or a clip's `startTick` edge.
+- [x] 3.2 Add offscreen UI smoke tests in `tests/test_ui_smoke.cpp` (rendering to offscreen `juce::Image` with zero real X11 windows) verifying `findSliceableClipAt`, `formatCutHeaderBadge`, and offscreen paint behavior when inside a clip vs. on a clip start edge vs. on empty space.
+
+## 4. Keyboard-Centric FL-Style Audio Clip Stretching on Playlist
+
+- [x] 4.1 Add `cmd::TogglePlaylistStretchMode`, `cmd::StretchPlaylistClip`, `cmd::FitAudioClipBars`, and `cmd::ResizeOrStretchPlaylistClipById` to `src/model/ProjectCommand.h`, and parse `:fit <bars>` (`0.125..256.0`) in `src/model/CommandParser.cpp`; verify parser acceptance and error rejection tests in `tests/test_command_parser.cpp`.
+- [x] 4.2 Implement `PlaylistModel::stretchAudioClipToDuration` (`src/model/Playlist.h/.cpp`) with pitch-preserving STFT stretch (`stretchEnabled = true`, preserving `pitchSemitones`), multiplicative scaling (`newRatio = clamp(currentRatio * newDur / oldDur, 0.25f, 4.0f)`) clamping `durationTicks` to the achievable `[0.25x, 4.0x]` range, and automatic `originalBpm = currentBpm` stamping when `originalBpm == 0.0`, and wire `playlistStretchMode_` plus all new stretch commands in `src/model/ProjectState.h/.cpp`.
+- [x] 4.3 Bind `T` (Stretch Toggle), `[count]}` / `[count]{` (direct 1-key Audio clip stretch), and Stretch-Toggle-aware `[count]>` / `[count]<` in `ModalInputRouter` (`src/model/ModalInputRouter.h/.cpp`), and update `PlaylistPane` (`src/ui/PlaylistPane.h/.cpp`) to render the `[STRETCH]` header badge and support right-edge clip drag (trim when OFF, stretch when ON, coalesced as a single undo transaction via `BeginUndoTransaction`/`CommitUndoTransaction`) with a headless parity helper `simulateClipRightEdgeDrag`.
+- [x] 4.4 Add unit and offscreen UI tests in `tests/test_modal_input.cpp`, `tests/test_project_state.cpp`, and `tests/test_ui_smoke.cpp` verifying `T` toggle + `[STRETCH]` badge, `<`/`>` trim vs. stretch, `{`/`}` direct stretch, `:fit <bars>`, `[0.25x, 4.0x]` duration clamping on sliced/trimmed clips, `pitchSemitones` preservation, auto-stamping `originalBpm` across subsequent `:bpm` changes, and single-step undo/redo coalescing for right-edge drag.
+- [x] 4.5 Update BOTH `docs/wiki/` (Playlist & Real-Time Stretch pages) and task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) plus `README.md` with the Cut indicator, `T` Stretch Toggle, `{`/`}` direct stretch, right-edge drag stretch, and `:fit <bars>` workflows; verify docs contain Mermaid diagrams only (zero ASCII art).
+
+## 5. Full-System Verification Matrix
+
+- [x] 5.1 Run the full 4-preset CMake/CTest verification matrix (`default`, `asan-ubsan`, `tsan`, and `rt-alloc-check`) and confirm 100% pass rate with zero sanitizer findings, zero RT heap allocations, and Phase 1–3 golden-render null tests `< 1e-6f`.

@@ -860,6 +860,17 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         }
     }
 
+    // Word motions (w/b/e musical tokens, W/B fixed grid chunks).
+    // Placed after Mixer block so Mixer bare 'b' stays ToggleFxBypass.
+    if (!key.ctrl && (key.ch == 'w' || key.ch == 'b' || key.ch == 'e' || key.ch == 'W' || key.ch == 'B'))
+    {
+        const int count = consumeCountOrDefault(1);
+        applyWordMotion(key.ch, count, ctx);
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
+
     // Playlist specific Normal operators
     if (focusedPane_ == FocusedPane::Playlist)
     {
@@ -885,6 +896,19 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         {
             clearPendingCount();
             cmds.push_back(cmd::SlicePlaylistClip{cursor_.playlistTrack, cursor_.playlistTick});
+            return cmds;
+        }
+        if (key.ch == 'T' || (key.shift && key.ch == 't'))
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::TogglePlaylistStretchMode{});
+            return cmds;
+        }
+        if (key.ch == '{' || key.ch == '}')
+        {
+            const int count = consumeCountOrDefault(1);
+            const int64_t delta = (key.ch == '}' ? 1 : -1) * static_cast<int64_t>(count) * plSnap;
+            cmds.push_back(cmd::StretchPlaylistClip{cursor_.playlistTrack, cursor_.playlistTick, delta});
             return cmds;
         }
         if (key.ch == '<' || key.ch == '>')
@@ -1172,6 +1196,212 @@ std::vector<ProjectCommand> ModalInputRouter::handleInsertStep(const KeyInput& k
     return cmds;
 }
 
+void ModalInputRouter::applyWordMotion(char key, int count, const GridContext& ctx)
+{
+    const int reps = std::max(1, count);
+    const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
+    const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
+    const int maxStep = std::max(0, ctx.patternLength - 1);
+    const int64_t patEndTick = std::max<int64_t>(
+        0,
+        static_cast<int64_t>(std::max(1, ctx.patternLength)) * kTicksPerSixteenth - snap);
+
+    for (int r = 0; r < reps; ++r)
+    {
+        if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            if (key == 'W')
+            {
+                cursor_.step += 4;
+            }
+            else if (key == 'B')
+            {
+                cursor_.step -= 4;
+            }
+            else if (key == 'w')
+            {
+                int next = -1;
+                if (ctx.readStep)
+                {
+                    for (int s = cursor_.step + 1; s <= maxStep; ++s)
+                    {
+                        if (ctx.readStep(cursor_.channel, s))
+                        {
+                            next = s;
+                            break;
+                        }
+                    }
+                }
+                cursor_.step = (next >= 0) ? next : ((cursor_.step / 4) + 1) * 4;
+            }
+            else if (key == 'b')
+            {
+                int prev = -1;
+                if (ctx.readStep)
+                {
+                    for (int s = cursor_.step - 1; s >= 0; --s)
+                    {
+                        if (ctx.readStep(cursor_.channel, s))
+                        {
+                            prev = s;
+                            break;
+                        }
+                    }
+                }
+                cursor_.step = (prev >= 0)
+                    ? prev
+                    : ((cursor_.step <= 0) ? 0 : ((cursor_.step - 1) / 4) * 4);
+            }
+            else if (key == 'e')
+            {
+                int target = -1;
+                if (ctx.readStep)
+                {
+                    const bool curOn = ctx.readStep(cursor_.channel, cursor_.step);
+                    const bool nextOn = (cursor_.step + 1 <= maxStep) && ctx.readStep(cursor_.channel, cursor_.step + 1);
+                    if (curOn && nextOn)
+                    {
+                        int s = cursor_.step + 1;
+                        while (s + 1 <= maxStep && ctx.readStep(cursor_.channel, s + 1))
+                            ++s;
+                        target = s;
+                    }
+                    else
+                    {
+                        int s = cursor_.step + 1;
+                        while (s <= maxStep && !ctx.readStep(cursor_.channel, s))
+                            ++s;
+                        if (s <= maxStep)
+                        {
+                            while (s + 1 <= maxStep && ctx.readStep(cursor_.channel, s + 1))
+                                ++s;
+                            target = s;
+                        }
+                    }
+                }
+                if (target >= 0)
+                {
+                    cursor_.step = target;
+                }
+                else
+                {
+                    const int curBeatEnd = std::min(maxStep, ((cursor_.step / 4) + 1) * 4 - 1);
+                    if (cursor_.step < curBeatEnd)
+                        cursor_.step = curBeatEnd;
+                    else
+                        cursor_.step = std::min(maxStep, ((cursor_.step / 4) + 2) * 4 - 1);
+                }
+            }
+        }
+        else if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            if (key == 'W')
+            {
+                cursor_.noteTick += kTicksPerBar;
+            }
+            else if (key == 'B')
+            {
+                cursor_.noteTick -= kTicksPerBar;
+            }
+            else if (key == 'w')
+            {
+                if (auto tok = ctx.findPianoRollToken ? ctx.findPianoRollToken(cursor_.channel, cursor_.noteTick, +1, false) : std::nullopt)
+                {
+                    cursor_.noteTick = tok->first;
+                    cursor_.midiNote = tok->second;
+                }
+                else
+                {
+                    cursor_.noteTick = std::min(patEndTick, ((cursor_.noteTick / kTicksPerBar) + 1) * kTicksPerBar);
+                }
+            }
+            else if (key == 'b')
+            {
+                if (auto tok = ctx.findPianoRollToken ? ctx.findPianoRollToken(cursor_.channel, cursor_.noteTick, -1, false) : std::nullopt)
+                {
+                    cursor_.noteTick = tok->first;
+                    cursor_.midiNote = tok->second;
+                }
+                else
+                {
+                    cursor_.noteTick = (cursor_.noteTick <= 0) ? 0 : ((cursor_.noteTick - 1) / kTicksPerBar) * kTicksPerBar;
+                }
+            }
+            else if (key == 'e')
+            {
+                if (auto tok = ctx.findPianoRollToken ? ctx.findPianoRollToken(cursor_.channel, cursor_.noteTick, +1, true) : std::nullopt)
+                {
+                    cursor_.noteTick = tok->first;
+                    cursor_.midiNote = tok->second;
+                }
+                else
+                {
+                    const int64_t curBarEnd = std::min(patEndTick, ((cursor_.noteTick / kTicksPerBar) + 1) * kTicksPerBar - snap);
+                    if (cursor_.noteTick < curBarEnd)
+                        cursor_.noteTick = curBarEnd;
+                    else
+                        cursor_.noteTick = std::min(patEndTick, ((cursor_.noteTick / kTicksPerBar) + 2) * kTicksPerBar - snap);
+                }
+            }
+        }
+        else if (focusedPane_ == FocusedPane::Playlist)
+        {
+            if (key == 'W')
+            {
+                cursor_.playlistTick += 4 * kTicksPerBar;
+            }
+            else if (key == 'B')
+            {
+                cursor_.playlistTick -= 4 * kTicksPerBar;
+            }
+            else if (key == 'w')
+            {
+                if (auto tok = ctx.findPlaylistClipToken ? ctx.findPlaylistClipToken(cursor_.playlistTrack, cursor_.playlistTick, +1, false) : std::nullopt)
+                    cursor_.playlistTick = *tok;
+                else
+                    cursor_.playlistTick = ((cursor_.playlistTick / kTicksPerBar) + 1) * kTicksPerBar;
+            }
+            else if (key == 'b')
+            {
+                if (auto tok = ctx.findPlaylistClipToken ? ctx.findPlaylistClipToken(cursor_.playlistTrack, cursor_.playlistTick, -1, false) : std::nullopt)
+                    cursor_.playlistTick = *tok;
+                else
+                    cursor_.playlistTick = (cursor_.playlistTick <= 0) ? 0 : ((cursor_.playlistTick - 1) / kTicksPerBar) * kTicksPerBar;
+            }
+            else if (key == 'e')
+            {
+                if (auto tok = ctx.findPlaylistClipToken ? ctx.findPlaylistClipToken(cursor_.playlistTrack, cursor_.playlistTick, +1, true) : std::nullopt)
+                {
+                    cursor_.playlistTick = *tok;
+                }
+                else
+                {
+                    const int64_t curBarEnd = ((cursor_.playlistTick / kTicksPerBar) + 1) * kTicksPerBar - plSnap;
+                    if (cursor_.playlistTick < curBarEnd)
+                        cursor_.playlistTick = curBarEnd;
+                    else
+                        cursor_.playlistTick = ((cursor_.playlistTick / kTicksPerBar) + 2) * kTicksPerBar - plSnap;
+                }
+            }
+        }
+        else if (focusedPane_ == FocusedPane::Browser)
+        {
+            if (key == 'w' || key == 'W')
+                cursor_.browserIndex += 5;
+            else if (key == 'b' || key == 'B')
+                cursor_.browserIndex -= 5;
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+        {
+            if (key == 'w' || key == 'W')
+                cursor_.mixerStrip += 4;
+            else if (key == 'B')
+                cursor_.mixerStrip -= 4;
+        }
+        clampCursor(ctx);
+    }
+}
+
 std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, const GridContext& ctx)
 {
     std::vector<ProjectCommand> cmds;
@@ -1292,6 +1522,24 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
         cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
                                        cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
         return cmds;
+    }
+
+    if (!key.ctrl && (key.ch == 'w' || key.ch == 'b' || key.ch == 'e' || key.ch == 'W' || key.ch == 'B'))
+    {
+        if (!(focusedPane_ == FocusedPane::Mixer && key.ch == 'b'))
+        {
+            const int count = consumeCountOrDefault(1);
+            applyWordMotion(key.ch, count, ctx);
+            visual_.endChannel = cursor_.channel;
+            visual_.endStep = cursor_.step;
+            visual_.endTick = cursor_.noteTick;
+            visual_.endMidiNote = cursor_.midiNote;
+            visual_.endPlaylistTrack = cursor_.playlistTrack;
+            visual_.endPlaylistTick = cursor_.playlistTick;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
     }
 
     // Playlist Visual Block

@@ -1165,6 +1165,7 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.pianoRollVisible = state_.pianoRollVisible();
     ctx.browserVisible = state_.browserVisible();
     ctx.playlistVisible = state_.playlistVisible();
+    ctx.playlistStretchMode = state_.playlistStretchMode();
     ctx.gridSnapTicks = gridSnapTicks(state_.pianoRollSnap());
     ctx.playlistSnapTicks = gridSnapTicks(state_.playlistSnap());
     ctx.songEndTick = state_.playlist().songEndTick();
@@ -1182,6 +1183,81 @@ GridContext WorkspaceComponent::makeGridContext() const
     };
     ctx.yankPlaylistClips = [this](int minTr, int maxTr, int64_t minT, int64_t maxT) -> PlaylistYankBuffer {
         return state_.playlist().yankRange(minTr, maxTr, minT, maxT);
+    };
+    ctx.findPianoRollToken = [this](int ch, int64_t tick, int dir, bool toEnd) -> std::optional<std::pair<int64_t, int>> {
+        if (ch < 0 || ch >= state_.channelCount())
+            return std::nullopt;
+        const auto& notes = state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.notes();
+        if (notes.empty())
+            return std::nullopt;
+        const int64_t snap = std::max<int64_t>(1, gridSnapTicks(state_.pianoRollSnap()));
+        std::optional<std::pair<int64_t, int>> best;
+        if (toEnd)
+        {
+            for (const auto& n : notes)
+            {
+                const int64_t endTick = std::max<int64_t>(
+                    n.startTick,
+                    ((n.startTick + std::max<int64_t>(1, n.durationTicks) - 1) / snap) * snap);
+                if (endTick > tick)
+                {
+                    if (!best || endTick < best->first || (endTick == best->first && n.midiNote > best->second))
+                        best = std::make_pair(endTick, n.midiNote);
+                }
+            }
+        }
+        else if (dir > 0)
+        {
+            for (const auto& n : notes)
+            {
+                if (n.startTick > tick)
+                {
+                    if (!best || n.startTick < best->first || (n.startTick == best->first && n.midiNote > best->second))
+                        best = std::make_pair(n.startTick, n.midiNote);
+                }
+            }
+        }
+        else
+        {
+            for (const auto& n : notes)
+            {
+                if (n.startTick < tick)
+                {
+                    if (!best || n.startTick > best->first || (n.startTick == best->first && n.midiNote > best->second))
+                        best = std::make_pair(n.startTick, n.midiNote);
+                }
+            }
+        }
+        return best;
+    };
+    ctx.findPlaylistClipToken = [this](int track, int64_t tick, int dir, bool toEnd) -> std::optional<int64_t> {
+        const auto& clips = state_.playlist().clips();
+        const int64_t plSnap = std::max<int64_t>(1, gridSnapTicks(state_.playlistSnap()));
+        std::optional<int64_t> best;
+        for (const auto& c : clips)
+        {
+            if (c.trackIndex != track)
+                continue;
+            if (toEnd)
+            {
+                const int64_t endTick = std::max<int64_t>(
+                    c.startTick,
+                    ((c.startTick + std::max<int64_t>(1, c.durationTicks) - 1) / plSnap) * plSnap);
+                if (endTick > tick && (!best || endTick < *best))
+                    best = endTick;
+            }
+            else if (dir > 0)
+            {
+                if (c.startTick > tick && (!best || c.startTick < *best))
+                    best = c.startTick;
+            }
+            else
+            {
+                if (c.startTick < tick && (!best || c.startTick > *best))
+                    best = c.startTick;
+            }
+        }
+        return best;
     };
     return ctx;
 }
