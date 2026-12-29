@@ -14,25 +14,13 @@ Use **`:stretch`** to fit Audio clips on the Playlist to any tempo or key in rea
 :stretch <clipId> <on|off> [ratio 0.25..4.0] [semitones -24..+24] [origBpm 0..999]
 ```
 
-|             |                             |                                                                        |
-| :---------- | :-------------------------- | :--------------------------------------------------------------------- |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-|             |                             |                                                                        |
-| Parameter   | Range / Default             | Meaning                                                                |
-| `clipId`    | `>= 1`                      | 1-based ID of the Playlist Audio clip                                  |
-| `on \| off` | required                    | Enable or bypass STFT stretching                                       |
-| `ratio`     | `0.25..4.0` (default `1.0`) | Time multiplier (`2.0` = half speed / 2x length; `0.5` = double speed) |
-| `semitones` | `-24..+24` (default `0.0`)  | Independent pitch shift (`+12` = up 1 octave)                          |
-| `origBpm`   | `0..999` (default `0`)      | Set sample's native BPM to **auto-lock** to project `:bpm`             |
+| Parameter | Range / Default | Meaning |
+| :--- | :--- | :--- |
+| `clipId` | `>= 1` | 1-based ID of the Playlist Audio clip |
+| `on \| off` | required | Enable or bypass STFT stretching |
+| `ratio` | `0.25..4.0` (default `1.0`) | Time multiplier (`2.0` = half speed / 2x length; `0.5` = double speed) |
+| `semitones` | `-24..+24` (default `0.0`) | Independent pitch shift (`+12` = up 1 octave) |
+| `origBpm` | `0..999` (default `0`) | Set sample's native BPM to **auto-lock** to project `:bpm` |
 
 ---
 

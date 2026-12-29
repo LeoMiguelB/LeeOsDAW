@@ -213,6 +213,20 @@ bool PluginCatalog::isBlacklisted(const std::string& path) const
     return blacklist_.find(path) != blacklist_.end();
 }
 
+void PluginCatalog::clearBlacklist()
+{
+    blacklist_.clear();
+    saveCacheToDisk();
+}
+
+bool PluginCatalog::removeFromBlacklist(const std::string& path)
+{
+    const auto erased = blacklist_.erase(path);
+    if (erased > 0)
+        saveCacheToDisk();
+    return erased > 0;
+}
+
 ScanProbeResult PluginCatalog::probeSingle(const std::string& path, PluginFormat format)
 {
     if (isBlacklisted(path))

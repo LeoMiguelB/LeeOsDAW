@@ -110,3 +110,10 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `arrows` / `gg` / `G` / `showcmd` | Physical arrow keys map to `h`/`j`/`k`/`l` outside modals; `gg`/`G` jump top/bottom; pending operator prefixes (`g`, `Ctrl-w`, `]`, `[`) show in Statusline | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `]c` / `[c` | Switch active channel inside Piano Roll without leaving Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `key-up` / `stuck notes` / `play mode` | `HeldKeyTracker` deduplicates OS key repeat and sends immediate `NoteOff` on release in `PLAY` mode | [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
+
+- **`:paths` / `:paths [1|2|3]`**: Open the 3-tab Paths Manager modal (`PATHS` mode).
+- **`:pluginpaths [list|add [dir]|rm <idx>|toggle <idx>]`**: Manage persistent plugin search directories in `paths.json`.
+- **`:scan!`**: Pick a plugin directory with the Unified Directory Picker, save it, and scan it.
+- **`:browser!`**: Pick a directory with the Unified Directory Picker and open it in the docked Browser.
+- **`paths.json`**: Unified persistent configuration for plugin paths, sample roots, `recordingsDir`, and `exportDir` (migrates `browser_roots.json`).
+- **Unified Directory Picker**: Tree-first folder picker (`j`/`k`/`h`/`l`/`/`/`Space`/`Ctrl-Enter`/`Ctrl-o` OS fallback).

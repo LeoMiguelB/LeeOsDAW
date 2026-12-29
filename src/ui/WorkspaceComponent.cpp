@@ -50,6 +50,10 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               refreshViews();
           },
           [this]() { launchOsFolderDialog(); },
+          [this]() {
+              handleSamplePickerResult(samplePickerModel_.confirmCurrentDirectory());
+              refreshViews();
+          },
           [this](int rowIdx) {
               samplePickerModel_.selectRow(rowIdx);
               triggerSamplePickerPreview(false);
@@ -67,6 +71,75 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               closeSamplePickerModal(true);
               refreshViews();
           }})
+    , pathsManagerOverlay_(PathsManagerOverlay::Callbacks{
+          [this](PathsManagerTab tab) {
+              state_.pathsManager().setActiveTab(tab);
+              refreshViews();
+          },
+          [this](int rowIdx) {
+              state_.pathsManager().setSelectedRow(rowIdx);
+              refreshViews();
+          },
+          [this](int rowIdx) {
+              state_.pathsManager().setSelectedRow(rowIdx);
+              KeyInput ent;
+              ent.isEnter = true;
+              const int blCount = pluginCatalog_ ? static_cast<int>(pluginCatalog_->blacklist().size()) : 0;
+              handlePathsManagerResult(state_.pathsManager().handleKey(ent, blCount));
+              refreshViews();
+          },
+          [this](int rowIdx) {
+              const auto act = state_.pathsManager().togglePluginPath(rowIdx);
+              state_.applyCommand(cmd::ShowStatusMessage{act.message, !act.ok});
+              refreshViews();
+          },
+          [this]() {
+              const auto tab = state_.pathsManager().activeTab();
+              if (tab == PathsManagerTab::PluginPaths)
+                  openDirectoryPickerModal(DirectoryPickPurpose::AddPluginPath, {}, true);
+              else if (tab == PathsManagerTab::SampleRoots)
+                  openDirectoryPickerModal(DirectoryPickPurpose::AddSampleRoot, {}, true);
+              else
+                  openDirectoryPickerModal(
+                      state_.pathsManager().selectedRow() == 0
+                          ? DirectoryPickPurpose::SetRecordingsDir
+                          : DirectoryPickPurpose::SetExportDir,
+                      {}, true);
+              refreshViews();
+          },
+          [this]() {
+              KeyInput del;
+              del.ch = 'd';
+              const int blCount = pluginCatalog_ ? static_cast<int>(pluginCatalog_->blacklist().size()) : 0;
+              handlePathsManagerResult(state_.pathsManager().handleKey(del, blCount));
+              refreshViews();
+          },
+          [this]() {
+              dispatchCommand(cmd::ScanPlugins{});
+              refreshViews();
+          },
+          [this]() {
+              state_.sampleLibraryIndex().rebuildAsync(state_.libraryRoots());
+              refreshViews();
+          },
+          [this]() {
+              state_.pathsManager().setShowingBlacklist(!state_.pathsManager().showingBlacklist());
+              refreshViews();
+          },
+          [this]() {
+              dispatchCommand(cmd::ClearPluginBlacklist{});
+              state_.pathsManager().setShowingBlacklist(false);
+              refreshViews();
+          },
+          [this](int deltaRows, int visibleRows) {
+              const int blCount = pluginCatalog_ ? static_cast<int>(pluginCatalog_->blacklist().size()) : 0;
+              state_.pathsManager().scrollBy(deltaRows, visibleRows, blCount);
+              refreshViews();
+          },
+          [this]() {
+              closePathsManagerModal();
+              refreshViews();
+          }})
     , clipboardReader_([]() { return juce::SystemClipboard::getTextFromClipboard().toStdString(); })
     , fileDialogBackend_(std::make_unique<JuceFileDialogBackend>())
 {
@@ -81,6 +154,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addAndMakeVisible(statuslineBar_);
     addChildComponent(fuzzyPalette_);
     addChildComponent(samplePickerOverlay_);
+    addChildComponent(pathsManagerOverlay_);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -168,6 +242,8 @@ void WorkspaceComponent::resized()
 
     samplePickerOverlay_.setBounds(getLocalBounds());
     samplePickerOverlay_.toFront(false);
+    pathsManagerOverlay_.setBounds(getLocalBounds());
+    pathsManagerOverlay_.toFront(false);
 }
 
 void WorkspaceComponent::paint(juce::Graphics& g)
@@ -353,6 +429,14 @@ void WorkspaceComponent::handlePasteText(std::string_view rawText)
 
 void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 {
+    if (router_.mode() == InputMode::PathsManager)
+    {
+        const int blCount = pluginCatalog_ ? static_cast<int>(pluginCatalog_->blacklist().size()) : 0;
+        handlePathsManagerResult(state_.pathsManager().handleKey(key, blCount));
+        refreshViews();
+        return;
+    }
+
     if (router_.mode() == InputMode::SamplePicker)
     {
         if (key.ctrl && (key.ch == 'v' || key.ch == 'V'))
@@ -456,6 +540,23 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     {
         openSamplePickerModal(pickReq->targetChannel, pickReq->forPlaylist, pickReq->playlistTrack, pickReq->playlistTick);
     }
+    if (auto pmReq = state_.consumePathsManagerRequest())
+    {
+        openPathsManagerModal(pmReq->initialTab);
+    }
+    if (auto dirReq = state_.consumeDirectoryPickerRequest())
+    {
+        openDirectoryPickerModal(dirReq->purpose, dirReq->initialDir, false);
+    }
+    if (auto pmReq = state_.consumePathsManagerRequest())
+    {
+        openPathsManagerModal(pmReq->initialTab);
+    }
+    if (auto dirReq = state_.consumeDirectoryPickerRequest())
+    {
+        openDirectoryPickerModal(dirReq->purpose, dirReq->initialDir, false);
+    }
+
     if (auto dlgReq = state_.consumeFileDialogRequest())
     {
         switch (dlgReq->kind)
@@ -534,6 +635,15 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
             onQuitRequested_();
         else if (auto* app = juce::JUCEApplication::getInstance())
             app->quit();
+    }
+
+    if (auto pmReq = state_.consumePathsManagerRequest())
+    {
+        openPathsManagerModal(pmReq->initialTab);
+    }
+    if (auto dirReq = state_.consumeDirectoryPickerRequest())
+    {
+        openDirectoryPickerModal(dirReq->purpose, dirReq->initialDir, false);
     }
 
     if (auto dlgReq = state_.consumeFileDialogRequest())
@@ -663,6 +773,7 @@ void WorkspaceComponent::rebuildFuzzyEntries()
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "paths", "Manage Directories & Plugin Paths (:paths)", "System", "action:paths"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps (F)", "Steps", "action:fill2"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps (4F)", "Steps", "action:fill4"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill8", "Fill Channel Steps: Every 8 Steps (:fill)", "Steps", "action:fill8"});
@@ -736,6 +847,8 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::Redo{});
     else if (entry.payload == "action:scan")
         dispatchCommand(cmd::ScanPlugins{});
+    else if (entry.payload == "action:paths")
+        dispatchCommand(cmd::OpenPathsManager{0});
     else if (entry.payload == "action:fill2")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 2, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload == "action:fill4")
@@ -816,6 +929,105 @@ void WorkspaceComponent::closeSamplePickerModal(bool stopAudition)
     samplePickerOverlay_.setVisible(false);
     if (stopAudition)
         state_.stopAudition();
+    if (returnToPathsManagerOnClose_)
+    {
+        returnToPathsManagerOnClose_ = false;
+        openPathsManagerModal(static_cast<int>(state_.pathsManager().activeTab()));
+    }
+}
+
+void WorkspaceComponent::openDirectoryPickerModal(DirectoryPickPurpose purpose,
+                                                  const std::string& initialDir,
+                                                  bool returnToPathsManager)
+{
+    returnToPathsManagerOnClose_ = returnToPathsManager;
+    pathsManagerOverlay_.setVisible(false);
+    samplePickerModel_.openForDirectory(
+        purpose,
+        state_.libraryRoots(),
+        initialDir.empty() ? state_.browserDirectory() : initialDir);
+    router_.openSamplePicker();
+    samplePickerOverlay_.setVisible(true);
+    samplePickerOverlay_.toFront(false);
+}
+
+void WorkspaceComponent::handleDirectorySelected(const std::string& dir)
+{
+    if (dir.empty())
+        return;
+
+    const auto purpose = samplePickerModel_.directoryPurpose();
+    switch (purpose)
+    {
+    case DirectoryPickPurpose::AddSampleRoot:
+        state_.addLibraryRoot(dir);
+        state_.pathsManager().addSampleRoot(dir);
+        state_.pollLibraryIndex();
+        break;
+    case DirectoryPickPurpose::AddPluginPath:
+    {
+        const auto act = state_.pathsManager().addPluginPath(dir);
+        state_.applyCommand(cmd::ShowStatusMessage{act.message, !act.ok});
+        break;
+    }
+    case DirectoryPickPurpose::ScanPluginDir:
+        dispatchCommand(cmd::ScanPlugins{dir});
+        break;
+    case DirectoryPickPurpose::OpenBrowserDir:
+        dispatchCommand(cmd::ToggleBrowser{dir});
+        break;
+    case DirectoryPickPurpose::SetRecordingsDir:
+    {
+        const auto act = state_.pathsManager().setRecordingsDir(dir);
+        state_.applyCommand(cmd::ShowStatusMessage{act.message, !act.ok});
+        break;
+    }
+    case DirectoryPickPurpose::SetExportDir:
+    {
+        const auto act = state_.pathsManager().setExportDir(dir);
+        state_.applyCommand(cmd::ShowStatusMessage{act.message, !act.ok});
+        break;
+    }
+    }
+}
+
+void WorkspaceComponent::openPathsManagerModal(int initialTab)
+{
+    if (initialTab >= 0 && initialTab <= 2)
+        state_.pathsManager().setActiveTab(static_cast<PathsManagerTab>(initialTab));
+    router_.openPathsManager();
+    pathsManagerOverlay_.setVisible(true);
+    pathsManagerOverlay_.toFront(false);
+}
+
+void WorkspaceComponent::closePathsManagerModal()
+{
+    state_.pathsManager().setShowingBlacklist(false);
+    router_.closePathsManager();
+    pathsManagerOverlay_.setVisible(false);
+}
+
+void WorkspaceComponent::handlePathsManagerResult(const PathsManagerKeyResult& res)
+{
+    if (!res.statusMessage.empty())
+        state_.applyCommand(cmd::ShowStatusMessage{res.statusMessage, res.isError});
+    if (res.openDirectoryPicker.has_value())
+    {
+        openDirectoryPickerModal(*res.openDirectoryPicker, {}, true);
+        return;
+    }
+    if (res.scanAllEnabled)
+        dispatchCommand(cmd::ScanPlugins{});
+    if (!res.scanSinglePath.empty())
+        dispatchCommand(cmd::ScanPlugins{res.scanSinglePath});
+    if (res.reindexSamples)
+        state_.sampleLibraryIndex().rebuildAsync(state_.libraryRoots());
+    if (res.clearBlacklist)
+        dispatchCommand(cmd::ClearPluginBlacklist{});
+    if (res.openBrowserAtRoot && !res.browserRootPath.empty())
+        dispatchCommand(cmd::ToggleBrowser{res.browserRootPath});
+    if (res.closeModal)
+        closePathsManagerModal();
 }
 
 void WorkspaceComponent::triggerSamplePickerPreview(bool forceAudition)
@@ -845,6 +1057,13 @@ void WorkspaceComponent::triggerSamplePickerPreview(bool forceAudition)
 
 void WorkspaceComponent::handleSamplePickerResult(const SamplePickerKeyResult& res)
 {
+    if (!res.confirmedDirectory.empty())
+    {
+        handleDirectorySelected(res.confirmedDirectory);
+        if (res.closeModal)
+            closeSamplePickerModal(true);
+        return;
+    }
     if (!res.addRootDir.empty())
     {
         state_.addLibraryRoot(res.addRootDir);
@@ -908,17 +1127,26 @@ void WorkspaceComponent::launchOsFolderDialog()
         ? samplePickerModel_.treeDirectory()
         : (!state_.libraryRoots().empty() ? state_.libraryRoots().front() : state_.browserDirectory());
 
+    const bool isDirMode = samplePickerModel_.isDirectorySelectMode();
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
-    fileDialogBackend_->openDirectory(initialDir, [safeThis](std::optional<std::string> dir) {
+    fileDialogBackend_->openDirectory(initialDir, [safeThis, isDirMode](std::optional<std::string> dir) {
         if (safeThis == nullptr)
             return;
         if (dir.has_value() && !dir->empty())
         {
-            safeThis->state_.addLibraryRoot(*dir);
-            safeThis->state_.pollLibraryIndex();
-            safeThis->samplePickerModel_.setRootsAndIndex(
-                safeThis->state_.libraryRoots(),
-                safeThis->state_.sampleLibraryIndex().snapshot());
+            if (isDirMode)
+            {
+                safeThis->handleDirectorySelected(*dir);
+                safeThis->closeSamplePickerModal(true);
+            }
+            else
+            {
+                safeThis->state_.addLibraryRoot(*dir);
+                safeThis->state_.pollLibraryIndex();
+                safeThis->samplePickerModel_.setRootsAndIndex(
+                    safeThis->state_.libraryRoots(),
+                    safeThis->state_.sampleLibraryIndex().snapshot());
+            }
         }
         if (safeThis->isShowing())
             safeThis->grabKeyboardFocus();
@@ -931,9 +1159,8 @@ void WorkspaceComponent::launchOsSaveProjectDialog()
     if (!fileDialogBackend_ || fileDialogBackend_->isActive())
         return;
 
-    const std::string initialDir = !state_.currentProjectPath().empty()
-        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
-        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+    const std::string initialDir = state_.pathsManager().resolvedExportDir(
+        state_.currentProjectPath(), state_.browserDirectory()).string();
 
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
     fileDialogBackend_->saveProjectFile(initialDir, [safeThis](std::optional<std::string> path) {
@@ -957,9 +1184,8 @@ void WorkspaceComponent::launchOsOpenProjectDialog()
     if (!fileDialogBackend_ || fileDialogBackend_->isActive())
         return;
 
-    const std::string initialDir = !state_.currentProjectPath().empty()
-        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
-        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+    const std::string initialDir = state_.pathsManager().resolvedExportDir(
+        state_.currentProjectPath(), state_.browserDirectory()).string();
 
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
     fileDialogBackend_->openProjectFile(initialDir, [safeThis](std::optional<std::string> path) {
@@ -978,9 +1204,8 @@ void WorkspaceComponent::launchOsExportWavDialog(ExportFormat format)
     if (!fileDialogBackend_ || fileDialogBackend_->isActive())
         return;
 
-    const std::string initialDir = !state_.currentProjectPath().empty()
-        ? std::filesystem::path(state_.currentProjectPath()).parent_path().string()
-        : (!state_.browserDirectory().empty() ? state_.browserDirectory() : std::string{});
+    const std::string initialDir = state_.pathsManager().resolvedExportDir(
+        state_.currentProjectPath(), state_.browserDirectory()).string();
 
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
     fileDialogBackend_->saveExportWavFile(initialDir, [safeThis, format](std::optional<std::string> path) {
@@ -1078,6 +1303,33 @@ void WorkspaceComponent::refreshViews()
     else
     {
         samplePickerOverlay_.setVisible(false);
+    }
+
+    if (router_.mode() == InputMode::PathsManager)
+    {
+        std::vector<std::string> bl;
+        int discPlugins = 0;
+        if (pluginCatalog_ != nullptr)
+        {
+            bl.assign(pluginCatalog_->blacklist().begin(), pluginCatalog_->blacklist().end());
+            discPlugins = static_cast<int>(pluginCatalog_->plugins().size());
+        }
+        state_.pathsManager().ensureVisible(10, static_cast<int>(bl.size()));
+        const auto recResolved = state_.pathsManager().resolvedRecordingsDir(state_.currentProjectPath()).string();
+        const auto expResolved = state_.pathsManager().resolvedExportDir(state_.currentProjectPath(), state_.browserDirectory()).string();
+        pathsManagerOverlay_.setViewData(
+            state_.pathsManager(),
+            recResolved,
+            expResolved,
+            bl,
+            static_cast<int>(state_.sampleLibraryIndex().snapshot().size()),
+            discPlugins);
+        pathsManagerOverlay_.setVisible(true);
+        pathsManagerOverlay_.toFront(false);
+    }
+    else
+    {
+        pathsManagerOverlay_.setVisible(false);
     }
 }
 

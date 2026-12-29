@@ -104,6 +104,7 @@ add_library(leeos_engine STATIC
     src/model/PaneLayout.cpp
     src/model/SampleLibraryIndex.cpp
     src/model/SamplePickerModel.cpp
+    src/model/PathsManagerModel.cpp
     src/model/BrowserModel.cpp
 )
 
@@ -241,6 +242,7 @@ add_library(leeos_ui STATIC
     src/ui/FuzzyPaletteOverlay.cpp
     src/ui/IFileDialogBackend.cpp
     src/ui/SamplePickerOverlay.cpp
+    src/ui/PathsManagerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
@@ -334,6 +336,7 @@ add_executable(leeos_tests
     tests/test_phase3_golden.cpp
     tests/test_plugin_sandbox.cpp
     tests/test_sample_picker.cpp
+    tests/test_paths_manager.cpp
 )
 
 target_link_libraries(leeos_tests

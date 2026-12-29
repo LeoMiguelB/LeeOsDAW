@@ -68,3 +68,10 @@ Capture live hardware audio without glitching playback, and bounce deterministic
 - [Arrange a Song](arrange-a-song.md)
 - [Mix, Route & Sidechain](mix-and-route.md)
 - [Recording & Export Deep Reference](../wiki/Recording-and-Export.md)
+
+## Set Default Recordings & Export Directories
+
+- Open `:paths 3` (**Recordings & Export**).
+- Select **Recordings Directory** or **Export Directory** and press `a`/`Enter` to choose a folder with the Unified Directory Picker (or `Ctrl-o` for the OS dialog).
+- Press `d`/`x`/`Backspace` to reset back to project-relative / temporary defaults.
+- When set, `:rec` writes timestamped takes into `recordingsDir`, and `:export` / `:export mix.wav` uses `exportDir`.

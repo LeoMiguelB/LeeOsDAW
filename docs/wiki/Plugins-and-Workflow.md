@@ -191,3 +191,12 @@ cat ~/.local/share/LeeOsDAW/logs/crash.log
 ---
 
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+
+## Persistent Plugin Paths & Blacklist Clearing
+
+LeeOsDAW stores plugin search paths in `~/.config/LeeOsDAW/paths.json` (merging built-in OS defaults marked `isDefault: true` with user custom paths).
+
+- Running `:scan` with no arguments scans **all enabled** default and custom paths (skipping disabled defaults).
+- Running `:scan <dir>` auto-saves `<dir>` as an enabled custom path and scans it immediately.
+- Running `:scan!` opens the Unified Directory Picker (with `Ctrl-o` OS fallback) to choose, save, and scan a folder.
+- Open `:paths` (tab 1) and press `B` to inspect quarantined plugins and press `c`/`Enter` to clear the blacklist (`PluginCatalog::clearBlacklist()`).

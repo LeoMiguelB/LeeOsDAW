@@ -17,6 +17,8 @@
 namespace leeos
 {
 
+enum class DirectoryPickPurpose : uint8_t;
+
 enum class InputMode : uint8_t
 {
     Normal,
@@ -25,7 +27,8 @@ enum class InputMode : uint8_t
     Visual,
     CommandBar,
     FuzzyPalette,
-    SamplePicker
+    SamplePicker,
+    PathsManager
 };
 
 inline const char* inputModeName(InputMode mode) noexcept
@@ -39,6 +42,7 @@ inline const char* inputModeName(InputMode mode) noexcept
     case InputMode::CommandBar:   return "COMMAND";
     case InputMode::FuzzyPalette: return "PALETTE";
     case InputMode::SamplePicker: return "PICKER";
+    case InputMode::PathsManager: return "PATHS";
     }
     return "NORMAL";
 }
@@ -881,6 +885,40 @@ struct SetNoteVelocity
     float velocity = 0.85f;
 };
 
+struct OpenPathsManager
+{
+    int initialTab = 0; // 0 = PluginPaths, 1 = SampleRoots, 2 = RecordingsExport
+};
+
+struct OpenDirectoryPicker
+{
+    int purpose = 0; // cast from DirectoryPickPurpose
+    std::string initialDir;
+};
+
+struct AddPluginPath
+{
+    std::string directory;
+};
+
+struct RemovePluginPath
+{
+    int index = 0;
+};
+
+struct TogglePluginPath
+{
+    int index = 0;
+};
+
+struct ListPluginPaths
+{
+};
+
+struct ClearPluginBlacklist
+{
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -995,6 +1033,13 @@ using ProjectCommand = std::variant<
     cmd::DeleteNoteAtCursor,
     cmd::DeleteClipAtCursor,
     cmd::SetGhostNotes,
-    cmd::SetNoteVelocity>;
+    cmd::SetNoteVelocity,
+    cmd::OpenPathsManager,
+    cmd::OpenDirectoryPicker,
+    cmd::AddPluginPath,
+    cmd::RemovePluginPath,
+    cmd::TogglePluginPath,
+    cmd::ListPluginPaths,
+    cmd::ClearPluginBlacklist>;
 
 } // namespace leeos

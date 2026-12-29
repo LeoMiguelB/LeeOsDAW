@@ -377,7 +377,8 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
 
     KeyInput effectiveKey = key;
     if (mode_ != InputMode::CommandBar && mode_ != InputMode::FuzzyPalette
-        && mode_ != InputMode::SamplePicker && mode_ != InputMode::PlayQwerty)
+        && mode_ != InputMode::SamplePicker && mode_ != InputMode::PathsManager
+        && mode_ != InputMode::PlayQwerty)
     {
         if (effectiveKey.isLeft) { effectiveKey.ch = 'h'; effectiveKey.isLeft = false; }
         else if (effectiveKey.isRight) { effectiveKey.ch = 'l'; effectiveKey.isRight = false; }
@@ -394,6 +395,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
     case InputMode::CommandBar:   return handleCommandBar(effectiveKey);
     case InputMode::FuzzyPalette: return handleFuzzyPalette(effectiveKey);
     case InputMode::SamplePicker: return handleSamplePicker(effectiveKey);
+    case InputMode::PathsManager: return {};
     }
 
     return {};

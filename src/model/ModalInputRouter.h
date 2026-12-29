@@ -153,6 +153,22 @@ public:
         }
     }
 
+    void openPathsManager() noexcept
+    {
+        mode_ = InputMode::PathsManager;
+        clearPendingCount();
+        ctrlWPending_ = false;
+        gPrefixPending_ = false;
+        bracketPrefix_ = 0;
+        visual_.active = false;
+    }
+
+    void closePathsManager() noexcept
+    {
+        if (mode_ == InputMode::PathsManager)
+            mode_ = InputMode::Normal;
+    }
+
 private:
     void clampCursor(const GridContext& ctx) noexcept;
     void applyWordMotion(char key, int count, const GridContext& ctx);

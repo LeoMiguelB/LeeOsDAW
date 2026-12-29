@@ -39,6 +39,7 @@ public:
     void simulateRowSingleClick(int row);
     void simulateRowDoubleClick(int row);
     void simulateWheelScroll(float deltaY);
+    juce::Rectangle<int> pathsButtonBounds() const noexcept;
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;

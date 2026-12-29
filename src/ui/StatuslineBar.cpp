@@ -99,6 +99,12 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.drawText("PICKER active", x, 0, 140, getHeight(), juce::Justification::centredLeft);
         x += 144;
     }
+    else if (mode_ == InputMode::PathsManager)
+    {
+        g.setColour(theme::kAccent);
+        g.drawText("PATHS manager", x, 0, 140, getHeight(), juce::Justification::centredLeft);
+        x += 144;
+    }
     else if (!pendingCount_.empty() || !pendingOp_.empty())
     {
         g.setColour(theme::kCursorBorder);

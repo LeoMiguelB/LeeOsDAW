@@ -91,8 +91,19 @@ public:
         pluginCatalog_->loadCacheFromDisk();
 
         state_.sandboxManager().setWorkerExecutablePath(LEEOS_PLUGIN_HOST_EXECUTABLE);
-        state_.setLibraryRootsFilePath(
-            std::filesystem::path(configDir.getChildFile("browser_roots.json").getFullPathName().toStdString()));
+        const auto legacyRootsPath =
+            std::filesystem::path(configDir.getChildFile("browser_roots.json").getFullPathName().toStdString());
+        const auto pathsJsonPath =
+            std::filesystem::path(configDir.getChildFile("paths.json").getFullPathName().toStdString());
+        std::vector<std::string> defaultPluginPaths;
+        for (const auto& p : PluginCatalog::defaultLinuxSearchPaths())
+            defaultPluginPaths.push_back(p.string());
+        state_.setLibraryRootsFilePath(legacyRootsPath);
+        state_.setPathsFilePath(pathsJsonPath, legacyRootsPath, defaultPluginPaths);
+        state_.setClearBlacklistCallback([this]() {
+            if (pluginCatalog_)
+                pluginCatalog_->clearBlacklist();
+        });
         state_.sandboxManager().setMode(SandboxMode::PerPlugin);
         state_.sandboxManager().setInProcessLoader(
             [this](const PluginDescriptor& desc, double sr, int bs) {

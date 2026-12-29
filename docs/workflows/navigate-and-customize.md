@@ -81,3 +81,12 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 - [Write Melodies & Slides](write-melodies-and-slides.md)
 - [Modes & Keybindings Deep Reference](../wiki/Modes-and-Keybindings.md)
 - [Ex Commands Reference](../wiki/Ex-Commands-Reference.md)
+
+## Manage Directories with the Paths Manager & Unified Directory Picker
+
+1. Open the Paths Manager via `:paths`, the `/` Fuzzy Palette (`Manage Directories & Plugin Paths (:paths)`), or the `Paths` button in the docked `BrowserPane` header.
+2. Switch tabs with `Tab` / `Shift+Tab` / `1` / `2` / `3`:
+   - **`[1] Plugin Paths`**: `Space` toggles enabled state, `a` adds via the Unified Directory Picker, `d`/`x` removes custom paths, `s`/`Enter` scans all enabled paths, `S` scans the highlighted path, `B` views/clears quarantined plugins.
+   - **`[2] Sample Roots`**: `a` adds a root, `d`/`x` removes it, `r` re-indexes, `Enter` opens it in Browser.
+   - **`[3] Recordings & Export`**: `a`/`Enter` sets a custom directory, `d`/`x`/`Backspace` resets to default.
+3. In the Unified Directory Picker, use `j`/`k`/`h`/`l` to browse, `/` to filter, `Enter` on `./` (or `Space` / `Ctrl-Enter` on any row) to confirm, or `Ctrl-o` for the native OS folder dialog.

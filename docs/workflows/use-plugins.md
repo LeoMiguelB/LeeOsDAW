@@ -80,3 +80,10 @@ Live plugins run in isolated `leeos_plugin_host` workers (`:sandbox per-plugin` 
 - [Mix, Route & Sidechain](mix-and-route.md)
 - [Navigate & Manage Workspace](navigate-and-customize.md)
 - [Plugins & Workflow Deep Reference](../wiki/Plugins-and-Workflow.md)
+
+## Configure Custom Plugin Search Paths
+
+- Run `:pluginpaths add <dir>` or `:scan <dir>` to persist a custom plugin directory in `~/.config/LeeOsDAW/paths.json`.
+- Run `:scan!` to choose, save, and scan a directory using the Unified Directory Picker (`Ctrl-o` for OS dialog).
+- Run `:scan` with no arguments to scan all enabled default and custom paths.
+- Press `B` on tab `1` of `:paths` to inspect quarantined plugins and press `c`/`Enter` to clear the blacklist.

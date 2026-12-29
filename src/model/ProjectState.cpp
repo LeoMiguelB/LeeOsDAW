@@ -289,6 +289,13 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd)
         && !std::holds_alternative<cmd::OpenSamplePicker>(cmd)
         && !std::holds_alternative<cmd::OpenFileDialog>(cmd)
+        && !std::holds_alternative<cmd::OpenPathsManager>(cmd)
+        && !std::holds_alternative<cmd::OpenDirectoryPicker>(cmd)
+        && !std::holds_alternative<cmd::AddPluginPath>(cmd)
+        && !std::holds_alternative<cmd::RemovePluginPath>(cmd)
+        && !std::holds_alternative<cmd::TogglePluginPath>(cmd)
+        && !std::holds_alternative<cmd::ListPluginPaths>(cmd)
+        && !std::holds_alternative<cmd::ClearPluginBlacklist>(cmd)
         && !std::holds_alternative<cmd::AddLibraryRoot>(cmd)
         && !std::holds_alternative<cmd::RemoveLibraryRoot>(cmd)
         && !std::holds_alternative<cmd::ListLibraryRoots>(cmd)
@@ -909,10 +916,27 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::ScanPlugins& c)
         {
-            if (pluginScanCallback_)
-                lastStatusMessage_ = pluginScanCallback_(c.directory);
-            else
+            if (!pluginScanCallback_)
+            {
                 lastStatusMessage_ = "No plugin scanner configured";
+                return;
+            }
+            if (!c.directory.empty())
+            {
+                (void)pathsManager_.addPluginPath(c.directory);
+                lastStatusMessage_ = pluginScanCallback_(c.directory);
+                return;
+            }
+            const auto enabled = pathsManager_.enabledPluginPaths();
+            if (enabled.empty())
+            {
+                lastStatusMessage_ = pluginScanCallback_({});
+                return;
+            }
+            std::string lastMsg;
+            for (const auto& dir : enabled)
+                lastMsg = pluginScanCallback_(dir);
+            lastStatusMessage_ = "Scanned " + std::to_string(enabled.size()) + " enabled path(s): " + lastMsg;
         },
         [this](const cmd::LoadInstrumentPlugin& c)
         {
@@ -1644,9 +1668,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 std::string path = c.outputPath;
                 if (path.empty())
                 {
-                    std::filesystem::path recDir = !currentProjectPath_.empty()
-                        ? (std::filesystem::path(currentProjectPath_).parent_path() / "recordings")
-                        : (std::filesystem::temp_directory_path() / "leeos_recordings");
+                    const std::filesystem::path recDir = pathsManager_.resolvedRecordingsDir(currentProjectPath_);
                     std::error_code ec;
                     std::filesystem::create_directories(recDir, ec);
                     const std::time_t now = std::time(nullptr);
@@ -1683,20 +1705,28 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 lastStatusMessage_ = "Opening Export WAV dialog...";
                 return;
             }
-            const auto res = exportToWav(c.outputPath, c.format);
+            std::string outPath = c.outputPath;
+            if (!pathsManager_.exportDir().empty() && std::filesystem::path(outPath).parent_path().empty())
+            {
+                const std::filesystem::path expDir(pathsManager_.exportDir());
+                std::error_code ec;
+                std::filesystem::create_directories(expDir, ec);
+                outPath = (expDir / outPath).string();
+            }
+            const auto res = exportToWav(outPath, c.format);
             if (res.ok)
             {
-                lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + c.outputPath;
+                lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + outPath;
                 Logger::instance().logInfo("export",
                     "Exported WAV: frames=" + std::to_string(res.framesWritten)
-                    + " path=" + c.outputPath);
+                    + " path=" + outPath);
             }
             else
             {
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
                 Logger::instance().logError("export",
-                    "Export failed for '" + c.outputPath + "': " + res.error);
+                    "Export failed for '" + outPath + "': " + res.error);
             }
         },
         [this](const cmd::SetSandboxMode& c)
@@ -1864,6 +1894,64 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     msg += "[" + std::to_string(i + 1) + "] " + libraryRoots_[i];
                 }
                 lastStatusMessage_ = std::move(msg);
+            }
+        },
+        [this](const cmd::OpenPathsManager& c)
+        {
+            pathsManagerRequest_ = PathsManagerRequest{c.initialTab};
+        },
+        [this](const cmd::OpenDirectoryPicker& c)
+        {
+            directoryPickerRequest_ = DirectoryPickerRequest{
+                static_cast<DirectoryPickPurpose>(c.purpose), c.initialDir};
+        },
+        [this](const cmd::AddPluginPath& c)
+        {
+            const auto res = pathsManager_.addPluginPath(c.directory);
+            lastStatusMessage_ = res.message;
+            if (!res.ok) lastError_ = res.message;
+        },
+        [this](const cmd::RemovePluginPath& c)
+        {
+            const auto res = pathsManager_.removePluginPath(c.index);
+            lastStatusMessage_ = res.message;
+            if (!res.ok) lastError_ = res.message;
+        },
+        [this](const cmd::TogglePluginPath& c)
+        {
+            const auto res = pathsManager_.togglePluginPath(c.index);
+            lastStatusMessage_ = res.message;
+            if (!res.ok) lastError_ = res.message;
+        },
+        [this](const cmd::ListPluginPaths&)
+        {
+            const auto& paths = pathsManager_.pluginPaths();
+            if (paths.empty())
+            {
+                lastStatusMessage_ = "No plugin search paths configured";
+                return;
+            }
+            std::string msg = "Plugin paths: ";
+            for (std::size_t i = 0; i < paths.size(); ++i)
+            {
+                if (i > 0) msg += " | ";
+                msg += "[" + std::to_string(i + 1) + "] "
+                    + (paths[i].enabled ? "[x] " : "[ ] ")
+                    + paths[i].path
+                    + (paths[i].isDefault ? " (DEF)" : "");
+            }
+            lastStatusMessage_ = std::move(msg);
+        },
+        [this](const cmd::ClearPluginBlacklist&)
+        {
+            if (clearBlacklistCallback_)
+            {
+                clearBlacklistCallback_();
+                lastStatusMessage_ = "Cleared plugin blacklist";
+            }
+            else
+            {
+                lastStatusMessage_ = "No plugin catalog configured";
             }
         },
         [this](const cmd::AuditionSample& c)
@@ -2421,6 +2509,18 @@ void ProjectState::setLibraryRootsFilePath(const std::filesystem::path& path)
     rootsFilePath_ = path;
     loadLibraryRootsFromDisk();
     sampleLibraryIndex_->rebuildAsync(libraryRoots_);
+}
+
+void ProjectState::setPathsFilePath(const std::filesystem::path& pathsJsonPath,
+                                    const std::filesystem::path& legacyBrowserRootsPath,
+                                    const std::vector<std::string>& defaultPluginPaths)
+{
+    pathsManager_.configure(pathsJsonPath, legacyBrowserRootsPath, defaultPluginPaths);
+    if (!pathsManager_.sampleRoots().empty())
+    {
+        libraryRoots_ = pathsManager_.sampleRoots();
+        sampleLibraryIndex_->rebuildAsync(libraryRoots_);
+    }
 }
 
 void ProjectState::replaceSampleIndexExecutor(std::unique_ptr<ISampleIndexExecutor> executor)

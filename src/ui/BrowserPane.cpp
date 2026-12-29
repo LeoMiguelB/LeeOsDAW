@@ -156,6 +156,11 @@ void BrowserPane::simulateWheelScroll(float deltaY)
     repaint();
 }
 
+juce::Rectangle<int> BrowserPane::pathsButtonBounds() const noexcept
+{
+    return juce::Rectangle<int>(std::max(0, getWidth() - 56), 4, 50, kHeaderHeight - 8);
+}
+
 void BrowserPane::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds();
@@ -167,8 +172,17 @@ void BrowserPane::paint(juce::Graphics& g)
     g.setColour(focused_ ? theme::kBorderFocused : theme::kTextMuted);
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
     g.drawText("BROWSER (" + juce::String(model_.itemCount()) + ")",
-               header.reduced(8, 0),
+               header.reduced(8, 0).withTrimmedRight(56),
                juce::Justification::centredLeft);
+
+    const auto pathsBtn = pathsButtonBounds();
+    g.setColour(theme::kBgControl);
+    g.fillRoundedRectangle(pathsBtn.toFloat(), 3.0f);
+    g.setColour(theme::kAccent);
+    g.drawRoundedRectangle(pathsBtn.toFloat(), 3.0f, 1.0f);
+    g.setColour(theme::kAccent);
+    g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+    g.drawText("Paths", pathsBtn, juce::Justification::centred);
 
     auto listArea = bounds.withTrimmedTop(kHeaderHeight).reduced(4);
     const auto& items = model_.items();
@@ -230,6 +244,13 @@ void BrowserPane::mouseDown(const juce::MouseEvent& e)
 {
     pressedRow_ = -1;
     didDrag_ = false;
+
+    if (pathsButtonBounds().contains(e.getPosition()))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::OpenPathsManager{1});
+        return;
+    }
 
     auto listArea = getLocalBounds().withTrimmedTop(kHeaderHeight).reduced(4);
     if (!listArea.contains(e.getPosition()))

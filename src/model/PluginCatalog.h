@@ -75,6 +75,8 @@ public:
 
     bool isBlacklisted(const std::string& path) const;
     const std::set<std::string>& blacklist() const noexcept { return blacklist_; }
+    void clearBlacklist();
+    bool removeFromBlacklist(const std::string& path);
     const std::vector<PluginDescriptor>& plugins() const noexcept { return plugins_; }
 
     std::optional<PluginDescriptor> findByQuery(

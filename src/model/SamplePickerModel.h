@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/SampleLoader.h"
+#include "model/PathsManagerModel.h"
 #include "model/ProjectCommand.h"
 #include "model/SampleLibraryIndex.h"
 
@@ -22,13 +23,22 @@ enum class SamplePickerMode : uint8_t
 enum class SamplePickerTargetKind : uint8_t
 {
     Channel,
-    Playlist
+    Playlist,
+    DirectorySelect
+};
+
+struct DirectoryInfo
+{
+    int subdirCount = 0;
+    int audioFileCount = 0;
+    int pluginEntryCount = 0;
 };
 
 struct PickerRow
 {
     bool isDirectory = false;
     bool isParentDir = false;
+    bool isCurrentDir = false;
     std::string displayName;
     std::string subLabel;
     std::string extBadge;
@@ -46,6 +56,7 @@ struct SamplePickerKeyResult
     bool openOsFileDialog = false;
     bool openOsFolderDialog = false;
     std::string addRootDir;
+    std::string confirmedDirectory;
     std::optional<ProjectCommand> command;
 };
 
@@ -63,6 +74,10 @@ public:
                          const std::vector<IndexedSample>& indexed,
                          const std::string& initialTreeDir = {});
 
+    void openForDirectory(DirectoryPickPurpose purpose,
+                          const std::vector<std::string>& roots,
+                          const std::string& initialTreeDir = {});
+
     void setRootsAndIndex(const std::vector<std::string>& roots,
                           const std::vector<IndexedSample>& indexed);
     void setTargetChannel(int ch) noexcept { targetChannel_ = ch; }
@@ -75,12 +90,16 @@ public:
     SamplePickerKeyResult handleKey(const KeyInput& key);
     SamplePickerKeyResult applyPaste(std::string_view rawClipboard);
     SamplePickerKeyResult activateRow(int index, bool stayOpen = false, bool asNewChannel = false);
+    SamplePickerKeyResult confirmCurrentDirectory();
     void selectRow(int index);
     void ensureVisible(int visibleRows) noexcept;
     void scrollBy(int deltaRows, int visibleRows) noexcept;
 
     SamplePickerMode mode() const noexcept { return mode_; }
     SamplePickerTargetKind targetKind() const noexcept { return targetKind_; }
+    DirectoryPickPurpose directoryPurpose() const noexcept { return directoryPurpose_; }
+    bool isDirectorySelectMode() const noexcept { return targetKind_ == SamplePickerTargetKind::DirectorySelect; }
+    const DirectoryInfo& currentDirectoryInfo() const noexcept { return directoryInfo_; }
     int targetChannel() const noexcept { return targetChannel_; }
     int targetPlaylistTrack() const noexcept { return targetPlaylistTrack_; }
     int64_t targetPlaylistTick() const noexcept { return targetPlaylistTick_; }
@@ -109,6 +128,8 @@ private:
 
     SamplePickerMode mode_ = SamplePickerMode::Fuzzy;
     SamplePickerTargetKind targetKind_ = SamplePickerTargetKind::Channel;
+    DirectoryPickPurpose directoryPurpose_ = DirectoryPickPurpose::AddSampleRoot;
+    DirectoryInfo directoryInfo_;
     int targetChannel_ = 0;
     int targetPlaylistTrack_ = 0;
     int64_t targetPlaylistTick_ = 0;

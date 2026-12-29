@@ -7,6 +7,7 @@
 #include "engine/PluginSandboxManager.h"
 #include "engine/SampleData.h"
 #include "engine/SampleLoader.h"
+#include "model/PathsManagerModel.h"
 #include "model/PianoRoll.h"
 #include "model/Playlist.h"
 #include "model/ProjectCommand.h"
@@ -84,6 +85,7 @@ public:
 
     void setPluginFactory(PluginFactory factory) { pluginFactory_ = std::move(factory); }
     void setPluginScanCallback(PluginScanCallback cb) { pluginScanCallback_ = std::move(cb); }
+    void setClearBlacklistCallback(std::function<void()> cb) { clearBlacklistCallback_ = std::move(cb); }
     void setOpenEditorCallback(OpenEditorCallback cb) { openEditorCallback_ = std::move(cb); }
     void setCloseEditorCallback(CloseEditorCallback cb) { closeEditorCallback_ = std::move(cb); }
     void setExternalEditorClosedCallback(CloseEditorCallback cb) { externalEditorClosedCallback_ = std::move(cb); }
@@ -228,6 +230,37 @@ public:
         return req;
     }
 
+    struct PathsManagerRequest
+    {
+        int initialTab = 0;
+    };
+
+    struct DirectoryPickerRequest
+    {
+        DirectoryPickPurpose purpose = DirectoryPickPurpose::AddSampleRoot;
+        std::string initialDir;
+    };
+
+    std::optional<PathsManagerRequest> consumePathsManagerRequest() noexcept
+    {
+        auto req = pathsManagerRequest_;
+        pathsManagerRequest_.reset();
+        return req;
+    }
+
+    std::optional<DirectoryPickerRequest> consumeDirectoryPickerRequest() noexcept
+    {
+        auto req = directoryPickerRequest_;
+        directoryPickerRequest_.reset();
+        return req;
+    }
+
+    PathsManagerModel& pathsManager() noexcept { return pathsManager_; }
+    const PathsManagerModel& pathsManager() const noexcept { return pathsManager_; }
+    void setPathsFilePath(const std::filesystem::path& pathsJsonPath,
+                          const std::filesystem::path& legacyBrowserRootsPath = {},
+                          const std::vector<std::string>& defaultPluginPaths = {});
+
     // Library roots & async sample index
     void setLibraryRootsFilePath(const std::filesystem::path& path);
     void replaceSampleIndexExecutor(std::unique_ptr<ISampleIndexExecutor> executor);
@@ -287,8 +320,11 @@ private:
     bool fuzzyPaletteRequested_ = false;
     std::optional<SamplePickerRequest> samplePickerRequest_;
     std::optional<FileDialogRequest> fileDialogRequest_;
+    std::optional<PathsManagerRequest> pathsManagerRequest_;
+    std::optional<DirectoryPickerRequest> directoryPickerRequest_;
     bool quitRequested_ = false;
 
+    PathsManagerModel pathsManager_;
     std::filesystem::path rootsFilePath_;
     std::vector<std::string> libraryRoots_;
     std::unique_ptr<SampleLibraryIndex> sampleLibraryIndex_;
@@ -324,6 +360,7 @@ private:
 
     PluginFactory pluginFactory_;
     PluginScanCallback pluginScanCallback_;
+    std::function<void()> clearBlacklistCallback_;
     OpenEditorCallback openEditorCallback_;
     CloseEditorCallback closeEditorCallback_;
     CloseEditorCallback externalEditorClosedCallback_;

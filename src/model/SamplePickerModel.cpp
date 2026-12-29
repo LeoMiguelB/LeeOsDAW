@@ -95,6 +95,46 @@ void SamplePickerModel::openForPlaylist(int trackIndex,
     targetPlaylistTick_ = std::max<int64_t>(0, startTick);
 }
 
+void SamplePickerModel::openForDirectory(DirectoryPickPurpose purpose,
+                                         const std::vector<std::string>& roots,
+                                         const std::string& initialTreeDir)
+{
+    targetKind_ = SamplePickerTargetKind::DirectorySelect;
+    directoryPurpose_ = purpose;
+    roots_ = roots;
+    indexedSamples_.clear();
+    fuzzyQuery_.clear();
+    treeFilter_.clear();
+    treeFilterActive_ = false;
+    activeRootScope_ = 0;
+    selectedIndex_ = 0;
+    scrollOffset_ = 0;
+    previewInfo_.reset();
+    mode_ = SamplePickerMode::Tree;
+    treeDir_.clear();
+
+    if (!initialTreeDir.empty())
+    {
+        std::error_code ec;
+        if (std::filesystem::is_directory(initialTreeDir, ec))
+            treeDir_ = initialTreeDir;
+    }
+    if (treeDir_.empty())
+        treeDir_ = defaultStartDir(roots_);
+
+    rebuildRows();
+}
+
+SamplePickerKeyResult SamplePickerModel::confirmCurrentDirectory()
+{
+    SamplePickerKeyResult res;
+    res.handled = true;
+    res.confirmedDirectory = treeDir_;
+    res.closeModal = true;
+    res.stopAudition = true;
+    return res;
+}
+
 void SamplePickerModel::setRootsAndIndex(const std::vector<std::string>& roots,
                                          const std::vector<IndexedSample>& indexed)
 {
@@ -275,6 +315,22 @@ SamplePickerKeyResult SamplePickerModel::activateRow(int index, bool stayOpen, b
 
     if (row.isDirectory)
     {
+        if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+        {
+            if (row.isCurrentDir)
+            {
+                res.confirmedDirectory = treeDir_;
+                res.closeModal = true;
+                res.stopAudition = true;
+                return res;
+            }
+            if (row.isParentDir)
+                navigateToParentDir();
+            else
+                setTreeDirectory(row.fullPath);
+            res.selectionChanged = true;
+            return res;
+        }
         if (row.isParentDir)
             navigateToParentDir();
         else
@@ -400,6 +456,8 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
 
     if (key.isTab)
     {
+        if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+            return res;
         setMode(mode_ == SamplePickerMode::Fuzzy ? SamplePickerMode::Tree : SamplePickerMode::Fuzzy);
         res.selectionChanged = true;
         return res;
@@ -407,12 +465,28 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
 
     if (key.ctrl && key.isSpace)
     {
+        if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+            return confirmCurrentDirectory();
         res.triggerAudition = !selectedAudioPath().empty();
         return res;
     }
 
     if (key.isEnter)
     {
+        if (targetKind_ == SamplePickerTargetKind::DirectorySelect && key.ctrl)
+        {
+            if (const auto* row = selectedRow())
+            {
+                res.confirmedDirectory = (row->isParentDir || row->isCurrentDir) ? treeDir_ : row->fullPath;
+            }
+            else
+            {
+                res.confirmedDirectory = treeDir_;
+            }
+            res.closeModal = true;
+            res.stopAudition = true;
+            return res;
+        }
         return activateRow(selectedIndex_, key.ctrl, key.shift);
     }
 
@@ -421,11 +495,16 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
         const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
         if (lower == 'o')
         {
-            res.openOsFileDialog = true;
+            if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+                res.openOsFolderDialog = true;
+            else
+                res.openOsFileDialog = true;
             return res;
         }
         if (lower == 'b')
         {
+            if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+                return res;
             if (mode_ == SamplePickerMode::Tree && !treeDir_.empty() && !isAlreadyRoot(treeDir_))
                 res.addRootDir = treeDir_;
             else
@@ -499,6 +578,16 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
     {
         if (key.isSpace)
         {
+            if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+            {
+                if (const auto* row = selectedRow())
+                    res.confirmedDirectory = (row->isParentDir || row->isCurrentDir) ? treeDir_ : row->fullPath;
+                else
+                    res.confirmedDirectory = treeDir_;
+                res.closeModal = true;
+                res.stopAudition = true;
+                return res;
+            }
             res.triggerAudition = !selectedAudioPath().empty();
             return res;
         }
@@ -663,6 +752,7 @@ void SamplePickerModel::rebuildFuzzyRows()
         rows_.push_back(PickerRow{
             false,
             false,
+            false,
             sample.fileName,
             folderSub,
             sample.extUpper,
@@ -675,14 +765,20 @@ void SamplePickerModel::rebuildTreeRows()
 {
     namespace fs = std::filesystem;
     rows_.clear();
+    directoryInfo_ = {};
     if (treeDir_.empty())
         return;
 
+    const bool dirOnly = (targetKind_ == SamplePickerTargetKind::DirectorySelect);
     const fs::path cur(treeDir_);
     const fs::path parent = cur.parent_path();
     if (!parent.empty() && parent != cur && treeFilter_.empty())
     {
-        rows_.push_back(PickerRow{true, true, "../", "parent (h)", "DIR", parent.string(), {}});
+        rows_.push_back(PickerRow{true, true, false, "../", "parent (h)", "DIR", parent.string(), {}});
+    }
+    if (dirOnly && treeFilter_.empty())
+    {
+        rows_.push_back(PickerRow{true, false, true, "./", "[SELECT CURRENT DIR]", "USE", treeDir_, {}});
     }
 
     std::error_code ec;
@@ -706,6 +802,22 @@ void SamplePickerModel::rebuildTreeRows()
         if (statusEc)
             continue;
 
+        if (fs::is_directory(st))
+        {
+            ++directoryInfo_.subdirCount;
+            const std::string extLower = toLowerAscii(p.extension().string());
+            if (extLower == ".vst3" || extLower == ".lv2" || extLower == ".clap")
+                ++directoryInfo_.pluginEntryCount;
+        }
+        else if (fs::is_regular_file(st))
+        {
+            const std::string extLower = toLowerAscii(p.extension().string());
+            if (isSupportedAudioExtension(extLower))
+                ++directoryInfo_.audioFileCount;
+            if (extLower == ".clap" || extLower == ".vst3" || extLower == ".lv2")
+                ++directoryInfo_.pluginEntryCount;
+        }
+
         std::vector<uint16_t> matchPos;
         if (!treeFilter_.empty())
         {
@@ -717,14 +829,14 @@ void SamplePickerModel::rebuildTreeRows()
 
         if (fs::is_directory(st))
         {
-            dirs.push_back(PickerRow{true, false, name + "/", "(l)", "DIR", p.string(), std::move(matchPos)});
+            dirs.push_back(PickerRow{true, false, false, name + "/", "(l)", "DIR", p.string(), std::move(matchPos)});
         }
-        else if (fs::is_regular_file(st))
+        else if (!dirOnly && fs::is_regular_file(st))
         {
             const std::string ext = p.extension().string();
             if (!isSupportedAudioExtension(ext))
                 continue;
-            files.push_back(PickerRow{false, false, name, "", extBadgeUpper(ext), p.string(), std::move(matchPos)});
+            files.push_back(PickerRow{false, false, false, name, "", extBadgeUpper(ext), p.string(), std::move(matchPos)});
         }
     }
 
@@ -735,7 +847,8 @@ void SamplePickerModel::rebuildTreeRows()
     std::sort(files.begin(), files.end(), byName);
 
     rows_.insert(rows_.end(), std::make_move_iterator(dirs.begin()), std::make_move_iterator(dirs.end()));
-    rows_.insert(rows_.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
+    if (!dirOnly)
+        rows_.insert(rows_.end(), std::make_move_iterator(files.begin()), std::make_move_iterator(files.end()));
 }
 
 } // namespace leeos

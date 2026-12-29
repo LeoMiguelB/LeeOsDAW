@@ -800,7 +800,7 @@ TEST_CASE("Clipboard sanitization, prompt editing, Ctrl guard, and Sample Picker
     REQUIRE(std::holds_alternative<cmd::OpenSamplePicker>(*CommandParser::parse(":samples").command));
 
     REQUIRE(std::holds_alternative<cmd::ListLibraryRoots>(*CommandParser::parse(":roots").command));
-    REQUIRE(std::holds_alternative<cmd::OpenFileDialog>(*CommandParser::parse(":roots add").command));
+    REQUIRE(std::holds_alternative<cmd::OpenDirectoryPicker>(*CommandParser::parse(":roots add").command));
     auto addRoot = CommandParser::parse(":roots add \"/tmp/My Drums\"");
     REQUIRE(addRoot.ok());
     REQUIRE(std::get<cmd::AddLibraryRoot>(*addRoot.command).directory == "/tmp/My Drums");

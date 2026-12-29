@@ -53,3 +53,7 @@ LeeOsDAW is built in focused phases:
 - **Phase 1 (Complete):** Playable Beat Core — Channel Rack step sequencer, polyphonic sampler, 16-insert DAG mixer + PDC engine, modal Vim workflow, Ex commands, live QWERTY & MIDI input.
 - **Phase 2 (Complete):** Plugins, Piano Roll & Workflow — Native CLAP + VST3/LV2 hosting (instruments & 8-slot insert FX chains), crash-isolated `leeos_plugin_scanner`, 960 PPQN Piano Roll with FL-style Slide notes, `/` Fuzzy Palette, docked Browser, Undo/Redo (`u` / `Ctrl-r`), and `.leeos` JSON Save/Load (`:w` / `:e`).
 - **Phase 3 (Today):** Playlist, Stretch, Recording & Export — 64-pattern bank, 16-track Song Playlist (Pattern, Audio, and Automation clips), real-time 0 ms RAM-read-ahead STFT `Stretch` (time-stretch + pitch-shift + BPM lock), parallel pre/post Mixer sends & zero-bleed sidechain with full PDC, lock-free armed audio recording with auto-import, and offline 32-bit float / 16-bit TPDF-dithered WAV export.
+
+## Unified Directory Picker & Paths Manager
+
+Manage plugin search paths, sample library roots, and default recording/export directories from the floating 3-tab Paths Manager (`:paths`, `:pluginpaths`, `/` Palette, or the Browser `Paths` button), backed by `~/.config/LeeOsDAW/paths.json` (with automatic migration from `browser_roots.json`). All folder-selection actions (`:roots add`, `:pluginpaths add`, `:scan!`, `:browser!`, and Paths Manager tabs) open the keyboard-first Neovim-style Unified Directory Picker with `Ctrl-o` native OS folder dialog fallback.

@@ -60,6 +60,8 @@ void SamplePickerOverlay::setViewData(const SamplePickerModel& model,
 {
     mode_ = model.mode();
     targetKind_ = model.targetKind();
+    directoryPurpose_ = model.directoryPurpose();
+    directoryInfo_ = model.currentDirectoryInfo();
     targetChannelLabel_ = targetChannelLabel;
     fuzzyQuery_ = model.fuzzyQuery();
     treeDir_ = model.treeDirectory();
@@ -93,9 +95,16 @@ SamplePickerOverlay::HitRegions SamplePickerOverlay::computeLayout() const
     auto header = area.removeFromTop(32).reduced(10, 5);
     hr.osButton = header.removeFromRight(120);
     header.removeFromRight(6);
-    hr.treePill = header.removeFromRight(52);
-    header.removeFromRight(4);
-    hr.fuzzyPill = header.removeFromRight(58);
+    if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
+    {
+        hr.selectDirBtn = header.removeFromRight(138);
+    }
+    else
+    {
+        hr.treePill = header.removeFromRight(52);
+        header.removeFromRight(4);
+        hr.fuzzyPill = header.removeFromRight(58);
+    }
 
     area.removeFromTop(34); // prompt bar
     area.removeFromBottom(44); // footer hints
@@ -154,19 +163,22 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
     g.drawLine(static_cast<float>(header.getX()), static_cast<float>(header.getBottom()),
                static_cast<float>(header.getRight()), static_cast<float>(header.getBottom()), 1.0f);
 
+    const bool isDirMode = (targetKind_ == SamplePickerTargetKind::DirectorySelect);
     g.setColour(theme::kModePalette);
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
-    g.drawText("SAMPLE PICKER", header.getX() + 12, header.getY(), 120, header.getHeight(),
+    g.drawText(isDirMode ? "DIRECTORY PICKER" : "SAMPLE PICKER",
+               header.getX() + 12, header.getY(), 132, header.getHeight(),
                juce::Justification::centredLeft);
 
-    const juce::Rectangle<int> targetChip(header.getX() + 132, header.getY() + 6, 150, 20);
+    const juce::Rectangle<int> targetChip(header.getX() + 144, header.getY() + 6, 160, 20);
     g.setColour(theme::kBgControl);
     g.fillRoundedRectangle(targetChip.toFloat(), 3.0f);
     g.setColour(theme::kBorderUnfocused);
     g.drawRoundedRectangle(targetChip.toFloat(), 3.0f, 1.0f);
     g.setColour(theme::kCursorBorder);
     g.setFont(juce::FontOptions(10.5f).withStyle("Bold"));
-    g.drawText("-> " + juce::String(targetChannelLabel_), targetChip.reduced(6, 0),
+    g.drawText("-> " + juce::String(isDirMode ? directoryPickPurposeLabel(directoryPurpose_) : targetChannelLabel_.c_str()),
+               targetChip.reduced(6, 0),
                juce::Justification::centredLeft, true);
 
     const auto drawPill = [&](const juce::Rectangle<int>& r, const juce::String& label, bool active, juce::Colour accent) {
@@ -178,8 +190,15 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
         g.drawText(label, r, juce::Justification::centred);
     };
-    drawPill(hr.fuzzyPill, "FUZZY", mode_ == SamplePickerMode::Fuzzy, theme::kModePalette);
-    drawPill(hr.treePill, "TREE", mode_ == SamplePickerMode::Tree, theme::kModePalette);
+    if (isDirMode)
+    {
+        drawPill(hr.selectDirBtn, "[Select This Folder]", true, theme::kMeterLow);
+    }
+    else
+    {
+        drawPill(hr.fuzzyPill, "FUZZY", mode_ == SamplePickerMode::Fuzzy, theme::kModePalette);
+        drawPill(hr.treePill, "TREE", mode_ == SamplePickerMode::Tree, theme::kModePalette);
+    }
     drawPill(hr.osButton, "Ctrl-o OS Dialog", true, theme::kAccent);
 
     // Prompt bar
@@ -339,6 +358,42 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
 
     // Right preview column
     auto preview = rightCol.reduced(10, 8);
+    if (isDirMode)
+    {
+        auto previewHead = preview.removeFromTop(22);
+        g.setColour(theme::kTextMuted);
+        g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        g.drawText("DIRECTORY INFO", previewHead, juce::Justification::centredLeft);
+
+        preview.removeFromTop(6);
+        auto drawMetaRow = [&](const juce::String& key, const juce::String& val) {
+            auto r = preview.removeFromTop(20);
+            g.setColour(theme::kTextMuted);
+            g.setFont(juce::FontOptions(10.0f));
+            g.drawText(key, r.removeFromLeft(88), juce::Justification::centredLeft);
+            g.setColour(theme::kTextPrimary);
+            g.drawText(val, r, juce::Justification::centredLeft, true);
+        };
+        drawMetaRow("Path", juce::String(treeDir_));
+        drawMetaRow("Subfolders", juce::String(directoryInfo_.subdirCount));
+        drawMetaRow("Audio Files", juce::String(directoryInfo_.audioFileCount));
+        drawMetaRow("Plugin Entries", juce::String(directoryInfo_.pluginEntryCount));
+
+        auto actionsBox = preview.removeFromBottom(84);
+        g.setColour(theme::kBorderUnfocused);
+        g.drawLine(static_cast<float>(actionsBox.getX()), static_cast<float>(actionsBox.getY()),
+                   static_cast<float>(actionsBox.getRight()), static_cast<float>(actionsBox.getY()), 1.0f);
+        actionsBox.removeFromTop(6);
+        g.setFont(juce::FontOptions(10.0f));
+        g.setColour(theme::kTextMuted);
+        g.drawText("Enter on ./   Confirm current dir", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Enter / l     Open highlighted subdir", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Space / C-Ent Confirm highlighted dir", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("h / - / BS    Parent dir", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+        g.drawText("Ctrl-o        Native OS folder dialog", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
+    }
+    else
+    {
     auto previewHead = preview.removeFromTop(22);
     g.setColour(theme::kTextMuted);
     g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
@@ -426,6 +481,7 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
         g.drawText("Ctrl-Enter   Load & stay open", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
         g.drawText("Shift-Enter  Load as new channel", actionsBox.removeFromTop(16), juce::Justification::centredLeft);
     }
+    }
 
     // Footer bar
     auto footer = juce::Rectangle<int>(modal.getX(), modal.getBottom() - 44, modal.getWidth(), 44);
@@ -458,17 +514,29 @@ void SamplePickerOverlay::mouseDown(const juce::MouseEvent& event)
             callbacks_.onClose();
         return;
     }
-    if (hr.fuzzyPill.contains(pos))
+    if (targetKind_ == SamplePickerTargetKind::DirectorySelect)
     {
-        if (callbacks_.onSwitchMode)
-            callbacks_.onSwitchMode(SamplePickerMode::Fuzzy);
-        return;
+        if (hr.selectDirBtn.contains(pos))
+        {
+            if (callbacks_.onConfirmCurrentDir)
+                callbacks_.onConfirmCurrentDir();
+            return;
+        }
     }
-    if (hr.treePill.contains(pos))
+    else
     {
-        if (callbacks_.onSwitchMode)
-            callbacks_.onSwitchMode(SamplePickerMode::Tree);
-        return;
+        if (hr.fuzzyPill.contains(pos))
+        {
+            if (callbacks_.onSwitchMode)
+                callbacks_.onSwitchMode(SamplePickerMode::Fuzzy);
+            return;
+        }
+        if (hr.treePill.contains(pos))
+        {
+            if (callbacks_.onSwitchMode)
+                callbacks_.onSwitchMode(SamplePickerMode::Tree);
+            return;
+        }
     }
     if (hr.osButton.contains(pos))
     {

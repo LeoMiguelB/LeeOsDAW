@@ -13,6 +13,7 @@
 #include "ui/FuzzyPaletteOverlay.h"
 #include "ui/IFileDialogBackend.h"
 #include "ui/MixerPane.h"
+#include "ui/PathsManagerOverlay.h"
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
@@ -83,6 +84,8 @@ public:
     const SamplePickerModel& samplePickerModel() const noexcept { return samplePickerModel_; }
     const SamplePickerOverlay& samplePickerOverlay() const noexcept { return samplePickerOverlay_; }
     SamplePickerOverlay& samplePickerOverlay() noexcept { return samplePickerOverlay_; }
+    const PathsManagerOverlay& pathsManagerOverlay() const noexcept { return pathsManagerOverlay_; }
+    PathsManagerOverlay& pathsManagerOverlay() noexcept { return pathsManagerOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
     PlaylistPane& playlistPane() noexcept { return playlistPane_; }
     PianoRollPane& pianoRollPane() noexcept { return pianoRollPane_; }
@@ -99,6 +102,11 @@ private:
     void rebuildFuzzyEntries();
     void executeFuzzyEntry(const FuzzyEntry& entry);
     void openSamplePickerModal(int targetChannel, bool forPlaylist = false, int playlistTrack = 0, int64_t playlistTick = 0);
+    void openDirectoryPickerModal(DirectoryPickPurpose purpose, const std::string& initialDir = {}, bool returnToPathsManager = false);
+    void handleDirectorySelected(const std::string& dir);
+    void openPathsManagerModal(int initialTab = 0);
+    void closePathsManagerModal();
+    void handlePathsManagerResult(const PathsManagerKeyResult& res);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
     void triggerSamplePickerPreview(bool forceAudition);
@@ -141,6 +149,8 @@ private:
     FuzzyPaletteOverlay fuzzyPalette_;
     SamplePickerModel samplePickerModel_;
     SamplePickerOverlay samplePickerOverlay_;
+    PathsManagerOverlay pathsManagerOverlay_;
+    bool returnToPathsManagerOnClose_ = false;
     ClipboardReader clipboardReader_;
     std::unique_ptr<IFileDialogBackend> fileDialogBackend_;
     IPluginNode* activeEditorPlugin_ = nullptr;

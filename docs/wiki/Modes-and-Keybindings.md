@@ -272,3 +272,29 @@ Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument t
 ---
 
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+
+## `PATHS` Mode & Unified Directory Picker
+
+```mermaid
+flowchart LR
+    Trigger[":paths / Browser Paths btn / Palette"] --> PM["PATHS Mode (3 Tabs)"]
+    PM -->|"a / Enter"| DP["Unified Directory Picker (Tree)"]
+    DP -->|"Enter on ./ or Space / Ctrl-Enter"| Confirm["Confirmed Directory"]
+    DP -->|"Ctrl-o"| OS["Native OS Folder Dialog"]
+    OS --> Confirm
+    Confirm --> PM
+```
+
+- **Paths Manager (`PATHS` mode)**:
+  - `Tab` / `Shift+Tab` / `1` / `2` / `3`: switch between `[1] Plugin Paths`, `[2] Sample Roots`, and `[3] Recordings & Export`.
+  - `j` / `k` / `0` / `$`: navigate rows.
+  - Tab 1 (`Plugin Paths`): `Space` toggle enabled, `a` add via Directory Picker, `d`/`x` remove custom, `s`/`Enter` scan all enabled, `S` scan highlighted, `B` view/clear quarantined plugin blacklist.
+  - Tab 2 (`Sample Roots`): `a` add, `d`/`x` remove, `r` re-index library, `Enter` open in Browser.
+  - Tab 3 (`Recordings & Export`): `a`/`Enter` change folder via Directory Picker, `d`/`x`/`Backspace` reset to default.
+  - `Esc`: return to `NORMAL` mode (or exit the Blacklist sub-view first).
+- **Unified Directory Picker (`DirectorySelect` mode)**:
+  - `j` / `k` / `0` / `$`: navigate rows (`../`, `./`, sorted subdirectories).
+  - `l` or `Enter` on a subdirectory: descend into it.
+  - `h` / `-` / `Backspace`: ascend to parent.
+  - `Enter` on `./`, or `Space` / `Ctrl-Enter` on any row: confirm directory.
+  - `/` inline filter, `Ctrl-v` paste path, `Ctrl-1..9` root jumps, `Ctrl-o` native OS folder dialog fallback.

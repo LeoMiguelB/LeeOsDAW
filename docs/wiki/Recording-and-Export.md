@@ -84,3 +84,10 @@ Running `:export` without a path (or `:export!`) opens a non-blocking native OS 
 ---
 
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+
+## Configurable Recordings & Export Directories
+
+In `:paths` tab `3` (**Recordings & Export**), you can configure persistent custom defaults stored in `~/.config/LeeOsDAW/paths.json`:
+
+- **Recordings Directory (`recordingsDir`)**: Used by `:rec` / Transport `REC` button when no explicit output path is given. Falls back to `<projectDir>/recordings` or `<tmp>/leeos_recordings` when unset.
+- **Export Directory (`exportDir`)**: Used as the initial folder for the Save WAV dialog (`:export`) and for bare filenames (e.g., `:export mix.wav`). Explicit paths with directory separators remain unchanged.

@@ -1327,3 +1327,83 @@ TEST_CASE("Pass 3 offscreen UI smoke: automation, mixer pan/rmsend/scroll, REC, 
     engine.clearActivePlanForTeardown();
     fs::remove_all(tmpDir, ec);
 }
+
+TEST_CASE("Paths Manager & Unified Directory Picker offscreen UI smoke (1280x720)", "[ui][paths][picker]")
+{
+    namespace fs = std::filesystem;
+    juce::ScopedJuceInitialiser_GUI guiInit;
+
+    const fs::path tmpDir = fs::temp_directory_path() / "leeos_ui_paths_smoke";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    const fs::path customDir = tmpDir / "my_plugins";
+    fs::create_directories(customDir, ec);
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.setPathsFilePath(tmpDir / "paths.json", {}, {"/def/clap", "/def/vst3"});
+
+    leeos::WorkspaceComponent workspace(engine, state);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto mockDialog = std::make_unique<MockFileDialogBackend>();
+    auto* mockPtr = mockDialog.get();
+    workspace.setFileDialogBackend(std::move(mockDialog));
+
+    // Open Paths Manager via :paths command
+    workspace.dispatchCommand(leeos::cmd::OpenPathsManager{0});
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PathsManager);
+    REQUIRE(workspace.pathsManagerOverlay().isVisible());
+
+    auto paintCheck = [&]() {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    };
+
+    // Paint all 3 tabs + blacklist sub-view
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'2'});
+    REQUIRE(state.pathsManager().activeTab() == leeos::PathsManagerTab::SampleRoots);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'3'});
+    REQUIRE(state.pathsManager().activeTab() == leeos::PathsManagerTab::RecordingsExport);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'1'});
+    workspace.handleKeyInput(leeos::KeyInput{'B'});
+    REQUIRE(state.pathsManager().showingBlacklist());
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'B'});
+    REQUIRE_FALSE(state.pathsManager().showingBlacklist());
+
+    // Press 'a' on tab 1 -> opens Unified Directory Picker in DirectorySelect mode
+    workspace.handleKeyInput(leeos::KeyInput{'a'});
+    REQUIRE(workspace.router().mode() == leeos::InputMode::SamplePicker);
+    REQUIRE(workspace.samplePickerModel().isDirectorySelectMode());
+    paintCheck();
+
+    // Ctrl-o triggers mocked OS folder dialog and returns to Paths Manager with new path added
+    mockPtr->nextDir = customDir.string();
+    leeos::KeyInput ctrlO;
+    ctrlO.ctrl = true;
+    ctrlO.ch = 'o';
+    workspace.handleKeyInput(ctrlO);
+    REQUIRE(mockPtr->dirCalls == 1);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PathsManager);
+    REQUIRE(state.pathsManager().pluginPaths().size() == 3);
+    REQUIRE(state.pathsManager().pluginPaths()[2].path == customDir.string());
+
+    // Esc closes Paths Manager cleanly back to Normal
+    leeos::KeyInput esc;
+    esc.isEscape = true;
+    workspace.handleKeyInput(esc);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE_FALSE(workspace.pathsManagerOverlay().isVisible());
+
+    engine.clearActivePlanForTeardown();
+    fs::remove_all(tmpDir, ec);
+}

@@ -740,3 +740,14 @@ Cleanly stops audio/MIDI devices and closes LeeOsDAW.
 ---
 
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+
+## Paths Manager & Unified Directory Picker Commands
+
+| Command | Description |
+| :--- | :--- |
+| `:paths [1\|2\|3]` | Open the floating 3-tab Paths Manager modal (`PATHS` mode). Optionally jump directly to tab `1` (Plugin Paths), `2` (Sample Roots), or `3` (Recordings & Export). |
+| `:pluginpaths [list\|add [dir]\|rm <idx>\|toggle <idx>]` | Manage persistent plugin search directories in `~/.config/LeeOsDAW/paths.json`. Default OS paths cannot be removed; disable them with `toggle`. |
+| `:scan!` | Open the Unified Directory Picker to choose a folder, save it as an enabled custom plugin path, and scan it immediately. |
+| `:scan <dir>` | Auto-save `<dir>` as an enabled custom plugin path in `paths.json` (deduplicated) and scan it immediately. |
+| `:browser!` | Open the Unified Directory Picker to choose a folder and open the docked Browser at that folder. |
+| `:roots add` | Open the Unified Directory Picker (with `Ctrl-o` OS fallback) to add a Sample Root. |

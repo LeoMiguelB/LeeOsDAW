@@ -21,6 +21,7 @@ public:
         std::function<void()> onToggleAutoAudition;
         std::function<void(int)> onSelectRootScope;
         std::function<void()> onAddRoot;
+        std::function<void()> onConfirmCurrentDir;
         std::function<void(int)> onSelectRow;
         std::function<void(int)> onActivateRow;
         std::function<void(int, int)> onScrollBy;
@@ -45,6 +46,7 @@ private:
         juce::Rectangle<int> modal;
         juce::Rectangle<int> fuzzyPill;
         juce::Rectangle<int> treePill;
+        juce::Rectangle<int> selectDirBtn;
         juce::Rectangle<int> osButton;
         juce::Rectangle<int> auditionPill;
         juce::Rectangle<int> listArea;
@@ -59,6 +61,8 @@ private:
     Callbacks callbacks_;
     SamplePickerMode mode_ = SamplePickerMode::Fuzzy;
     SamplePickerTargetKind targetKind_ = SamplePickerTargetKind::Channel;
+    DirectoryPickPurpose directoryPurpose_ = DirectoryPickPurpose::AddSampleRoot;
+    DirectoryInfo directoryInfo_;
     std::string targetChannelLabel_ = "Ch 1";
     std::string fuzzyQuery_;
     std::string treeDir_;

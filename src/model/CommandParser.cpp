@@ -1,4 +1,5 @@
 #include "CommandParser.h"
+#include "PathsManagerModel.h"
 #include "../engine/EngineConstants.h"
 
 #include <algorithm>
@@ -464,7 +465,7 @@ ParseResult CommandParser::parse(std::string_view input)
         if (sub == "add")
         {
             if (tokens.size() == 2)
-                return {cmd::OpenFileDialog{0, true}, {}};
+                return {cmd::OpenDirectoryPicker{static_cast<int>(DirectoryPickPurpose::AddSampleRoot), {}}, {}};
             std::string dir;
             for (size_t i = 2; i < tokens.size(); ++i)
             {
@@ -668,6 +669,67 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::LoadProject{{}, true}, {}};
     }
 
+    if (cmdName == "paths")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :paths [1|2|3]"};
+        int tab = 0;
+        if (tokens.size() == 2)
+        {
+            if (!parseInt(tokens[1], tab) || tab < 1 || tab > 3)
+                return {std::nullopt, "Tab index must be 1, 2, or 3"};
+            tab -= 1;
+        }
+        return {cmd::OpenPathsManager{tab}, {}};
+    }
+
+    if (cmdName == "pluginpaths")
+    {
+        if (tokens.size() == 1 || (tokens.size() == 2 && toLowerAscii(tokens[1]) == "list"))
+            return {cmd::ListPluginPaths{}, {}};
+        const std::string sub = toLowerAscii(tokens[1]);
+        if (sub == "add")
+        {
+            if (tokens.size() == 2)
+                return {cmd::OpenDirectoryPicker{static_cast<int>(DirectoryPickPurpose::AddPluginPath), {}}, {}};
+            std::string dir;
+            for (size_t i = 2; i < tokens.size(); ++i)
+            {
+                if (i > 2) dir.push_back(' ');
+                dir += tokens[i];
+            }
+            if (trimWhitespace(dir).empty())
+                return {std::nullopt, "Plugin path directory must not be empty"};
+            return {cmd::AddPluginPath{std::move(dir)}, {}};
+        }
+        if (sub == "rm" || sub == "remove")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :pluginpaths rm <index>"};
+            int idx = 0;
+            if (!parseInt(tokens[2], idx) || idx < 1)
+                return {std::nullopt, "Plugin path index must be >= 1"};
+            return {cmd::RemovePluginPath{idx - 1}, {}};
+        }
+        if (sub == "toggle")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :pluginpaths toggle <index>"};
+            int idx = 0;
+            if (!parseInt(tokens[2], idx) || idx < 1)
+                return {std::nullopt, "Plugin path index must be >= 1"};
+            return {cmd::TogglePluginPath{idx - 1}, {}};
+        }
+        return {std::nullopt, "Usage: :pluginpaths [list|add [dir]|rm <idx>|toggle <idx>]"};
+    }
+
+    if (cmdName == "scan!")
+    {
+        if (tokens.size() != 1)
+            return {std::nullopt, "Usage: :scan!"};
+        return {cmd::OpenDirectoryPicker{static_cast<int>(DirectoryPickPurpose::ScanPluginDir), {}}, {}};
+    }
+
     if (cmdName == "scan")
     {
         if (tokens.size() > 2)
@@ -777,6 +839,13 @@ ParseResult CommandParser::parse(std::string_view input)
             return {std::nullopt, "Usage: :pr"};
         }
         return {cmd::TogglePianoRoll{}, {}};
+    }
+
+    if (cmdName == "browser!")
+    {
+        if (tokens.size() != 1)
+            return {std::nullopt, "Usage: :browser!"};
+        return {cmd::OpenDirectoryPicker{static_cast<int>(DirectoryPickPurpose::OpenBrowserDir), {}}, {}};
     }
 
     if (cmdName == "browser")

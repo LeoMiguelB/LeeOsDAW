@@ -53,3 +53,8 @@ Deep lookup tables when you want every key or parameter:
 - [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) — Deep dive on clip types and STFT compilation.
 - [Plugins & Workflow Reference](wiki/Plugins-and-Workflow.md) — Scanner architecture, sandbox IPC, and diagnostic logs.
 - [Recording & Export Reference](wiki/Recording-and-Export.md) — Lock-free ring buffer and offline bounce internals.
+
+## Directories, Plugin Paths & Blacklist
+
+- **Paths Manager (`:paths`)**: Manage Plugin Search Paths, Sample Roots, and default Recordings/Export directories in `~/.config/LeeOsDAW/paths.json` (with automatic migration from legacy `browser_roots.json`). See [navigate-and-customize.md](workflows/navigate-and-customize.md), [use-plugins.md](workflows/use-plugins.md), and [record-and-export.md](workflows/record-and-export.md).
+- **Unified Directory Picker**: Keyboard-first Neovim-style tree picker (`Enter` on `./` or `Space`/`Ctrl-Enter` to confirm, `Ctrl-o` native OS folder dialog fallback) used by `:paths`, `:scan!`, `:browser!`, `:roots add`, and `:pluginpaths add`.
