@@ -16,6 +16,7 @@ struct EngineTelemetry
     std::atomic<int> currentBeat{1};
     std::atomic<bool> isPlaying{false};
     std::atomic<float> cpuLoad{0.0f};
+    std::atomic<float> auditionProgress{-1.0f};
     std::array<std::atomic<float>, kNumMixerNodes> peakLeft{};
     std::array<std::atomic<float>, kNumMixerNodes> peakRight{};
 
@@ -32,6 +33,7 @@ struct EngineTelemetry
         currentBeat.store(1, std::memory_order_relaxed);
         isPlaying.store(false, std::memory_order_relaxed);
         cpuLoad.store(0.0f, std::memory_order_relaxed);
+        auditionProgress.store(-1.0f, std::memory_order_relaxed);
 
         for (auto& peak : peakLeft)
             peak.store(0.0f, std::memory_order_relaxed);

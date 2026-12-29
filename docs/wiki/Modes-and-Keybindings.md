@@ -1,6 +1,6 @@
 # Modes & Keybindings
 
-LeeOsDAW uses a clean, 6-mode Vim-inspired keyboard system. Look at the colored badge in the bottom-left corner of the **Statusline** to see which mode you're in at any time.
+LeeOsDAW uses a clean, 7-mode Vim-inspired keyboard system. Look at the colored badge in the bottom-left corner of the **Statusline** to see which mode you're in at any time.
 
 ---
 
@@ -23,17 +23,19 @@ stateDiagram-v2
     NORMAL --> VISUAL : "v (Block Select)"
     NORMAL --> COMMAND : ": (Ex Command Bar)"
     NORMAL --> PALETTE : "/ (Fuzzy Search)"
+    NORMAL --> PICKER : "gf / :pick / :load"
 
     INSERT --> NORMAL : Esc
     PLAY --> NORMAL : "Esc (All Notes Off)"
     VISUAL --> NORMAL : "Esc / y / d / x / K / J / Ctrl-k / Ctrl-j / Q"
     COMMAND --> NORMAL : "Enter / Esc"
     PALETTE --> NORMAL : "Enter / Esc"
+    PICKER --> NORMAL : "Enter / Esc / Ctrl-o (OS Dialog)"
 ```
 
 ---
 
-## The 6 Modes at a Glance
+## The 7 Modes at a Glance
 
 | Mode Badge | How to Enter | What It's For |
 | :---: | :---: | :--- |
@@ -43,6 +45,7 @@ stateDiagram-v2
 | **`VISUAL`** | `v` | Select a rectangular block of steps (**Channel Rack**), notes (**Piano Roll**), or clips (**Playlist**) to yank, delete, transpose, or quantize. |
 | **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:pat 2`, `:clip pat 1 1 1 4`, `:stretch 1 on 1.5`, `:send ins1 ins5 -6 pre`, `:export song.wav 16b`, `:w song.leeos`, `:q`). |
 | **`PALETTE`** | `/` | Fuzzy-search and run any **Action**, **Plugin**, **Parameter**, or **Sample** instantaneously. |
+| **`PICKER`** | `gf` / `:pick` / `:load` | Neovim-style floating **Sample Picker** modal with `FUZZY` multi-token search, `TREE` browsing, live waveform/audio audition, persistent library roots, and `Ctrl-o` native OS dialog fallback. |
 
 ---
 
@@ -67,6 +70,7 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | Keys | Action |
 | :--- | :--- |
 | `gp` | Toggle and focus the **Piano Roll** pane for the active channel |
+| `gf` | Open the floating Neovim-style **Sample Picker** modal targeting the focused channel |
 | `gb` | Toggle and focus the docked **Browser** pane |
 | `ga` | Toggle and focus the docked **Playlist** (Arrangement) pane |
 | `go` | Open the pop-out native **Plugin Editor GUI** (worker-owned floating window when sandboxed; `Ctrl-Esc`/close returns focus) |
@@ -204,11 +208,13 @@ flowchart LR
 
 ---
 
-## `COMMAND` Mode (`:`) & `PALETTE` Mode (`/`)
+## `COMMAND` Mode (`:`), `PALETTE` Mode (`/`) & `PICKER` Mode (`gf`)
 
 ### `COMMAND` Mode (Ex Command Bar)
 Press `:` from `NORMAL` mode to type an Ex command in the statusline:
-- **Printable keys:** Append characters
+- **Printable keys:** Append characters (control-modified letters never leak as literal text)
+- **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste from the OS clipboard (decodes `file://` URIs, strips newlines, auto-quotes spaced paths after a trailing space)
+- **`Ctrl-w` / `Ctrl-u`:** Delete previous word / clear entire prompt line
 - **`Backspace`:** Delete last character
 - **`Enter`:** Execute command and return to `NORMAL` (errors show in red in the statusline)
 - **`Esc`:** Cancel and return to `NORMAL`
@@ -218,9 +224,26 @@ See every command in **[Ex Commands Reference](Ex-Commands-Reference.md)**.
 ### `PALETTE` Mode (Fuzzy Search Overlay)
 Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and Samples:
 - **Printable keys:** Filter matches in real time
+- **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste clipboard text into the query
+- **`Ctrl-w` / `Ctrl-u`:** Delete previous word / clear query
 - **`Backspace`:** Delete last query character
 - **`Enter`:** Execute the selected match and return to `NORMAL`
 - **`Esc`:** Close overlay and return to `NORMAL`
+
+### `PICKER` Mode (Floating Neovim-Style Sample Picker)
+Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument to open the floating Sample Picker modal:
+- **`Tab`:** Toggle between **`FUZZY`** mode (recursive multi-token search across persistent library roots) and **`TREE`** mode (directory hierarchy navigation)
+- **`Space`:** Types a literal space in `FUZZY` mode (for multi-token queries like `snare tight`); auditions the selected sample in `TREE` mode when the inline `/` filter is inactive
+- **`Ctrl-Space`:** Audition the highlighted sample in *any* mode without overwriting the target channel (2 ms fade-out on stop/replace, live waveform playhead)
+- **`Ctrl-a`:** Toggle Auto-Audition on/off when moving selection
+- **`Ctrl-j` / `Ctrl-k` / `Ctrl-n` / `Ctrl-p` / `↑` / `↓`:** Navigate results (`j`/`k`, `l`/`Enter`, `h`/`-`, `0`/`$`, `/` filter in `TREE` mode)
+- **`Ctrl-0`..`Ctrl-9`:** Switch root scope (`[0] All`, `[1..9]` saved roots in `browser_roots.json`)
+- **`Ctrl-b`:** Bookmark the current `TREE` folder as a library root, or open the OS folder dialog
+- **`Ctrl-o`:** Open the non-blocking native OS file dialog fallback
+- **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste a file or directory path to jump straight to it (or paste text into the query)
+- **`Ctrl-w` / `Ctrl-u`:** Delete previous word / clear query or filter
+- **`Enter` / `Ctrl-Enter` / `Shift-Enter`:** Load into target channel & close / load & stay open / create a new channel named from the file stem & load
+- **`Esc`:** Clear inline `TREE` filter first, or close the modal and stop audition
 
 ---
 

@@ -2,6 +2,8 @@
 #include "engine/Logger.h"
 #include "engine/OutOfProcessPluginNode.h"
 
+#include <juce_core/juce_core.h>
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -103,6 +105,7 @@ std::string formatTargetLabel(const std::vector<ChannelModel>& channels, const C
 ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool createDefaultChannels)
     : engine_(engine)
     , loader_(loader)
+    , sampleLibraryIndex_(std::make_unique<SampleLibraryIndex>())
 {
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
@@ -281,7 +284,14 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::SetGridSnap>(cmd)
         && !std::holds_alternative<cmd::ResizePane>(cmd)
         && !std::holds_alternative<cmd::ToggleStepView>(cmd)
-        && !std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd);
+        && !std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd)
+        && !std::holds_alternative<cmd::OpenSamplePicker>(cmd)
+        && !std::holds_alternative<cmd::OpenFileDialog>(cmd)
+        && !std::holds_alternative<cmd::AddLibraryRoot>(cmd)
+        && !std::holds_alternative<cmd::RemoveLibraryRoot>(cmd)
+        && !std::holds_alternative<cmd::ListLibraryRoots>(cmd)
+        && !std::holds_alternative<cmd::AuditionSample>(cmd)
+        && !std::holds_alternative<cmd::StopAudition>(cmd);
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
@@ -1201,6 +1211,76 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             pianoRollVisible_ = true;
             focusedPane_ = FocusedPane::PianoRoll;
+        },
+        [this](const cmd::OpenSamplePicker& c)
+        {
+            const int ch = c.useFocusedChannel ? focusedCursor_.channel : c.targetChannel;
+            const int clamped = channels_.empty() ? 0 : std::clamp(ch, 0, static_cast<int>(channels_.size()) - 1);
+            if (c.openOsDialog)
+                fileDialogRequest_ = FileDialogRequest{clamped, false};
+            else
+                samplePickerRequest_ = SamplePickerRequest{clamped, false};
+        },
+        [this](const cmd::OpenFileDialog& c)
+        {
+            const int clamped = channels_.empty() ? 0 : std::clamp(c.targetChannel, 0, static_cast<int>(channels_.size()) - 1);
+            fileDialogRequest_ = FileDialogRequest{clamped, c.pickDirectory};
+        },
+        [this](const cmd::AddLibraryRoot& c)
+        {
+            addLibraryRoot(c.directory);
+        },
+        [this](const cmd::RemoveLibraryRoot& c)
+        {
+            removeLibraryRoot(c.index);
+        },
+        [this](const cmd::ListLibraryRoots&)
+        {
+            if (libraryRoots_.empty())
+            {
+                lastStatusMessage_ = "No library roots configured (use :roots add <dir> or Ctrl-b)";
+            }
+            else
+            {
+                std::string msg = "Roots: ";
+                for (std::size_t i = 0; i < libraryRoots_.size(); ++i)
+                {
+                    if (i > 0) msg += " | ";
+                    msg += "[" + std::to_string(i + 1) + "] " + libraryRoots_[i];
+                }
+                lastStatusMessage_ = std::move(msg);
+            }
+        },
+        [this](const cmd::AuditionSample& c)
+        {
+            requestSamplePreview(c.path, true);
+        },
+        [this](const cmd::StopAudition&)
+        {
+            stopAudition();
+        },
+        [this](const cmd::LoadSampleNewChannel& c)
+        {
+            if (static_cast<int>(channels_.size()) >= kMaxChannels)
+            {
+                lastError_ = "Maximum channel count (32) reached";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            std::string stem = std::filesystem::path(c.path).stem().string();
+            if (stem.empty())
+                stem = "Sample";
+
+            ChannelModel m;
+            m.name = std::move(stem);
+            m.targetInsert = kMasterNodeId;
+            const int newIdx = static_cast<int>(channels_.size());
+            channels_.push_back(std::move(m));
+            pushChannelParams(newIdx);
+            pushChannelSteps(newIdx);
+            syncActivePatternFromChannels();
+            loader_.loadAsync(newIdx, c.path);
+            lastStatusMessage_ = "Created Ch " + std::to_string(newIdx + 1) + " (" + channels_.back().name + ")";
         }
     }, cmd);
 }
@@ -1541,6 +1621,196 @@ void ProjectState::pollSampleLoader()
             Logger::instance().logError("sample", "Failed to load sample '" + res.path + "': " + res.error);
         }
     }
+
+    auto previews = loader_.drainCompletedPreviews();
+    for (auto& p : previews)
+    {
+        if (p.requestId != latestPreviewRequestId_)
+            continue;
+        if (!p.ok())
+        {
+            latestPreviewInfo_.reset();
+            latestPreviewSample_.reset();
+            autoAuditionPending_ = false;
+            lastError_ = p.error;
+            continue;
+        }
+        latestPreviewInfo_ = std::move(p.info);
+        latestPreviewSample_ = std::move(p.data);
+        if (autoAuditionPending_)
+        {
+            autoAuditionPending_ = false;
+            auditionSampleData(latestPreviewSample_);
+        }
+    }
+}
+
+void ProjectState::setLibraryRootsFilePath(const std::filesystem::path& path)
+{
+    rootsFilePath_ = path;
+    loadLibraryRootsFromDisk();
+    sampleLibraryIndex_->rebuildAsync(libraryRoots_);
+}
+
+void ProjectState::replaceSampleIndexExecutor(std::unique_ptr<ISampleIndexExecutor> executor)
+{
+    sampleLibraryIndex_ = std::make_unique<SampleLibraryIndex>(std::move(executor));
+}
+
+bool ProjectState::loadLibraryRootsFromDisk()
+{
+    if (rootsFilePath_.empty())
+        return false;
+
+    const juce::File file(rootsFilePath_.string());
+    if (!file.existsAsFile())
+        return false;
+
+    const juce::var parsed = juce::JSON::parse(file.loadFileAsString());
+    auto* arr = parsed.getArray();
+    if (arr == nullptr)
+        return false;
+
+    libraryRoots_.clear();
+    for (const auto& item : *arr)
+    {
+        const std::string dir = item.toString().toStdString();
+        if (!dir.empty() && std::filesystem::is_directory(dir) && libraryRoots_.size() < 9)
+            libraryRoots_.push_back(dir);
+    }
+    return true;
+}
+
+bool ProjectState::saveLibraryRootsToDisk() const
+{
+    if (rootsFilePath_.empty())
+        return false;
+
+    std::error_code ec;
+    const auto parent = rootsFilePath_.parent_path();
+    if (!parent.empty())
+        std::filesystem::create_directories(parent, ec);
+
+    juce::Array<juce::var> arr;
+    for (const auto& r : libraryRoots_)
+        arr.add(juce::String(r));
+
+    const juce::File file(rootsFilePath_.string());
+    return file.replaceWithText(juce::JSON::toString(juce::var(arr), true));
+}
+
+bool ProjectState::addLibraryRoot(const std::string& dir)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(fs::path(dir), ec))
+    {
+        lastError_ = "Not a directory: " + dir;
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const fs::path canon = fs::canonical(fs::path(dir), ec);
+    const std::string normalized = ec ? dir : canon.string();
+
+    for (const auto& existing : libraryRoots_)
+    {
+        std::error_code rec;
+        const fs::path existingCanon = fs::canonical(fs::path(existing), rec);
+        if ((rec ? existing : existingCanon.string()) == normalized)
+        {
+            lastStatusMessage_ = "Root already added: " + normalized;
+            return true;
+        }
+    }
+
+    if (libraryRoots_.size() >= 9)
+    {
+        lastError_ = "Maximum library roots (9) reached";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    libraryRoots_.push_back(normalized);
+    saveLibraryRootsToDisk();
+    sampleLibraryIndex_->rebuildAsync(libraryRoots_);
+    lastStatusMessage_ = "Added root [" + std::to_string(libraryRoots_.size()) + "]: " + normalized;
+    return true;
+}
+
+bool ProjectState::removeLibraryRoot(int index)
+{
+    if (index < 0 || index >= static_cast<int>(libraryRoots_.size()))
+    {
+        lastError_ = "Invalid root index";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+
+    const std::string removed = libraryRoots_[static_cast<std::size_t>(index)];
+    libraryRoots_.erase(libraryRoots_.begin() + index);
+    saveLibraryRootsToDisk();
+    sampleLibraryIndex_->rebuildAsync(libraryRoots_);
+    lastStatusMessage_ = "Removed root: " + removed;
+    return true;
+}
+
+bool ProjectState::pollLibraryIndex()
+{
+    return sampleLibraryIndex_->pollCompleted();
+}
+
+uint64_t ProjectState::requestSamplePreview(const std::string& path, bool auditionWhenReady)
+{
+    ++latestPreviewRequestId_;
+    if (path.empty())
+    {
+        latestPreviewInfo_.reset();
+        latestPreviewSample_.reset();
+        autoAuditionPending_ = false;
+        return latestPreviewRequestId_;
+    }
+    autoAuditionPending_ = auditionWhenReady;
+    loader_.loadPreviewAsync(latestPreviewRequestId_, path);
+    return latestPreviewRequestId_;
+}
+
+void ProjectState::auditionCurrentPreview()
+{
+    if (latestPreviewSample_ != nullptr)
+        auditionSampleData(latestPreviewSample_);
+}
+
+void ProjectState::auditionSampleData(std::shared_ptr<const SampleData> data)
+{
+    if (!data || data->numFrames <= 0)
+        return;
+
+    const SampleData* rawPtr = data.get();
+    liveAuditionSamples_.push_back(std::move(data));
+
+    AudioCommand ac;
+    ac.type = AudioCommandType::AuditionSample;
+    ac.floatValue1 = 1.0f;
+    ac.ptrValue = rawPtr;
+    if (!engine_.commandQueue().tryPush(ac))
+        liveAuditionSamples_.pop_back();
+}
+
+void ProjectState::stopAudition()
+{
+    autoAuditionPending_ = false;
+    AudioCommand ac;
+    ac.type = AudioCommandType::StopAudition;
+    engine_.commandQueue().tryPush(ac);
+}
+
+void ProjectState::clearLatestPreview() noexcept
+{
+    ++latestPreviewRequestId_;
+    autoAuditionPending_ = false;
+    latestPreviewInfo_.reset();
+    latestPreviewSample_.reset();
 }
 
 void ProjectState::pruneUnusedRetiredPlugins()
@@ -1611,6 +1881,17 @@ size_t ProjectState::reapTrashQueue()
             if (it != liveSamples_.end())
             {
                 liveSamples_.erase(it);
+                ++reaped;
+            }
+        }
+        else if (retired.kind == RetiredKind::AuditionSamplePtr)
+        {
+            const auto it = std::find_if(liveAuditionSamples_.begin(), liveAuditionSamples_.end(), [&](const auto& s) {
+                return s.get() == retired.ptr;
+            });
+            if (it != liveAuditionSamples_.end())
+            {
+                liveAuditionSamples_.erase(it);
                 ++reaped;
             }
         }

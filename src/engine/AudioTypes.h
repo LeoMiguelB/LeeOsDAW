@@ -25,6 +25,7 @@ enum class RetiredKind : uint8_t
 {
     CompiledPlan,
     SampleDataPtr,
+    AuditionSamplePtr,
     NoteSchedule,
     PluginNodePtr,
     PlaylistPlan
@@ -45,6 +46,8 @@ enum class AudioCommandType : uint8_t
     SetChannelSteps,
     SetPatternLength,
     SetChannelSample,
+    AuditionSample,
+    StopAudition,
     SetChannelInstrumentPlugin,
     SetChannelParams,
     SetPluginParam,

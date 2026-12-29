@@ -505,3 +505,83 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
     REQUIRE(router.mode() == InputMode::Visual);
     REQUIRE(std::get<cmd::ResizePlaylistRange>(plResize[0]).deltaTicks == -kTicksPerBar);
 }
+
+TEST_CASE("Clipboard sanitization, prompt editing, Ctrl guard, and Sample Picker Ex commands", "[vim][clipboard]")
+{
+    REQUIRE(sanitizeClipboardText("file:///home/user/My%20Drums/Kick%2001.wav\nsecond line", true)
+            == "\"/home/user/My Drums/Kick 01.wav\"");
+    REQUIRE(sanitizeClipboardText("file://localhost/tmp/snare%20rim.wav\r\n", false)
+            == "/tmp/snare rim.wav");
+    REQUIRE(sanitizeClipboardText("  \"/tmp/a b.wav\"  ", true) == "\"/tmp/a b.wav\"");
+    REQUIRE(sanitizeClipboardText("/tmp/kick.wav", true) == "/tmp/kick.wav");
+    REQUIRE(sanitizeClipboardText("\n\n  \r\n", true).empty());
+
+    ModalInputRouter router;
+    GridContext ctx;
+    ctx.numChannels = 4;
+    ctx.patternLength = 16;
+
+    // :load 1 <Ctrl-V> pastes quoted path without leaking 'v'
+    router.handleKey(KeyInput{':'}, ctx);
+    for (char c : std::string("load 1 "))
+        router.handleKey(KeyInput{c}, ctx);
+    KeyInput ctrlV;
+    ctrlV.ctrl = true;
+    ctrlV.ch = 'v';
+    router.handleKey(ctrlV, ctx);
+    REQUIRE(router.commandBuffer() == "load 1 ");
+    router.pasteText("file:///home/u/My%20Drums/Kick%2001.wav\nignored");
+    REQUIRE(router.commandBuffer() == "load 1 \"/home/u/My Drums/Kick 01.wav\"");
+
+    // Ctrl+W deletes trailing word, Ctrl+U clears line
+    KeyInput ctrlW;
+    ctrlW.ctrl = true;
+    ctrlW.ch = 'w';
+    router.handleKey(ctrlW, ctx);
+    REQUIRE(router.commandBuffer().size() < std::string("load 1 \"/home/u/My Drums/Kick 01.wav\"").size());
+    KeyInput ctrlU;
+    ctrlU.ctrl = true;
+    ctrlU.ch = 'u';
+    router.handleKey(ctrlU, ctx);
+    REQUIRE(router.commandBuffer().empty());
+    router.handleKey(kEsc(), ctx);
+
+    // gf opens SamplePicker
+    router.handleKey(KeyInput{'g'}, ctx);
+    auto gfCmds = router.handleKey(KeyInput{'f'}, ctx);
+    REQUIRE(router.mode() == InputMode::SamplePicker);
+    REQUIRE(gfCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::OpenSamplePicker>(gfCmds[0]));
+    router.handleKey(kEsc(), ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+
+    // CommandParser picker / load / roots variants
+    REQUIRE(std::holds_alternative<cmd::OpenSamplePicker>(*CommandParser::parse(":load").command));
+    auto loadCh = CommandParser::parse(":load 2");
+    REQUIRE(loadCh.ok());
+    REQUIRE(std::get<cmd::OpenSamplePicker>(*loadCh.command).targetChannel == 1);
+    REQUIRE_FALSE(std::get<cmd::OpenSamplePicker>(*loadCh.command).openOsDialog);
+
+    auto loadBang = CommandParser::parse(":load!");
+    REQUIRE(loadBang.ok());
+    REQUIRE(std::get<cmd::OpenSamplePicker>(*loadBang.command).openOsDialog);
+
+    auto loadChBang = CommandParser::parse(":load 3!");
+    REQUIRE(loadChBang.ok());
+    REQUIRE(std::get<cmd::OpenSamplePicker>(*loadChBang.command).targetChannel == 2);
+    REQUIRE(std::get<cmd::OpenSamplePicker>(*loadChBang.command).openOsDialog);
+
+    auto pickOs = CommandParser::parse(":pick os");
+    REQUIRE(pickOs.ok());
+    REQUIRE(std::get<cmd::OpenSamplePicker>(*pickOs.command).openOsDialog);
+    REQUIRE(std::holds_alternative<cmd::OpenSamplePicker>(*CommandParser::parse(":samples").command));
+
+    REQUIRE(std::holds_alternative<cmd::ListLibraryRoots>(*CommandParser::parse(":roots").command));
+    REQUIRE(std::holds_alternative<cmd::OpenFileDialog>(*CommandParser::parse(":roots add").command));
+    auto addRoot = CommandParser::parse(":roots add \"/tmp/My Drums\"");
+    REQUIRE(addRoot.ok());
+    REQUIRE(std::get<cmd::AddLibraryRoot>(*addRoot.command).directory == "/tmp/My Drums");
+    auto rmRoot = CommandParser::parse(":roots rm 2");
+    REQUIRE(rmRoot.ok());
+    REQUIRE(std::get<cmd::RemoveLibraryRoot>(*rmRoot.command).index == 1);
+}

@@ -11,14 +11,17 @@
 #include "model/Playlist.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectSerializer.h"
+#include "model/SampleLibraryIndex.h"
 #include "model/UndoStack.h"
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -167,6 +170,53 @@ public:
     const std::string& browserDirectory() const noexcept { return browserDirectory_; }
     bool fuzzyPaletteRequested() const noexcept { return fuzzyPaletteRequested_; }
     void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
+
+    struct SamplePickerRequest
+    {
+        int targetChannel = 0;
+        bool openOsDialog = false;
+    };
+    std::optional<SamplePickerRequest> consumeSamplePickerRequest() noexcept
+    {
+        auto req = samplePickerRequest_;
+        samplePickerRequest_.reset();
+        return req;
+    }
+
+    struct FileDialogRequest
+    {
+        int targetChannel = 0;
+        bool pickDirectory = false;
+    };
+    std::optional<FileDialogRequest> consumeFileDialogRequest() noexcept
+    {
+        auto req = fileDialogRequest_;
+        fileDialogRequest_.reset();
+        return req;
+    }
+
+    // Library roots & async sample index
+    void setLibraryRootsFilePath(const std::filesystem::path& path);
+    void replaceSampleIndexExecutor(std::unique_ptr<ISampleIndexExecutor> executor);
+    bool loadLibraryRootsFromDisk();
+    bool saveLibraryRootsToDisk() const;
+    bool addLibraryRoot(const std::string& dir);
+    bool removeLibraryRoot(int index);
+    bool pollLibraryIndex();
+    const std::vector<std::string>& libraryRoots() const noexcept { return libraryRoots_; }
+    SampleLibraryIndex& sampleLibraryIndex() noexcept { return *sampleLibraryIndex_; }
+    const SampleLibraryIndex& sampleLibraryIndex() const noexcept { return *sampleLibraryIndex_; }
+
+    // Preview decoding & RT-safe audition
+    uint64_t requestSamplePreview(const std::string& path, bool auditionWhenReady);
+    void auditionCurrentPreview();
+    void auditionSampleData(std::shared_ptr<const SampleData> data);
+    void stopAudition();
+    const std::optional<SamplePreviewInfo>& latestPreviewInfo() const noexcept { return latestPreviewInfo_; }
+    void clearLatestPreview() noexcept;
+    uint64_t latestPreviewRequestId() const noexcept { return latestPreviewRequestId_; }
+    size_t liveAuditionSampleCount() const noexcept { return liveAuditionSamples_.size(); }
+
     void clearError() noexcept { lastError_.clear(); }
     GridSnap pianoRollSnap() const noexcept { return pianoRollSnap_; }
     GridSnap playlistSnap() const noexcept { return playlistSnap_; }
@@ -197,7 +247,19 @@ private:
     GridSnap playlistSnap_ = GridSnap::Bar;
     std::string browserDirectory_;
     bool fuzzyPaletteRequested_ = false;
+    std::optional<SamplePickerRequest> samplePickerRequest_;
+    std::optional<FileDialogRequest> fileDialogRequest_;
     bool quitRequested_ = false;
+
+    std::filesystem::path rootsFilePath_;
+    std::vector<std::string> libraryRoots_;
+    std::unique_ptr<SampleLibraryIndex> sampleLibraryIndex_;
+
+    uint64_t latestPreviewRequestId_ = 0;
+    bool autoAuditionPending_ = false;
+    std::optional<SamplePreviewInfo> latestPreviewInfo_;
+    std::shared_ptr<const SampleData> latestPreviewSample_;
+    std::vector<std::shared_ptr<const SampleData>> liveAuditionSamples_;
 
     TransportMode transportMode_ = TransportMode::Pattern;
     int activePatternIndex_ = 0;

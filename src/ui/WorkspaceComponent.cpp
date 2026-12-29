@@ -33,6 +33,38 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
           [this](FocusedPane pane, CursorPos cursor) { syncFocusFromMouse(pane, cursor); })
     , fuzzyPalette_([this](const FuzzyEntry& entry) { executeFuzzyEntry(entry); })
+    , samplePickerOverlay_(SamplePickerOverlay::Callbacks{
+          [this](SamplePickerMode mode) {
+              samplePickerModel_.setMode(mode);
+              triggerSamplePickerPreview(false);
+              refreshViews();
+          },
+          [this]() { launchOsAudioFileDialog(samplePickerModel_.targetChannel()); },
+          [this]() {
+              samplePickerModel_.setAutoAudition(!samplePickerModel_.autoAudition());
+              refreshViews();
+          },
+          [this](int scope) {
+              samplePickerModel_.setRootScope(scope);
+              triggerSamplePickerPreview(false);
+              refreshViews();
+          },
+          [this]() { launchOsFolderDialog(); },
+          [this](int rowIdx) {
+              samplePickerModel_.selectRow(rowIdx);
+              triggerSamplePickerPreview(false);
+              refreshViews();
+          },
+          [this](int rowIdx) {
+              handleSamplePickerResult(samplePickerModel_.activateRow(rowIdx, false, false));
+              refreshViews();
+          },
+          [this]() {
+              closeSamplePickerModal(true);
+              refreshViews();
+          }})
+    , clipboardReader_([]() { return juce::SystemClipboard::getTextFromClipboard().toStdString(); })
+    , fileDialogBackend_(std::make_unique<JuceFileDialogBackend>())
 {
     setWantsKeyboardFocus(true);
 
@@ -44,6 +76,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addAndMakeVisible(mixerPane_);
     addAndMakeVisible(statuslineBar_);
     addChildComponent(fuzzyPalette_);
+    addChildComponent(samplePickerOverlay_);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -111,6 +144,9 @@ void WorkspaceComponent::resized()
     const int palH = std::min(320, std::max(180, getHeight() - 120));
     fuzzyPalette_.setBounds((getWidth() - palW) / 2, (getHeight() - palH) / 2, palW, palH);
     fuzzyPalette_.toFront(false);
+
+    samplePickerOverlay_.setBounds(getLocalBounds());
+    samplePickerOverlay_.toFront(false);
 }
 
 void WorkspaceComponent::paint(juce::Graphics& g)
@@ -164,19 +200,33 @@ void WorkspaceComponent::mouseUp(const juce::MouseEvent&)
 
 bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
 {
+    const int code = key.getKeyCode();
+    const bool isCtrl = key.getModifiers().isCtrlDown();
+    const bool isShift = key.getModifiers().isShiftDown();
+
+    const bool isPaste = (isCtrl && (code == 'V' || code == 'v'))
+                      || (isShift && code == juce::KeyPress::insertKey);
+    if (isPaste && (router_.mode() == InputMode::CommandBar
+                    || router_.mode() == InputMode::FuzzyPalette
+                    || router_.mode() == InputMode::SamplePicker))
+    {
+        handlePasteText(clipboardReader_ ? clipboardReader_() : std::string{});
+        return true;
+    }
+
     if (router_.mode() == InputMode::FuzzyPalette)
     {
-        if (key == juce::KeyPress::downKey || (key.getModifiers().isCtrlDown() && (key.getKeyCode() == 'N' || key.getKeyCode() == 'n')))
+        if (code == juce::KeyPress::downKey || (isCtrl && (code == 'N' || code == 'n')))
         {
             fuzzyPalette_.moveSelection(1);
             return true;
         }
-        if (key == juce::KeyPress::upKey || (key.getModifiers().isCtrlDown() && (key.getKeyCode() == 'P' || key.getKeyCode() == 'p')))
+        if (code == juce::KeyPress::upKey || (isCtrl && (code == 'P' || code == 'p')))
         {
             fuzzyPalette_.moveSelection(-1);
             return true;
         }
-        if (key == juce::KeyPress::returnKey)
+        if (code == juce::KeyPress::returnKey)
         {
             activateFuzzyPaletteSelection();
             return true;
@@ -184,41 +234,85 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     }
 
     KeyInput input;
-    input.ctrl = key.getModifiers().isCtrlDown();
-    input.shift = key.getModifiers().isShiftDown();
+    input.ctrl = isCtrl;
+    input.shift = isShift;
 
-    if (key == juce::KeyPress::escapeKey)
+    if (code == juce::KeyPress::escapeKey)
         input.isEscape = true;
-    else if (key == juce::KeyPress::returnKey)
+    else if (code == juce::KeyPress::returnKey)
         input.isEnter = true;
-    else if (key == juce::KeyPress::backspaceKey)
+    else if (code == juce::KeyPress::backspaceKey)
         input.isBackspace = true;
-    else if (key.getKeyCode() == juce::KeyPress::spaceKey)
+    else if (code == juce::KeyPress::spaceKey)
     {
         input.isSpace = true;
         input.ch = ' ';
     }
-    else if (key == juce::KeyPress::tabKey)
+    else if (code == juce::KeyPress::tabKey)
         input.isTab = true;
-    else if (input.ctrl && (key.getKeyCode() >= 'A' && key.getKeyCode() <= 'Z'))
-        input.ch = static_cast<char>(key.getKeyCode() - 'A' + 'a');
-    else if (input.ctrl && (key.getKeyCode() >= 'a' && key.getKeyCode() <= 'z'))
-        input.ch = static_cast<char>(key.getKeyCode());
+    else if (code == juce::KeyPress::upKey)
+        input.isUp = true;
+    else if (code == juce::KeyPress::downKey)
+        input.isDown = true;
+    else if (input.ctrl && (code >= 'A' && code <= 'Z'))
+        input.ch = static_cast<char>(code - 'A' + 'a');
+    else if (input.ctrl && (code >= 'a' && code <= 'z'))
+        input.ch = static_cast<char>(code);
+    else if (input.ctrl && (code >= '0' && code <= '9'))
+        input.ch = static_cast<char>(code);
     else
     {
         const auto textChar = key.getTextCharacter();
         if (textChar >= 32 && textChar < 127)
             input.ch = static_cast<char>(textChar);
-        else if (key.getKeyCode() >= 32 && key.getKeyCode() < 127)
-            input.ch = static_cast<char>(key.getKeyCode());
+        else if (code >= 32 && code < 127)
+            input.ch = static_cast<char>(code);
     }
 
     handleKeyInput(input);
     return true;
 }
 
+void WorkspaceComponent::handlePasteText(std::string_view rawText)
+{
+    if (router_.mode() == InputMode::SamplePicker)
+    {
+        handleSamplePickerResult(samplePickerModel_.applyPaste(rawText));
+        refreshViews();
+        return;
+    }
+
+    router_.pasteText(rawText);
+    if (router_.mode() == InputMode::FuzzyPalette)
+    {
+        fuzzyPalette_.setQuery(router_.fuzzyQuery());
+        fuzzyPalette_.setVisible(true);
+        fuzzyPalette_.toFront(false);
+    }
+    refreshViews();
+}
+
 void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 {
+    if (router_.mode() == InputMode::SamplePicker)
+    {
+        if (key.ctrl && (key.ch == 'v' || key.ch == 'V'))
+        {
+            handlePasteText(clipboardReader_ ? clipboardReader_() : std::string{});
+            return;
+        }
+        handleSamplePickerResult(samplePickerModel_.handleKey(key));
+        refreshViews();
+        return;
+    }
+
+    if ((router_.mode() == InputMode::CommandBar || router_.mode() == InputMode::FuzzyPalette)
+        && key.ctrl && (key.ch == 'v' || key.ch == 'V'))
+    {
+        handlePasteText(clipboardReader_ ? clipboardReader_() : std::string{});
+        return;
+    }
+
     if (router_.mode() == InputMode::FuzzyPalette)
     {
         if (key.ctrl && (key.ch == 'n' || key.ch == 'N'))
@@ -264,6 +358,18 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     else
     {
         fuzzyPalette_.setVisible(false);
+    }
+
+    if (auto pickReq = state_.consumeSamplePickerRequest())
+    {
+        openSamplePickerModal(pickReq->targetChannel);
+    }
+    if (auto dlgReq = state_.consumeFileDialogRequest())
+    {
+        if (dlgReq->pickDirectory)
+            launchOsFolderDialog();
+        else
+            launchOsAudioFileDialog(dlgReq->targetChannel);
     }
 
     refreshViews();
@@ -426,6 +532,134 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
     }
 }
 
+std::string WorkspaceComponent::formatTargetChannelLabel(int ch) const
+{
+    const int idx = std::clamp(ch, 0, std::max(0, state_.channelCount() - 1));
+    if (idx < state_.channelCount())
+        return "Ch " + std::to_string(idx + 1) + ": " + state_.channels()[static_cast<std::size_t>(idx)].name;
+    return "Ch " + std::to_string(idx + 1);
+}
+
+void WorkspaceComponent::openSamplePickerModal(int targetChannel)
+{
+    const int ch = std::clamp(targetChannel, 0, std::max(0, state_.channelCount() - 1));
+    state_.pollLibraryIndex();
+    samplePickerModel_.open(ch,
+                            state_.libraryRoots(),
+                            state_.sampleLibraryIndex().snapshot(),
+                            state_.browserDirectory());
+    router_.openSamplePicker();
+    samplePickerOverlay_.setVisible(true);
+    samplePickerOverlay_.toFront(false);
+    triggerSamplePickerPreview(false);
+}
+
+void WorkspaceComponent::closeSamplePickerModal(bool stopAudition)
+{
+    router_.closeSamplePicker();
+    samplePickerOverlay_.setVisible(false);
+    if (stopAudition)
+        state_.stopAudition();
+}
+
+void WorkspaceComponent::triggerSamplePickerPreview(bool forceAudition)
+{
+    const std::string path = samplePickerModel_.selectedAudioPath();
+    if (path.empty())
+    {
+        state_.clearLatestPreview();
+        samplePickerModel_.setPreviewInfo(std::nullopt);
+        return;
+    }
+
+    if (forceAudition)
+    {
+        const auto& info = state_.latestPreviewInfo();
+        if (info.has_value() && info->path == path)
+        {
+            state_.auditionCurrentPreview();
+            return;
+        }
+        state_.requestSamplePreview(path, true);
+        return;
+    }
+
+    state_.requestSamplePreview(path, samplePickerModel_.autoAudition());
+}
+
+void WorkspaceComponent::handleSamplePickerResult(const SamplePickerKeyResult& res)
+{
+    if (!res.addRootDir.empty())
+    {
+        state_.addLibraryRoot(res.addRootDir);
+        state_.pollLibraryIndex();
+        samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
+    }
+    if (res.command.has_value())
+        dispatchCommand(*res.command);
+    if (res.selectionChanged)
+        triggerSamplePickerPreview(false);
+    if (res.triggerAudition)
+        triggerSamplePickerPreview(true);
+    if (res.openOsFileDialog)
+        launchOsAudioFileDialog(samplePickerModel_.targetChannel());
+    if (res.openOsFolderDialog)
+        launchOsFolderDialog();
+    if (res.closeModal)
+        closeSamplePickerModal(res.stopAudition);
+}
+
+void WorkspaceComponent::launchOsAudioFileDialog(int targetChannel)
+{
+    if (!fileDialogBackend_ || fileDialogBackend_->isActive())
+        return;
+
+    const std::string initialDir = !samplePickerModel_.treeDirectory().empty()
+        ? samplePickerModel_.treeDirectory()
+        : (!state_.libraryRoots().empty() ? state_.libraryRoots().front() : state_.browserDirectory());
+
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    fileDialogBackend_->openAudioFile(initialDir, [safeThis, targetChannel](std::optional<std::string> path) {
+        if (safeThis == nullptr)
+            return;
+        if (path.has_value() && !path->empty())
+        {
+            safeThis->dispatchCommand(cmd::LoadSample{targetChannel, *path});
+            safeThis->closeSamplePickerModal(true);
+        }
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+        safeThis->refreshViews();
+    });
+}
+
+void WorkspaceComponent::launchOsFolderDialog()
+{
+    if (!fileDialogBackend_ || fileDialogBackend_->isActive())
+        return;
+
+    const std::string initialDir = !samplePickerModel_.treeDirectory().empty()
+        ? samplePickerModel_.treeDirectory()
+        : (!state_.libraryRoots().empty() ? state_.libraryRoots().front() : state_.browserDirectory());
+
+    auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
+    fileDialogBackend_->openDirectory(initialDir, [safeThis](std::optional<std::string> dir) {
+        if (safeThis == nullptr)
+            return;
+        if (dir.has_value() && !dir->empty())
+        {
+            safeThis->state_.addLibraryRoot(*dir);
+            safeThis->state_.pollLibraryIndex();
+            safeThis->samplePickerModel_.setRootsAndIndex(
+                safeThis->state_.libraryRoots(),
+                safeThis->state_.sampleLibraryIndex().snapshot());
+        }
+        if (safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+        safeThis->refreshViews();
+    });
+}
+
 void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::string& title)
 {
     closePluginEditorWindow(nullptr);
@@ -490,6 +724,22 @@ void WorkspaceComponent::refreshViews()
         playlistPane_.updateViewState(state_, router_, engine_.telemetry());
     mixerPane_.updateViewState(state_, router_, engine_.telemetry());
     statuslineBar_.updateViewState(router_, state_, devStatus);
+
+    if (router_.mode() == InputMode::SamplePicker)
+    {
+        samplePickerModel_.setPreviewInfo(state_.latestPreviewInfo());
+        samplePickerModel_.ensureVisible(12);
+        samplePickerOverlay_.setViewData(
+            samplePickerModel_,
+            formatTargetChannelLabel(samplePickerModel_.targetChannel()),
+            engine_.telemetry().auditionProgress.load(std::memory_order_relaxed));
+        samplePickerOverlay_.setVisible(true);
+        samplePickerOverlay_.toFront(false);
+    }
+    else
+    {
+        samplePickerOverlay_.setVisible(false);
+    }
 }
 
 void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)
@@ -507,6 +757,8 @@ void WorkspaceComponent::timerCallback()
 {
     state_.reapTrashQueue();
     state_.pollSampleLoader();
+    if (state_.pollLibraryIndex() && router_.mode() == InputMode::SamplePicker)
+        samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
     state_.pollPluginHealth();
     Logger::instance().drainRtEvents();
     refreshViews();

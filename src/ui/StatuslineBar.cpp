@@ -91,6 +91,12 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.setColour(theme::kModePalette);
         g.drawText("/ " + commandBuffer_, x, 0, 320, getHeight(), juce::Justification::centredLeft);
     }
+    else if (mode_ == InputMode::SamplePicker)
+    {
+        g.setColour(theme::kModePalette);
+        g.drawText("PICKER active", x, 0, 140, getHeight(), juce::Justification::centredLeft);
+        x += 144;
+    }
     else if (!pendingCount_.empty())
     {
         g.setColour(theme::kCursorBorder);

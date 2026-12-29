@@ -1,0 +1,67 @@
+---
+title: Record & Export
+description: Arm a mixer insert to record live audio directly onto the Playlist, and bounce offline 32-bit float or 16-bit TPDF-dithered WAV files.
+keywords: [record, rec, arm, take, mic, vocal, input, live recording, export, bounce, render, wav, 32f, 16b, float, dither, tpdf, master, pdc tail]
+---
+
+# Record & Export
+
+Capture live hardware audio without glitching playback, and bounce deterministic offline WAV masters.
+
+## Quick Path
+
+| Task | Command |
+| :--- | :--- |
+| Arm a mixer insert for recording | `:arm ins6` (disarm: `:arm off` or `:arm 0`) |
+| Start / stop live recording | `:rec [path.wav]` |
+| Export 32-bit float WAV (default) | `:export <path.wav> 32f` |
+| Export 16-bit PCM WAV + TPDF dither | `:export <path.wav> 16b` |
+
+---
+
+## Workflow 1: Record a Live Audio Take
+
+1. **Arm the target mixer insert:**
+   ```text
+   :arm ins6
+   ```
+2. **Start recording** (optional filename; auto-generated if omitted):
+   ```text
+   :rec vocal_take1.wav
+   ```
+   Press **`Space`** to play along with your beat or arrangement while recording.
+3. **Stop recording:**
+   ```text
+   :rec
+   ```
+   As soon as the background disk writer closes the WAV file, LeeOsDAW **automatically imports the take onto your Playlist** as an Audio clip starting at the exact tick you began, routed to your armed insert.
+4. **Disarm when finished:**
+   ```text
+   :arm off
+   ```
+
+> Audio streams from the real-time thread through a pre-allocated wait-free ring buffer (65,536 stereo frames), so disk I/O never interrupts playback.
+
+---
+
+## Workflow 2: Bounce to WAV (`:export`)
+
+1. Check your transport mode (`Ctrl-t` or `:mode`):
+   - **`SONG` mode:** Exports the full Playlist from Bar 1 to the end of the last clip (with Pattern clips, STFT-stretched Audio clips, Automation ramps, sends, sidechain, and FX).
+   - **`PAT` mode:** Exports one full loop of the currently active Pattern.
+2. Run `:export`:
+   ```text
+   # Full headroom for mastering or stems
+   :export my_track_32f.wav 32f
+
+   # CD / streaming-ready with deterministic TPDF dithering
+   :export "my_track_16bit.wav" 16b
+   ```
+
+- **Automatic PDC tail flush:** Mixer latency is appended automatically so delayed FX tails and reverbs are never cut off.
+- **Sandboxed plugin safety:** Offline export uses a `500 ms` per-block worker deadline and fails loudly if a plugin worker crashes mid-bounce.
+
+## Related
+- [Arrange a Song](arrange-a-song.md)
+- [Mix, Route & Sidechain](mix-and-route.md)
+- [Recording & Export Deep Reference](../wiki/Recording-and-Export.md)

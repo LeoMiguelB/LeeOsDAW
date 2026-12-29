@@ -2,7 +2,9 @@
 
 #include "engine/SampleData.h"
 
+#include <array>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -18,6 +20,36 @@ struct SampleLoadResult
 {
     int channelIndex = 0;
     std::string path;
+    std::shared_ptr<const SampleData> data;
+    std::string error;
+
+    bool ok() const noexcept
+    {
+        return data != nullptr && error.empty();
+    }
+};
+
+struct SamplePreviewInfo
+{
+    static constexpr int kWaveformBins = 64;
+
+    std::string path;
+    std::string fileName;
+    std::string folderPath;
+    double sampleRate = 0.0;
+    int bitsPerSample = 0;
+    int numChannels = 0;
+    int numFrames = 0;
+    double durationSeconds = 0.0;
+    float peakDbFs = -120.0f;
+    std::array<float, kWaveformBins> waveformPeaks{};
+};
+
+struct SamplePreviewResult
+{
+    uint64_t requestId = 0;
+    std::string path;
+    SamplePreviewInfo info;
     std::shared_ptr<const SampleData> data;
     std::string error;
 
@@ -76,15 +108,21 @@ public:
     SampleLoader& operator=(const SampleLoader&) = delete;
 
     static SampleLoadResult decodeFileSync(const std::string& path);
+    static SamplePreviewInfo buildPreviewInfo(const std::string& path, const SampleData& sample);
+    static SamplePreviewResult decodePreviewSync(uint64_t requestId, const std::string& path);
 
     void loadAsync(int channelIndex, const std::string& path);
     std::vector<SampleLoadResult> drainCompleted();
+    void loadPreviewAsync(uint64_t requestId, const std::string& path);
+    std::vector<SamplePreviewResult> drainCompletedPreviews();
     void pumpExecutor();
 
 private:
     std::unique_ptr<ISampleDecodeExecutor> executor_;
     std::mutex completedMutex_;
     std::vector<SampleLoadResult> completed_;
+    std::mutex previewMutex_;
+    std::vector<SamplePreviewResult> completedPreviews_;
 };
 
 } // namespace leeos

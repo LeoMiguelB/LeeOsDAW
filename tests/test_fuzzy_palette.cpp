@@ -241,3 +241,27 @@ TEST_CASE("FuzzyPaletteModel incremental typing, selection navigation, and empty
         REQUIRE(model.selectedIndex() == 0);
     }
 }
+
+TEST_CASE("FuzzyMatcher scoreWithPositions and scoreMultiToken return accurate highlights", "[fuzzy]")
+{
+    auto detail = FuzzyMatcher::scoreWithPositions("snr", "Snare_Tight_03.wav");
+    REQUIRE(detail.has_value());
+    REQUIRE(detail->positions.size() == 3);
+    REQUIRE(detail->positions[0] == 0); // 'S'
+    REQUIRE(detail->positions[1] == 1); // 'n'
+    REQUIRE(detail->positions[2] == 3); // 'r'
+
+    auto multi = FuzzyMatcher::scoreMultiToken("tight snare", "Snare_Tight_03.wav");
+    REQUIRE(multi.has_value());
+    REQUIRE(multi->positions.size() == 10);
+    REQUIRE(multi->positions.front() == 0);
+
+    // Every token must match.
+    REQUIRE_FALSE(FuzzyMatcher::scoreMultiToken("snare zzz", "Snare_Tight_03.wav").has_value());
+
+    // Empty / whitespace-only query matches with zero positions.
+    auto empty = FuzzyMatcher::scoreMultiToken("   ", "Snare_Tight_03.wav");
+    REQUIRE(empty.has_value());
+    REQUIRE(empty->score == 0);
+    REQUIRE(empty->positions.empty());
+}

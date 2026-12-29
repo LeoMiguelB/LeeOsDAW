@@ -5,10 +5,13 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace leeos
 {
+
+std::string sanitizeClipboardText(std::string_view raw, bool quoteIfSpaces = false);
 
 struct GridContext
 {
@@ -43,12 +46,30 @@ public:
     const std::string& pendingCountString() const noexcept { return pendingCountStr_; }
     const std::string& commandBuffer() const noexcept { return commandBuffer_; }
     const std::string& fuzzyQuery() const noexcept { return fuzzyQuery_; }
+    const std::string& samplePickerQuery() const noexcept { return samplePickerQuery_; }
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const YankBuffer& yankBuffer() const noexcept { return yankBuffer_; }
     const PianoRollYankBuffer& pianoRollYankBuffer() const noexcept { return prYankBuffer_; }
     const PlaylistYankBuffer& playlistYankBuffer() const noexcept { return plYankBuffer_; }
     bool ctrlWPending() const noexcept { return ctrlWPending_; }
     bool gPrefixPending() const noexcept { return gPrefixPending_; }
+
+    void pasteText(std::string_view rawText);
+
+    void openSamplePicker() noexcept
+    {
+        mode_ = InputMode::SamplePicker;
+        samplePickerQuery_.clear();
+    }
+
+    void closeSamplePicker() noexcept
+    {
+        if (mode_ == InputMode::SamplePicker)
+        {
+            mode_ = InputMode::Normal;
+            samplePickerQuery_.clear();
+        }
+    }
 
     void closeFuzzyPalette() noexcept
     {
@@ -72,6 +93,7 @@ private:
     std::vector<ProjectCommand> handlePlayQwerty(const KeyInput& key);
     std::vector<ProjectCommand> handleCommandBar(const KeyInput& key);
     std::vector<ProjectCommand> handleFuzzyPalette(const KeyInput& key);
+    std::vector<ProjectCommand> handleSamplePicker(const KeyInput& key);
 
     InputMode mode_ = InputMode::Normal;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
@@ -86,6 +108,7 @@ private:
     bool gPrefixPending_ = false;
     std::string commandBuffer_;
     std::string fuzzyQuery_;
+    std::string samplePickerQuery_;
     std::string lastStatusMessage_;
 };
 

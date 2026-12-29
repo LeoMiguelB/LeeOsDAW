@@ -31,7 +31,9 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Rename Channel** | `:rename [ch] <name>` | `ch`: `1..32` (defaults to focused channel); non-empty, undoable |
 | **Grid Snap** | `:snap [pr\|pl] <val>` | `bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none` |
 | **Toggle Step View** | `:stepview` | Toggle Channel Rack auto PR mini-preview vs. raw step grid (`gv`) |
-| **Load Sample** | `:load <ch> <path>` | `ch`: `1..32`; WAV, AIFF, FLAC, OGG |
+| **Load Sample** | `:load [ch] [path]` | No path opens **Sample Picker**; `:load! [ch]` opens native OS dialog; supports WAV, AIFF, FLAC, OGG |
+| **Sample Picker** | `:pick [ch\|os]` / `:samples` | Open floating Neovim-style Sample Picker (`os` opens native OS file dialog) |
+| **Library Roots** | `:roots [list\|add [dir]\|rm <idx>]` | Manage persistent sample roots shared by Sample Picker & Browser (`browser_roots.json`) |
 | **Cut Self** | `:cutself <ch> [mode]` | `ch`: `1..32`; `mode`: `on`, `off`, or `toggle` (default) |
 
 ### Playlist, Automation & STFT Stretch
@@ -270,17 +272,50 @@ Toggles between FL-style automatic Piano Roll mini-previews on channels containi
 
 ---
 
-### `:load` — Load an Audio Sample into a Channel
+### `:load` — Load an Audio Sample into a Channel (or Open Picker / OS Dialog)
 ```text
-:load <ch> <path>
+:load [ch] [path]
+:load! [ch]
 ```
-Decodes and loads an audio file asynchronously in the background (without glitching live playback) and swaps it into channel `<ch>` (`1..32`). Supports **WAV, AIFF, FLAC, and Ogg Vorbis**.
+- `:load` or `:load <ch>` opens the floating Neovim-style **Sample Picker** targeting the focused channel (or `<ch>`).
+- `:load!`, `:load! <ch>`, or `:load <ch>!` opens the non-blocking native OS file picker dialog.
+- `:load <ch> <path>` decodes an audio file asynchronously in the background and swaps it into channel `<ch>` (`1..32`). Supports **WAV, AIFF, FLAC, and Ogg Vorbis**. Tip: paste paths directly with **`Ctrl-v`** / **`Ctrl-Shift-v`** / **`Shift-Insert`**.
 
 **Examples:**
 ```text
+:load
+:load 2
+:load!
 :load 1 /home/user/samples/kick.wav
 :load 2 "./drums/snare_tight.flac"
 :load 4 "/home/user/My 808s/spinz 808.wav"
+```
+
+---
+
+### `:pick` / `:samples` — Open Floating Sample Picker
+```text
+:pick [ch | os]
+:samples [ch | os]
+```
+Opens the Neovim-style floating **Sample Picker** modal targeting the focused channel (or `<ch>`), or launches the native OS file dialog directly with `os`. Equivalent to **`gf`** in `NORMAL` mode.
+
+---
+
+### `:roots` — Manage Persistent Sample Library Roots
+```text
+:roots [list]
+:roots add [dir]
+:roots rm <1..N>
+```
+Persists sample library root directories to `~/.config/LeeOsDAW/browser_roots.json` (shared between the floating Sample Picker and the docked Browser pane). Running `:roots add` without a directory opens the native OS folder chooser.
+
+**Examples:**
+```text
+:roots
+:roots add "/home/user/My Drums"
+:roots add
+:roots rm 1
 ```
 
 ---

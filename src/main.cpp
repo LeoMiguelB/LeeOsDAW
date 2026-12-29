@@ -91,6 +91,8 @@ public:
         pluginCatalog_->loadCacheFromDisk();
 
         state_.sandboxManager().setWorkerExecutablePath(LEEOS_PLUGIN_HOST_EXECUTABLE);
+        state_.setLibraryRootsFilePath(
+            std::filesystem::path(configDir.getChildFile("browser_roots.json").getFullPathName().toStdString()));
         state_.sandboxManager().setMode(SandboxMode::PerPlugin);
         state_.sandboxManager().setInProcessLoader(
             [this](const PluginDescriptor& desc, double sr, int bs) {

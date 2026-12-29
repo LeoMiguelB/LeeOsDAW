@@ -48,10 +48,18 @@ struct FuzzyMatch
     int score = 0;
 };
 
+struct FuzzyMatchDetail
+{
+    int score = 0;
+    std::vector<uint16_t> positions;
+};
+
 class FuzzyMatcher
 {
 public:
     static std::optional<int> score(std::string_view query, std::string_view candidate) noexcept;
+    static std::optional<FuzzyMatchDetail> scoreWithPositions(std::string_view query, std::string_view candidate);
+    static std::optional<FuzzyMatchDetail> scoreMultiToken(std::string_view query, std::string_view candidate);
 };
 
 class FuzzyPaletteModel

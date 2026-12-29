@@ -1,0 +1,81 @@
+---
+title: Arrange a Song
+description: Build multiple patterns, switch between Pattern and Song mode, place Pattern/Audio/Automation clips, slice, mute, resize, and duplicate sections.
+keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, mode, ctrl-t, clip, audio clip, pattern clip, automation, auto, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
+---
+
+# Arrange a Song
+
+Turn your loops into a full track using the **64-pattern bank** and the **16-track Song Playlist**.
+
+## Quick Path
+
+| Task | Where | Keys / Command |
+| :--- | :--- | :--- |
+| Create / switch pattern | Anywhere (`COMMAND`) | `:pat <1..64> [name]` |
+| Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
+| Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
+| Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` or `:clip pat <trk> <bar> <pat> [bars]` |
+| Place Audio clip | Anywhere (`COMMAND`) | `:clip audio <trk> <bar> <path> [ins]` |
+| Add fade / automation ramp | Anywhere (`COMMAND`) | `:auto <trk> <bar> <bars> <target> <start> <end>` |
+| Slice clip at cursor | Playlist (`NORMAL`) | `S` (`Shift+s`) |
+| Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` |
+| Resize clip(s) | Playlist (`NORMAL` / `VISUAL`) | `[count]<` / `[count]>` |
+| Change Playlist grid snap | Playlist (`NORMAL`) | `gs` or `:snap pl <val>` |
+
+---
+
+## Steps
+
+### 1. Build separate patterns
+Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
+```text
+:pat 1 "Main Groove"
+:pat 2 "Drum Fill"
+:pat 3 "Chorus"
+```
+
+### 2. Open the Playlist & place Pattern clips
+1. Press **`ga`** (or run `:playlist`) to open and focus the Playlist.
+2. Navigate with `h`/`l` (default snap `bar` = 1 bar) and `j`/`k` (Tracks `1..16`). Jump to start/end with `0`/`^`/`$`.
+3. Press **`Enter`** to place or remove a clip of the **active pattern** at the cursor.
+   Or place multi-bar clips directly:
+   ```text
+   :clip pat 1 1 1 4     # Track 1, Bar 1: Pattern 1 for 4 bars
+   :clip pat 1 5 2 1     # Track 1, Bar 5: Pattern 2 for 1 bar
+   ```
+
+### 3. Add Audio clips & Automation ramps
+- **Audio clip** (routed to a mixer insert, default `ins1`):
+  ```text
+  :clip audio 2 1 /path/to/drum_loop.wav ins5
+  ```
+- **Automation clip** (linear gain ramp from `0.0` to `1.0` on any insert or `master`):
+  ```text
+  :auto 4 1 4 ins5 0.0 1.0      # 4-bar fade-in on Insert 5
+  :auto 4 17 2 master 1.0 0.0   # 2-bar Master fade-out at Bar 17
+  ```
+
+### 4. Edit clips: slice, mute, resize & duplicate
+- **Slice (chop) a clip:** Move the cursor where you want the cut (adjust snap with `gs` or `:snap pl 1/2` for mid-bar cuts) and press **`S`** (`Shift+s`).
+- **Mute a clip:** Press **`m`** to mute/unmute the clip under the cursor.
+- **Resize a clip:** Press **`[count]<`** / **`[count]>`** to shorten or prolong by Playlist snap units.
+- **Copy an entire section (multi-track):**
+  1. Press **`v`** on the top-left corner of your chorus (e.g., Track 1, Bar 5).
+  2. Expand across tracks and bars (`3j`, `3l`).
+  3. Press **`y`** to yank -> jump to Bar 17 -> press **`p`** to paste.
+  4. Use **`[count]<`** / **`[count]>`** while still in `VISUAL` to bulk-resize all highlighted clips, or **`d`/`x`** to delete.
+
+### 5. Play the Song
+Press **`Ctrl-t`** (or run `:mode song`) so the Transport Bar shows **`SONG`**, then press **`Space`** to play (or **`Ctrl+Space`** to pause in place).
+
+---
+
+## Tips
+- **Looping one pattern while editing:** Press **`Ctrl-t`** back to **`PAT`** mode to loop just the active pattern without touching your arrangement.
+- **Time-stretch an Audio clip:** See [Time-Stretch & Pitch-Shift](time-stretch-and-pitch.md).
+
+## Related
+- [Time-Stretch & Pitch-Shift](time-stretch-and-pitch.md)
+- [Record & Export](record-and-export.md)
+- [Playlist & Stretch Deep Reference](../wiki/Playlist-and-Stretch.md)

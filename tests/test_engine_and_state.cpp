@@ -393,3 +393,109 @@ TEST_CASE("ProjectState FL transport stop-rewind vs pause, rename undo/save, sna
     state.applyCommand(leeos::cmd::ToggleStepView{});
     REQUIRE(state.stepViewOverride());
 }
+
+TEST_CASE("RT audition voice is alloc-free, independent of transport/channels, fades out cleanly, and reclaims via TrashQ", "[engine][audition]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    auto makeTone = [](float amp, int frames) {
+        auto s = std::make_shared<leeos::SampleData>();
+        s->sampleRate = 48000.0;
+        s->bitsPerSample = 24;
+        s->numChannels = 2;
+        s->numFrames = frames;
+        s->left.assign(static_cast<std::size_t>(frames), amp);
+        s->right.assign(static_cast<std::size_t>(frames), amp);
+        return s;
+    };
+
+    auto toneA = makeTone(0.5f, 1024);
+    auto toneB = makeTone(-0.4f, 1024);
+
+    std::vector<float> outL(256, 0.0f);
+    std::vector<float> outR(256, 0.0f);
+
+    // Audition runs cleanly with transport stopped and leaves Channel 0 sample untouched.
+    REQUIRE_FALSE(state.isPlaying());
+    state.auditionSampleData(toneA);
+    REQUIRE(state.liveAuditionSampleCount() == 1);
+    REQUIRE(state.channels()[0].activeSample == nullptr);
+
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 256);
+    }
+    REQUIRE(outL[0] == Catch::Approx(0.5f));
+    const float prog = engine.telemetry().auditionProgress.load(std::memory_order_relaxed);
+    REQUIRE(prog > 0.0f);
+    REQUIRE(prog < 1.0f);
+
+    // Replace mid-flight -> 2ms fade-out ramps down without jumping straight to toneB.
+    state.auditionSampleData(toneB);
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 256);
+    }
+    REQUIRE(outL[0] > 0.0f);
+    REQUIRE(outL[10] < outL[0]);
+    REQUIRE(outL[255] == Catch::Approx(-0.4f));
+
+    // Stop audition -> fades out and pushes toneB to TrashQ.
+    state.stopAudition();
+    for (int i = 0; i < 4; ++i)
+    {
+        leeos::test::RtAllocGuard guard;
+        engine.processBlock(outL.data(), outR.data(), 256);
+    }
+    REQUIRE(engine.telemetry().auditionProgress.load(std::memory_order_relaxed) < 0.0f);
+    REQUIRE(state.reapTrashQueue() >= 2);
+    REQUIRE(state.liveAuditionSampleCount() == 0);
+}
+
+TEST_CASE("ProjectState persists browser_roots.json, discards stale previews, and creates channel from sample stem", "[state][sample_picker]")
+{
+    namespace fs = std::filesystem;
+    const auto tmpDir = fs::temp_directory_path() / "leeos_state_roots_test";
+    const auto rootsDir = tmpDir / "Drums";
+    fs::create_directories(rootsDir);
+    const auto rootsJson = tmpDir / "browser_roots.json";
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.replaceSampleIndexExecutor(std::make_unique<leeos::ManualSampleIndexExecutor>());
+    state.setLibraryRootsFilePath(rootsJson);
+
+    REQUIRE(state.addLibraryRoot(rootsDir.string()));
+    REQUIRE(state.libraryRoots().size() == 1);
+    REQUIRE(fs::exists(rootsJson));
+
+    // Reload roots into a fresh ProjectState instance.
+    leeos::ProjectState state2(engine, loader, true);
+    state2.replaceSampleIndexExecutor(std::make_unique<leeos::ManualSampleIndexExecutor>());
+    state2.setLibraryRootsFilePath(rootsJson);
+    REQUIRE(state2.libraryRoots().size() == 1);
+    REQUIRE(state2.removeLibraryRoot(0));
+    REQUIRE(state2.libraryRoots().empty());
+
+    // LoadSampleNewChannel appends a new channel named from file stem.
+    const int beforeCount = state.channelCount();
+    state.applyCommand(leeos::cmd::LoadSampleNewChannel{"/tmp/Snare_Tight_03.wav"});
+    REQUIRE(state.channelCount() == beforeCount + 1);
+    REQUIRE(state.channels().back().name == "Snare_Tight_03");
+
+    // Stale preview request IDs are ignored.
+    const uint64_t r1 = state.requestSamplePreview("/missing/first.wav", false);
+    const uint64_t r2 = state.requestSamplePreview("/missing/second.wav", false);
+    REQUIRE(r2 > r1);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.lastError().find("second.wav") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+}

@@ -85,6 +85,9 @@ void BrowserPane::updateViewState(const ProjectState& state, const ModalInputRou
     cursor_ = router.cursor();
     if (!state.browserDirectory().empty() && state.browserDirectory() != sampleDir_)
         setSampleDirectory(state.browserDirectory());
+    else if (state.browserDirectory().empty() && !state.libraryRoots().empty()
+             && state.libraryRoots().front() != sampleDir_)
+        setSampleDirectory(state.libraryRoots().front());
     repaint();
 }
 

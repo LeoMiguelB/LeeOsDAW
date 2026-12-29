@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <vector>
@@ -347,4 +348,50 @@ TEST_CASE("TransportClock pause preserves tick while reset rewinds to 1:1:1", "[
     REQUIRE(clock.currentBar() == 1);
     REQUIRE(clock.currentBeat() == 1);
     REQUIRE(clock.currentStep() == 0);
+}
+
+TEST_CASE("SampleLoader loadPreviewAsync computes 64 waveform bins, bitsPerSample, and peak dBFS", "[sample_loader][preview]")
+{
+    auto wavPath = std::filesystem::temp_directory_path() / "leeos_preview_test.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(wavPath.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 4800);
+        for (int i = 0; i < 4800; ++i)
+        {
+            const float env = 1.0f - static_cast<float>(i) / 4800.0f;
+            const float val = 0.5f * env * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+            buf.setSample(0, i, val);
+            buf.setSample(1, i, val);
+        }
+        writer->writeFromAudioSampleBuffer(buf, 0, 4800);
+    }
+
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    loader.loadPreviewAsync(42, wavPath.string());
+    loader.loadPreviewAsync(43, "/nonexistent/missing_sample.wav");
+    loader.pumpExecutor();
+
+    auto results = loader.drainCompletedPreviews();
+    REQUIRE(results.size() == 2);
+    REQUIRE(results[0].requestId == 42);
+    REQUIRE(results[0].ok());
+    REQUIRE(results[0].info.bitsPerSample == 16);
+    REQUIRE(results[0].info.numChannels == 2);
+    REQUIRE(results[0].info.numFrames == 4800);
+    REQUIRE(results[0].info.sampleRate == Catch::Approx(48000.0));
+    REQUIRE(results[0].info.durationSeconds == Catch::Approx(0.1).margin(1e-4));
+    REQUIRE(results[0].info.peakDbFs == Catch::Approx(-6.02f).margin(0.3f));
+    REQUIRE(results[0].info.waveformPeaks.front() > results[0].info.waveformPeaks.back());
+
+    REQUIRE(results[1].requestId == 43);
+    REQUIRE_FALSE(results[1].ok());
+    REQUIRE_FALSE(results[1].error.empty());
+
+    std::error_code ec;
+    std::filesystem::remove(wavPath, ec);
 }

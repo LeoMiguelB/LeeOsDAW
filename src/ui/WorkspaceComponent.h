@@ -7,13 +7,16 @@
 #include "model/PluginCatalog.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectState.h"
+#include "model/SamplePickerModel.h"
 #include "ui/BrowserPane.h"
 #include "ui/ChannelRackPane.h"
 #include "ui/FuzzyPaletteOverlay.h"
+#include "ui/IFileDialogBackend.h"
 #include "ui/MixerPane.h"
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
+#include "ui/SamplePickerOverlay.h"
 #include "ui/StatuslineBar.h"
 #include "ui/TransportBar.h"
 
@@ -44,7 +47,12 @@ public:
     void mouseUp(const juce::MouseEvent& event) override;
 
     void handleKeyInput(const KeyInput& key);
+    void handlePasteText(std::string_view rawText);
     void dispatchCommand(const ProjectCommand& cmd);
+
+    using ClipboardReader = std::function<std::string()>;
+    void setClipboardReader(ClipboardReader reader) { clipboardReader_ = std::move(reader); }
+    void setFileDialogBackend(std::unique_ptr<IFileDialogBackend> backend) { fileDialogBackend_ = std::move(backend); }
 
     void simulateStepClick(int channel, int step);
     void simulateMiniPreviewClick(int channel);
@@ -62,6 +70,8 @@ public:
     const ProjectState& state() const noexcept { return state_; }
     const AudioEngine& engine() const noexcept { return engine_; }
     const FuzzyPaletteOverlay& fuzzyPalette() const noexcept { return fuzzyPalette_; }
+    const SamplePickerModel& samplePickerModel() const noexcept { return samplePickerModel_; }
+    const SamplePickerOverlay& samplePickerOverlay() const noexcept { return samplePickerOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
 
 private:
@@ -70,6 +80,13 @@ private:
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
     void rebuildFuzzyEntries();
     void executeFuzzyEntry(const FuzzyEntry& entry);
+    void openSamplePickerModal(int targetChannel);
+    void closeSamplePickerModal(bool stopAudition);
+    void handleSamplePickerResult(const SamplePickerKeyResult& res);
+    void triggerSamplePickerPreview(bool forceAudition);
+    void launchOsAudioFileDialog(int targetChannel);
+    void launchOsFolderDialog();
+    std::string formatTargetChannelLabel(int ch) const;
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
     void closePluginEditorWindow(IPluginNode* onlyIfMatching = nullptr);
 
@@ -88,6 +105,10 @@ private:
     MixerPane mixerPane_;
     StatuslineBar statuslineBar_;
     FuzzyPaletteOverlay fuzzyPalette_;
+    SamplePickerModel samplePickerModel_;
+    SamplePickerOverlay samplePickerOverlay_;
+    ClipboardReader clipboardReader_;
+    std::unique_ptr<IFileDialogBackend> fileDialogBackend_;
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;

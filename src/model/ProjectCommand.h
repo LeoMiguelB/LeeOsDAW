@@ -24,7 +24,8 @@ enum class InputMode : uint8_t
     PlayQwerty,
     Visual,
     CommandBar,
-    FuzzyPalette
+    FuzzyPalette,
+    SamplePicker
 };
 
 inline const char* inputModeName(InputMode mode) noexcept
@@ -37,6 +38,7 @@ inline const char* inputModeName(InputMode mode) noexcept
     case InputMode::Visual:       return "VISUAL";
     case InputMode::CommandBar:   return "COMMAND";
     case InputMode::FuzzyPalette: return "PALETTE";
+    case InputMode::SamplePicker: return "PICKER";
     }
     return "NORMAL";
 }
@@ -111,6 +113,8 @@ struct KeyInput
     bool ctrl = false;
     bool shift = false;
     bool isKeyUp = false;
+    bool isUp = false;
+    bool isDown = false;
 };
 
 enum class TargetKind : uint8_t
@@ -611,6 +615,47 @@ struct OpenChannelPianoRoll
     int channel = 0;
 };
 
+struct OpenSamplePicker
+{
+    int targetChannel = 0;
+    bool useFocusedChannel = true;
+    bool openOsDialog = false;
+};
+
+struct OpenFileDialog
+{
+    int targetChannel = 0;
+    bool pickDirectory = false;
+};
+
+struct AddLibraryRoot
+{
+    std::string directory;
+};
+
+struct RemoveLibraryRoot
+{
+    int index = 0;
+};
+
+struct ListLibraryRoots
+{
+};
+
+struct AuditionSample
+{
+    std::string path;
+};
+
+struct StopAudition
+{
+};
+
+struct LoadSampleNewChannel
+{
+    std::string path;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -686,6 +731,14 @@ using ProjectCommand = std::variant<
     cmd::ResizePlaylistRange,
     cmd::ResizePane,
     cmd::ToggleStepView,
-    cmd::OpenChannelPianoRoll>;
+    cmd::OpenChannelPianoRoll,
+    cmd::OpenSamplePicker,
+    cmd::OpenFileDialog,
+    cmd::AddLibraryRoot,
+    cmd::RemoveLibraryRoot,
+    cmd::ListLibraryRoots,
+    cmd::AuditionSample,
+    cmd::StopAudition,
+    cmd::LoadSampleNewChannel>;
 
 } // namespace leeos

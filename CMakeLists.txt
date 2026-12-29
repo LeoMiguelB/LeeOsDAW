@@ -102,6 +102,8 @@ add_library(leeos_engine STATIC
     src/model/UndoStack.cpp
     src/model/ProjectSerializer.cpp
     src/model/PaneLayout.cpp
+    src/model/SampleLibraryIndex.cpp
+    src/model/SamplePickerModel.cpp
 )
 
 target_include_directories(leeos_engine
@@ -236,6 +238,8 @@ add_library(leeos_ui STATIC
     src/ui/PlaylistPane.cpp
     src/ui/BrowserPane.cpp
     src/ui/FuzzyPaletteOverlay.cpp
+    src/ui/IFileDialogBackend.cpp
+    src/ui/SamplePickerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
@@ -328,6 +332,7 @@ add_executable(leeos_tests
     tests/test_phase3_soak.cpp
     tests/test_phase3_golden.cpp
     tests/test_plugin_sandbox.cpp
+    tests/test_sample_picker.cpp
 )
 
 target_link_libraries(leeos_tests

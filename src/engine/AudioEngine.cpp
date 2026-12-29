@@ -17,7 +17,9 @@ AudioEngine::AudioEngine()
     }
     clock_.prepare(sampleRate_);
     voicePool_.prepare(sampleRate_);
+    auditionFadeStep_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate_ * 0.002));
     telemetry_.reset();
+    auditionFadeStep_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate_ * 0.002));
     pluginScratchL_.assign(static_cast<std::size_t>(kDefaultMaxBlockSize), 0.0f);
     pluginScratchR_.assign(static_cast<std::size_t>(kDefaultMaxBlockSize), 0.0f);
 }
@@ -29,6 +31,7 @@ void AudioEngine::prepareToPlay(double sampleRate, int maxBlockSize)
 
     clock_.prepare(sampleRate_);
     voicePool_.prepare(sampleRate_);
+    auditionFadeStep_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate_ * 0.002));
     for (auto& ctrl : stripControls_)
     {
         ctrl.prepare(sampleRate_, 7.0);
@@ -166,6 +169,45 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             }
             break;
         }
+        case AudioCommandType::AuditionSample:
+        {
+            const auto* newSample = static_cast<const SampleData*>(cmd.ptrValue);
+            if (newSample == nullptr || newSample->numFrames <= 0)
+                break;
+            const float gain = (cmd.floatValue1 > 0.0f) ? cmd.floatValue1 : 1.0f;
+            if (auditionSample_ == nullptr)
+            {
+                auditionSample_ = newSample;
+                auditionReadPos_ = 0.0;
+                auditionGain_ = gain;
+                auditionFadingOut_ = false;
+                auditionFadeGain_ = 1.0f;
+            }
+            else
+            {
+                if (pendingAuditionSample_ != nullptr)
+                {
+                    if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::AuditionSamplePtr, pendingAuditionSample_}) && logger_ != nullptr)
+                        logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::AuditionSamplePtr), 0});
+                }
+                pendingAuditionSample_ = newSample;
+                pendingAuditionGain_ = gain;
+                auditionFadingOut_ = true;
+            }
+            break;
+        }
+        case AudioCommandType::StopAudition:
+        {
+            if (pendingAuditionSample_ != nullptr)
+            {
+                if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::AuditionSamplePtr, pendingAuditionSample_}) && logger_ != nullptr)
+                    logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::AuditionSamplePtr), 0});
+                pendingAuditionSample_ = nullptr;
+            }
+            if (auditionSample_ != nullptr)
+                auditionFadingOut_ = true;
+            break;
+        }
         case AudioCommandType::SetChannelParams:
         {
             if (cmd.channelIndex >= 0 && cmd.channelIndex < kMaxChannels)
@@ -243,6 +285,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     {
         std::fill_n(outL, numSamples, 0.0f);
         std::fill_n(outR, numSamples, 0.0f);
+        renderAuditionBlock(outL, outR, numSamples);
         clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
 
         telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
@@ -250,6 +293,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
         telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
         telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+        const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
+            ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
+            : -1.0f;
+        telemetry_.auditionProgress.store(audProg, std::memory_order_relaxed);
         return;
     }
 
@@ -607,6 +654,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         }
 
         plan->execute(stripControls_, &telemetry_, outL + offset, outR + offset, chunkSamples);
+        renderAuditionBlock(outL + offset, outR + offset, chunkSamples);
 
         bool hadNonFinite = false;
         for (int i = 0; i < chunkSamples; ++i)
@@ -642,6 +690,81 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
     telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
     telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+    const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
+        ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
+        : -1.0f;
+    telemetry_.auditionProgress.store(audProg, std::memory_order_relaxed);
+}
+
+void AudioEngine::renderAuditionBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING
+{
+    if (auditionSample_ == nullptr || outL == nullptr || outR == nullptr || numSamples <= 0)
+        return;
+
+    for (int s = 0; s < numSamples; ++s)
+    {
+        if (auditionSample_ == nullptr)
+            break;
+
+        const int maxFrames = auditionSample_->numFrames;
+        const auto& srcL = auditionSample_->left;
+        const auto& srcR = auditionSample_->right.empty() ? auditionSample_->left : auditionSample_->right;
+        const int idx0 = static_cast<int>(auditionReadPos_);
+
+        bool finishVoice = (maxFrames <= 0 || srcL.empty() || idx0 >= maxFrames);
+        if (!finishVoice)
+        {
+            const float frac = static_cast<float>(auditionReadPos_ - static_cast<double>(idx0));
+            const int idx1 = std::min(idx0 + 1, maxFrames - 1);
+            const float l = srcL[static_cast<std::size_t>(idx0)]
+                + frac * (srcL[static_cast<std::size_t>(idx1)] - srcL[static_cast<std::size_t>(idx0)]);
+            const float r = srcR[static_cast<std::size_t>(idx0)]
+                + frac * (srcR[static_cast<std::size_t>(idx1)] - srcR[static_cast<std::size_t>(idx0)]);
+            const float gain = auditionGain_ * auditionFadeGain_;
+            outL[s] += l * gain;
+            outR[s] += r * gain;
+
+            const double stepRatio = (auditionSample_->sampleRate > 0.0 && sampleRate_ > 0.0)
+                ? (auditionSample_->sampleRate / sampleRate_)
+                : 1.0;
+            auditionReadPos_ += stepRatio;
+
+            if (auditionFadingOut_)
+            {
+                auditionFadeGain_ -= auditionFadeStep_;
+                if (auditionFadeGain_ <= 0.0f)
+                {
+                    auditionFadeGain_ = 0.0f;
+                    finishVoice = true;
+                }
+            }
+            if (auditionReadPos_ >= static_cast<double>(maxFrames))
+                finishVoice = true;
+        }
+
+        if (finishVoice)
+        {
+            if (!trashQueue_.tryPush(RetiredPtr{RetiredKind::AuditionSamplePtr, auditionSample_}) && logger_ != nullptr)
+                logger_->pushRtEvent(RtDiagEvent{RtDiagKind::TrashQueueFull, static_cast<int32_t>(RetiredKind::AuditionSamplePtr), 0});
+
+            if (pendingAuditionSample_ != nullptr)
+            {
+                auditionSample_ = pendingAuditionSample_;
+                pendingAuditionSample_ = nullptr;
+                auditionReadPos_ = 0.0;
+                auditionGain_ = pendingAuditionGain_;
+                auditionFadingOut_ = false;
+                auditionFadeGain_ = 1.0f;
+            }
+            else
+            {
+                auditionSample_ = nullptr;
+                auditionReadPos_ = 0.0;
+                auditionFadingOut_ = false;
+                auditionFadeGain_ = 1.0f;
+            }
+        }
+    }
 }
 
 } // namespace leeos

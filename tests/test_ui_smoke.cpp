@@ -8,11 +8,16 @@
 #include "model/PaneLayout.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectState.h"
+#include "ui/IFileDialogBackend.h"
 #include "ui/WorkspaceComponent.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace
@@ -469,4 +474,149 @@ TEST_CASE("FL workflow & Vim ergonomics UI smoke: Ctrl+Space, :snap, :rename, re
     REQUIRE(state.stepViewOverride());
 
     engine.clearActivePlanForTeardown();
+}
+
+namespace
+{
+
+class MockFileDialogBackend final : public leeos::IFileDialogBackend
+{
+public:
+    std::optional<std::string> nextFile;
+    std::optional<std::string> nextDir;
+    int fileCalls = 0;
+    int dirCalls = 0;
+
+    void openAudioFile(const std::string&, Callback onComplete) override
+    {
+        ++fileCalls;
+        if (onComplete)
+            onComplete(nextFile);
+    }
+
+    void openDirectory(const std::string&, Callback onComplete) override
+    {
+        ++dirCalls;
+        if (onComplete)
+            onComplete(nextDir);
+    }
+
+    bool isActive() const noexcept override { return false; }
+};
+
+} // namespace
+
+TEST_CASE("WorkspaceComponent clipboard paste, SamplePickerOverlay offscreen paint, and mock OS dialog", "[ui][sample_picker]")
+{
+    juce::ScopedJuceInitialiser_GUI guiInit;
+
+    namespace fs = std::filesystem;
+    const auto tmpDir = fs::temp_directory_path() / "leeos_ui_picker_smoke";
+    const auto drumsDir = tmpDir / "Drums";
+    fs::create_directories(drumsDir);
+    const auto samplePath = drumsDir / "Snare_Tight_03.wav";
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> fos(new juce::FileOutputStream(juce::File(samplePath.string())));
+        REQUIRE(fos->openedOk());
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(fos.release(), 48000.0, 2, 16, {}, 0));
+        REQUIRE(writer != nullptr);
+        juce::AudioBuffer<float> buf(2, 1024);
+        buf.clear();
+        for (int i = 0; i < 1024; ++i)
+            buf.setSample(0, i, 0.5f);
+        writer->writeFromAudioSampleBuffer(buf, 0, 1024);
+    }
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    state.replaceSampleIndexExecutor(std::make_unique<leeos::ManualSampleIndexExecutor>());
+    state.setLibraryRootsFilePath(tmpDir / "browser_roots.json");
+
+    leeos::WorkspaceComponent workspace(engine, state);
+    workspace.setSize(1280, 720);
+
+    std::string clipboardText = "file://" + samplePath.string() + "\nignored";
+    workspace.setClipboardReader([&clipboardText]() { return clipboardText; });
+
+    auto mockPtr = std::make_unique<MockFileDialogBackend>();
+    MockFileDialogBackend* mockDialog = mockPtr.get();
+    mockDialog->nextFile = samplePath.string();
+    mockDialog->nextDir = drumsDir.string();
+    workspace.setFileDialogBackend(std::move(mockPtr));
+
+    // Ctrl+V inside CommandBar pastes sanitized path without leaking 'v'
+    REQUIRE(workspace.keyPressed(juce::KeyPress(':', juce::ModifierKeys{}, ':')));
+    for (char c : std::string("load 1 "))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('V', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().commandBuffer().find(samplePath.string()) != std::string::npos);
+    REQUIRE(workspace.router().commandBuffer().find(":v") == std::string::npos);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    // Ctrl+V inside FuzzyPalette pastes text cleanly
+    REQUIRE(workspace.keyPressed(juce::KeyPress('/', juce::ModifierKeys{}, '/')));
+    clipboardText = "kick";
+    REQUIRE(workspace.keyPressed(juce::KeyPress('v', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().fuzzyQuery() == "kick");
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    // gf opens floating SamplePickerOverlay; Ctrl+b adds root via mock OS folder dialog
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('f', juce::ModifierKeys{}, 'f')));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::SamplePicker);
+    REQUIRE(workspace.samplePickerOverlay().isVisible());
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('B', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(mockDialog->dirCalls == 1);
+    REQUIRE(state.libraryRoots().size() == 1);
+    state.sampleLibraryIndex().pumpExecutor();
+    REQUIRE(state.pollLibraryIndex());
+    workspace.refreshViews();
+
+    // Paint Fuzzy mode offscreen with waveform & playhead
+    state.requestSamplePreview(samplePath.string(), false);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    engine.telemetry().auditionProgress.store(0.35f, std::memory_order_relaxed);
+    workspace.refreshViews();
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    // Tab switches to Tree mode; paint offscreen
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+    REQUIRE(workspace.samplePickerModel().mode() == leeos::SamplePickerMode::Tree);
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    }
+
+    // Ctrl+o invokes mock OS file picker and loads sample cleanly
+    REQUIRE(workspace.keyPressed(juce::KeyPress('O', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(mockDialog->fileCalls == 1);
+    loader.pumpExecutor();
+    state.pollSampleLoader();
+    REQUIRE(state.channels()[0].samplePath == samplePath.string());
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    // Cancel path leaves existing channel sample unchanged
+    mockDialog->nextFile = std::nullopt;
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('f', juce::ModifierKeys{}, 'f')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('O', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(mockDialog->fileCalls == 2);
+    REQUIRE(state.channels()[0].samplePath == samplePath.string());
+
+    engine.clearActivePlanForTeardown();
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
 }

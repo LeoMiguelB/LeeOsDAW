@@ -208,6 +208,188 @@ std::optional<int> FuzzyMatcher::score(std::string_view query, std::string_view 
     return bestScore;
 }
 
+std::optional<FuzzyMatchDetail> FuzzyMatcher::scoreWithPositions(std::string_view query, std::string_view candidate)
+{
+    if (query.empty())
+        return FuzzyMatchDetail{0, {}};
+    if (query.size() > candidate.size())
+        return std::nullopt;
+
+    // Fast subsequence verification pass.
+    {
+        size_t qIdx = 0;
+        for (size_t cIdx = 0; cIdx < candidate.size() && qIdx < query.size(); ++cIdx)
+        {
+            if (asciiLower(candidate[cIdx]) == asciiLower(query[qIdx]))
+                ++qIdx;
+        }
+        if (qIdx != query.size())
+            return std::nullopt;
+    }
+
+    constexpr size_t kMaxDpCandidateLen = 256;
+    if (candidate.size() > kMaxDpCandidateLen)
+    {
+        FuzzyMatchDetail detail;
+        detail.positions.reserve(query.size());
+        int total = 0;
+        size_t prevMatchIdx = 0;
+        bool hasPrev = false;
+        size_t cIdx = 0;
+
+        for (size_t qIdx = 0; qIdx < query.size(); ++qIdx)
+        {
+            const char qLow = asciiLower(query[qIdx]);
+            while (cIdx < candidate.size() && asciiLower(candidate[cIdx]) != qLow)
+                ++cIdx;
+
+            total += positionBonus(candidate, cIdx, query[qIdx]);
+            if (!hasPrev)
+            {
+                total -= std::min(static_cast<int>(cIdx), kMaxLeadingPenalty);
+                hasPrev = true;
+            }
+            else if (cIdx == prevMatchIdx + 1)
+            {
+                total += kConsecutiveBonus;
+            }
+            else
+            {
+                const int gap = static_cast<int>(cIdx - prevMatchIdx - 1);
+                total -= std::min(gap, kMaxGapPenalty);
+            }
+
+            if (cIdx <= std::numeric_limits<uint16_t>::max())
+                detail.positions.push_back(static_cast<uint16_t>(cIdx));
+            prevMatchIdx = cIdx;
+            ++cIdx;
+        }
+
+        total -= static_cast<int>(candidate.size() - query.size());
+        if (query.size() == candidate.size())
+            total += kExactMatchBonus;
+        detail.score = total;
+        return detail;
+    }
+
+    constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
+    const size_t qLen = query.size();
+    const size_t cLen = candidate.size();
+
+    std::vector<int> prevRow(cLen, kNegInf);
+    std::vector<int> currRow(cLen, kNegInf);
+    std::vector<int16_t> parent(qLen * cLen, -1);
+
+    const char firstLow = asciiLower(query[0]);
+    for (size_t j = 0; j < cLen; ++j)
+    {
+        if (asciiLower(candidate[j]) == firstLow)
+        {
+            prevRow[j] = positionBonus(candidate, j, query[0])
+                       - std::min(static_cast<int>(j), kMaxLeadingPenalty);
+        }
+    }
+
+    for (size_t i = 1; i < qLen; ++i)
+    {
+        std::fill(currRow.begin(), currRow.end(), kNegInf);
+        const char qLow = asciiLower(query[i]);
+        for (size_t j = i; j < cLen; ++j)
+        {
+            if (asciiLower(candidate[j]) != qLow)
+                continue;
+
+            int bestPrev = kNegInf;
+            int16_t bestP = -1;
+            for (size_t p = i - 1; p < j; ++p)
+            {
+                if (prevRow[p] <= kNegInf / 2)
+                    continue;
+                int transition = prevRow[p];
+                if (p + 1 == j)
+                    transition += kConsecutiveBonus;
+                else
+                    transition -= std::min(static_cast<int>(j - p - 1), kMaxGapPenalty);
+
+                if (transition > bestPrev)
+                {
+                    bestPrev = transition;
+                    bestP = static_cast<int16_t>(p);
+                }
+            }
+
+            if (bestPrev > kNegInf / 2)
+            {
+                currRow[j] = bestPrev + positionBonus(candidate, j, query[i]);
+                parent[i * cLen + j] = bestP;
+            }
+        }
+        prevRow.swap(currRow);
+    }
+
+    int bestScore = kNegInf;
+    size_t bestEnd = qLen - 1;
+    for (size_t j = qLen - 1; j < cLen; ++j)
+    {
+        if (prevRow[j] > bestScore)
+        {
+            bestScore = prevRow[j];
+            bestEnd = j;
+        }
+    }
+
+    FuzzyMatchDetail detail;
+    detail.positions.resize(qLen);
+    size_t col = bestEnd;
+    for (size_t i = qLen; i-- > 0;)
+    {
+        detail.positions[i] = static_cast<uint16_t>(col);
+        if (i > 0)
+            col = static_cast<size_t>(parent[i * cLen + col]);
+    }
+
+    bestScore -= static_cast<int>(cLen - qLen);
+    if (qLen == cLen)
+        bestScore += kExactMatchBonus;
+    detail.score = bestScore;
+    return detail;
+}
+
+std::optional<FuzzyMatchDetail> FuzzyMatcher::scoreMultiToken(std::string_view query, std::string_view candidate)
+{
+    FuzzyMatchDetail total;
+    size_t pos = 0;
+    bool anyToken = false;
+
+    while (pos < query.size())
+    {
+        while (pos < query.size() && (query[pos] == ' ' || query[pos] == '\t'))
+            ++pos;
+        if (pos >= query.size())
+            break;
+
+        const size_t start = pos;
+        while (pos < query.size() && query[pos] != ' ' && query[pos] != '\t')
+            ++pos;
+
+        const std::string_view token = query.substr(start, pos - start);
+        anyToken = true;
+        auto match = scoreWithPositions(token, candidate);
+        if (!match.has_value())
+            return std::nullopt;
+
+        total.score += match->score;
+        total.positions.insert(total.positions.end(), match->positions.begin(), match->positions.end());
+    }
+
+    if (!anyToken)
+        return FuzzyMatchDetail{0, {}};
+
+    std::sort(total.positions.begin(), total.positions.end());
+    total.positions.erase(std::unique(total.positions.begin(), total.positions.end()), total.positions.end());
+    return total;
+}
+
 void FuzzyPaletteModel::setEntries(std::vector<FuzzyEntry> entries)
 {
     entries_ = std::move(entries);

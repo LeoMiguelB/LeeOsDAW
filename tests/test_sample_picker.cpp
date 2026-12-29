@@ -1,0 +1,219 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "model/SampleLibraryIndex.h"
+#include "model/SamplePickerModel.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace leeos;
+
+namespace
+{
+
+struct TempDirGuard
+{
+    std::filesystem::path path;
+    explicit TempDirGuard(const std::string& label)
+    {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::temp_directory_path() / ("leeos_picker_test_" + label + "_" + std::to_string(stamp));
+        std::filesystem::create_directories(path);
+    }
+    ~TempDirGuard()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+void touchFile(const std::filesystem::path& p)
+{
+    std::filesystem::create_directories(p.parent_path());
+    std::ofstream ofs(p, std::ios::binary);
+    ofs << "dummy";
+}
+
+KeyInput keyChar(char ch, bool ctrl = false, bool shift = false)
+{
+    KeyInput k;
+    k.ch = ch;
+    k.ctrl = ctrl;
+    k.shift = shift;
+    return k;
+}
+
+KeyInput keySpace(bool ctrl = false)
+{
+    KeyInput k;
+    k.isSpace = true;
+    k.ch = ' ';
+    k.ctrl = ctrl;
+    return k;
+}
+
+KeyInput keyTab()
+{
+    KeyInput k;
+    k.isTab = true;
+    return k;
+}
+
+KeyInput keyEnter(bool ctrl = false, bool shift = false)
+{
+    KeyInput k;
+    k.isEnter = true;
+    k.ctrl = ctrl;
+    k.shift = shift;
+    return k;
+}
+
+KeyInput keyEsc()
+{
+    KeyInput k;
+    k.isEscape = true;
+    return k;
+}
+
+} // namespace
+
+TEST_CASE("SampleLibraryIndex scans recursively, filters extensions, deduplicates, and guards symlink cycles", "[sample_picker]")
+{
+    TempDirGuard tmp("index");
+    const auto rootA = tmp.path / "RootA";
+    const auto rootB = tmp.path / "RootB";
+    touchFile(rootA / "Drums" / "Snare_Tight_03.wav");
+    touchFile(rootA / "Drums" / "LoFi_Snare_Dry_Tight.FLAC");
+    touchFile(rootA / "Drums" / "readme.txt");
+    touchFile(rootA / ".hidden" / "secret.wav");
+    touchFile(rootA / "Kits" / "909_Kick.ogg");
+    touchFile(rootB / "Synths" / "Pad_Warm.aiff");
+
+#if defined(__linux__) || defined(__APPLE__)
+    std::error_code ec;
+    std::filesystem::create_directory_symlink(rootA, rootA / "Drums" / "loop_back", ec);
+#endif
+
+    SampleLibraryIndex index(std::make_unique<ManualSampleIndexExecutor>());
+    index.rebuildAsync({rootA.string(), rootB.string(), rootA.string()});
+    REQUIRE(index.isScanning());
+    index.pumpExecutor();
+    REQUIRE(index.pollCompleted());
+    REQUIRE_FALSE(index.isScanning());
+    REQUIRE(index.indexedCount() == 4);
+
+    const auto snap = index.snapshot();
+    REQUIRE(snap.size() == 4);
+    for (const auto& s : snap)
+    {
+        REQUIRE(s.fileName != "readme.txt");
+        REQUIRE(s.fileName != "secret.wav");
+    }
+}
+
+TEST_CASE("SamplePickerModel Fuzzy/Tree modes, multi-token space vs Ctrl+Space audition, roots, paste, and load actions", "[sample_picker]")
+{
+    TempDirGuard tmp("model");
+    const auto root1 = tmp.path / "Samples";
+    const auto root2 = tmp.path / "Drums";
+    touchFile(root1 / "Drums" / "Acoustic" / "Snare_Tight_03.wav");
+    touchFile(root1 / "Kits" / "BoomBap" / "LoFi_Snare_Dry_Tight.flac");
+    touchFile(root1 / "Kits" / "Kick_Punch.wav");
+    touchFile(root2 / "909_Snare_Rim.wav");
+
+    const std::vector<std::string> roots{root1.string(), root2.string()};
+    const auto indexed = SampleLibraryIndex::scanRootsSync(roots);
+    REQUIRE(indexed.size() == 4);
+
+    SamplePickerModel model;
+    model.open(1, roots, indexed, root1.string());
+    REQUIRE(model.mode() == SamplePickerMode::Fuzzy);
+    REQUIRE(model.targetChannel() == 1);
+    REQUIRE(model.rows().size() == 4);
+
+    // Multi-token Fuzzy query: Space appends a literal space rather than triggering audition
+    for (char c : std::string("snare"))
+        REQUIRE_FALSE(model.handleKey(keyChar(c)).triggerAudition);
+    const auto spFuzzy = model.handleKey(keySpace(false));
+    REQUIRE_FALSE(spFuzzy.triggerAudition);
+    REQUIRE(model.fuzzyQuery() == "snare ");
+    for (char c : std::string("tight"))
+        model.handleKey(keyChar(c));
+    REQUIRE(model.fuzzyQuery() == "snare tight");
+    REQUIRE(model.rows().size() == 2);
+    REQUIRE_FALSE(model.rows().front().matchPositions.empty());
+
+    // Ctrl+Space triggers audition inside Fuzzy mode
+    const auto audFuzzy = model.handleKey(keySpace(true));
+    REQUIRE(audFuzzy.triggerAudition);
+
+    // Root scope Ctrl+2 filters to root 2 only
+    model.handleKey(keyChar('u', true)); // clear query
+    model.handleKey(keyChar('2', true));
+    REQUIRE(model.activeRootScope() == 2);
+    REQUIRE(model.rows().size() == 1);
+    REQUIRE(model.rows().front().displayName == "909_Snare_Rim.wav");
+    model.handleKey(keyChar('0', true));
+    REQUIRE(model.rows().size() == 4);
+
+    // Ctrl+Enter loads and stays open; Shift+Enter creates new channel and closes; Enter loads and closes
+    const auto stayRes = model.handleKey(keyEnter(true, false));
+    REQUIRE(stayRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::LoadSample>(*stayRes.command));
+    REQUIRE_FALSE(stayRes.closeModal);
+
+    const auto newChRes = model.handleKey(keyEnter(false, true));
+    REQUIRE(newChRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::LoadSampleNewChannel>(*newChRes.command));
+    REQUIRE(newChRes.closeModal);
+    REQUIRE(newChRes.stopAudition);
+
+    const auto loadCloseRes = model.handleKey(keyEnter(false, false));
+    REQUIRE(loadCloseRes.command.has_value());
+    REQUIRE(std::holds_alternative<cmd::LoadSample>(*loadCloseRes.command));
+    REQUIRE(loadCloseRes.closeModal);
+
+    // Switch to Tree mode via Tab
+    model.handleKey(keyTab());
+    REQUIRE(model.mode() == SamplePickerMode::Tree);
+    REQUIRE(model.rows().size() >= 3); // ../, Drums/, Kits/
+
+    // Navigate with j/k, 0/$, descend with l, ascend with h
+    model.handleKey(keyChar('$'));
+    REQUIRE(model.selectedIndex() == static_cast<int>(model.rows().size()) - 1);
+    model.handleKey(keyChar('0'));
+    REQUIRE(model.selectedIndex() == 0);
+
+    // Paste direct file path jumps into parent folder and selects file
+    const auto targetFile = root1 / "Drums" / "Acoustic" / "Snare_Tight_03.wav";
+    const auto pasteRes = model.applyPaste("file://" + targetFile.string() + "\n");
+    REQUIRE(pasteRes.selectionChanged);
+    REQUIRE(model.mode() == SamplePickerMode::Tree);
+    REQUIRE(model.selectedRow() != nullptr);
+    REQUIRE(model.selectedRow()->displayName == "Snare_Tight_03.wav");
+
+    // Plain Space auditions in Tree non-filter mode
+    REQUIRE(model.handleKey(keySpace(false)).triggerAudition);
+
+    // Inline / filter: Esc clears filter first before closing modal
+    model.handleKey(keyChar('/'));
+    REQUIRE(model.isTreeFilterActive());
+    model.handleKey(keyChar('t'));
+    REQUIRE(model.treeFilter() == "t");
+    const auto esc1 = model.handleKey(keyEsc());
+    REQUIRE_FALSE(esc1.closeModal);
+    REQUIRE_FALSE(model.isTreeFilterActive());
+    REQUIRE(model.treeFilter().empty());
+
+    const auto esc2 = model.handleKey(keyEsc());
+    REQUIRE(esc2.closeModal);
+    REQUIRE(esc2.stopAudition);
+
+    // Ctrl+a toggles auto-audition
+    REQUIRE(model.autoAudition());
+    model.handleKey(keyChar('a', true));
+    REQUIRE_FALSE(model.autoAudition());
+}

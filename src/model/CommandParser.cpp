@@ -269,9 +269,29 @@ ParseResult CommandParser::parse(std::string_view input)
 
     if (cmdName == "load")
     {
+        if (tokens.size() == 1)
+        {
+            return {cmd::OpenSamplePicker{0, true, false}, {}};
+        }
+        if (tokens.size() == 2)
+        {
+            std::string_view arg = tokens[1];
+            bool openOs = false;
+            if (!arg.empty() && arg.back() == '!')
+            {
+                openOs = true;
+                arg.remove_suffix(1);
+            }
+            int ch = 0;
+            if (!parseChannelIndex(arg, ch))
+            {
+                return {std::nullopt, "Channel index must be in [1, 32]"};
+            }
+            return {cmd::OpenSamplePicker{ch, false, openOs}, {}};
+        }
         if (tokens.size() != 3)
         {
-            return {std::nullopt, "Usage: :load <ch> <path>"};
+            return {std::nullopt, "Usage: :load [ch] [path]"};
         }
         int ch = 0;
         if (!parseChannelIndex(tokens[1], ch))
@@ -283,6 +303,73 @@ ParseResult CommandParser::parse(std::string_view input)
             return {std::nullopt, "Sample path must not be empty"};
         }
         return {cmd::LoadSample{ch, tokens[2]}, {}};
+    }
+
+    if (cmdName == "load!")
+    {
+        if (tokens.size() == 1)
+        {
+            return {cmd::OpenSamplePicker{0, true, true}, {}};
+        }
+        if (tokens.size() == 2)
+        {
+            int ch = 0;
+            if (!parseChannelIndex(tokens[1], ch))
+            {
+                return {std::nullopt, "Channel index must be in [1, 32]"};
+            }
+            return {cmd::OpenSamplePicker{ch, false, true}, {}};
+        }
+        return {std::nullopt, "Usage: :load! [ch]"};
+    }
+
+    if (cmdName == "pick" || cmdName == "samples")
+    {
+        if (tokens.size() == 1)
+        {
+            return {cmd::OpenSamplePicker{0, true, false}, {}};
+        }
+        if (tokens.size() == 2)
+        {
+            if (toLowerAscii(tokens[1]) == "os")
+                return {cmd::OpenSamplePicker{0, true, true}, {}};
+            int ch = 0;
+            if (!parseChannelIndex(tokens[1], ch))
+                return {std::nullopt, "Usage: :pick [ch|os]"};
+            return {cmd::OpenSamplePicker{ch, false, false}, {}};
+        }
+        return {std::nullopt, "Usage: :pick [ch|os]"};
+    }
+
+    if (cmdName == "roots")
+    {
+        if (tokens.size() == 1 || (tokens.size() == 2 && toLowerAscii(tokens[1]) == "list"))
+            return {cmd::ListLibraryRoots{}, {}};
+        const std::string sub = toLowerAscii(tokens[1]);
+        if (sub == "add")
+        {
+            if (tokens.size() == 2)
+                return {cmd::OpenFileDialog{0, true}, {}};
+            std::string dir;
+            for (size_t i = 2; i < tokens.size(); ++i)
+            {
+                if (i > 2) dir.push_back(' ');
+                dir += tokens[i];
+            }
+            if (trimWhitespace(dir).empty())
+                return {std::nullopt, "Root directory must not be empty"};
+            return {cmd::AddLibraryRoot{std::move(dir)}, {}};
+        }
+        if (sub == "rm" || sub == "remove")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :roots rm <index>"};
+            int idx = 0;
+            if (!parseInt(tokens[2], idx) || idx < 1)
+                return {std::nullopt, "Root index must be >= 1"};
+            return {cmd::RemoveLibraryRoot{idx - 1}, {}};
+        }
+        return {std::nullopt, "Usage: :roots [list|add [dir]|rm <index>]"};
     }
 
     if (cmdName == "route")

@@ -72,10 +72,17 @@ public:
         activePlan_.store(nullptr, std::memory_order_release);
         activeNoteSchedule_.store(nullptr, std::memory_order_release);
         activePlaylistPlan_.store(nullptr, std::memory_order_release);
+        auditionSample_ = nullptr;
+        pendingAuditionSample_ = nullptr;
+        auditionReadPos_ = 0.0;
+        auditionFadingOut_ = false;
+        auditionFadeGain_ = 1.0f;
+        telemetry_.auditionProgress.store(-1.0f, std::memory_order_relaxed);
     }
 
 private:
     void pushChannelPluginEvent(int channelIndex, const PluginEvent& ev) noexcept;
+    void renderAuditionBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING;
 
     SpscQueue<AudioCommand, kCommandQueueCapacity> commandQueue_;
     SpscQueue<MidiNoteEvent, kMidiQueueCapacity> midiQueue_;
@@ -98,6 +105,15 @@ private:
     double sampleRate_ = 48000.0;
     Logger* logger_ = nullptr;
     uint64_t lastLoggedRecOverruns_ = 0;
+
+    const SampleData* auditionSample_ = nullptr;
+    const SampleData* pendingAuditionSample_ = nullptr;
+    double auditionReadPos_ = 0.0;
+    float auditionGain_ = 1.0f;
+    float pendingAuditionGain_ = 1.0f;
+    bool auditionFadingOut_ = false;
+    float auditionFadeGain_ = 1.0f;
+    float auditionFadeStep_ = 1.0f / 96.0f;
 
     std::array<StepCrossingEvent, 64> stepEvents_{};
     std::array<MidiNoteEvent, 256> midiEvents_{};

@@ -49,7 +49,153 @@ int mapQwertyToMidiNote(char ch) noexcept
     }
 }
 
+int hexDigitValue(char c) noexcept
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+std::string decodePercentEscapes(std::string_view input)
+{
+    std::string out;
+    out.reserve(input.size());
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        if (input[i] == '%' && i + 2 < input.size())
+        {
+            const int hi = hexDigitValue(input[i + 1]);
+            const int lo = hexDigitValue(input[i + 2]);
+            if (hi >= 0 && lo >= 0)
+            {
+                const char decoded = static_cast<char>((hi << 4) | lo);
+                if (decoded != '\0' && decoded != '\r' && decoded != '\n')
+                    out.push_back(decoded);
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+std::string_view trimAsciiWhitespace(std::string_view sv) noexcept
+{
+    while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front())))
+        sv.remove_prefix(1);
+    while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back())))
+        sv.remove_suffix(1);
+    return sv;
+}
+
+void deletePreviousWord(std::string& s)
+{
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
+        s.pop_back();
+    if (!s.empty() && (s.back() == '/' || s.back() == '\\'))
+    {
+        while (!s.empty() && (s.back() == '/' || s.back() == '\\'))
+            s.pop_back();
+        return;
+    }
+    while (!s.empty() && !std::isspace(static_cast<unsigned char>(s.back()))
+           && s.back() != '/' && s.back() != '\\')
+    {
+        s.pop_back();
+    }
+}
+
+bool shouldQuoteCommandArg(const std::string& commandBuffer) noexcept
+{
+    if (commandBuffer.empty())
+        return false;
+    if (!std::isspace(static_cast<unsigned char>(commandBuffer.back())))
+        return false;
+    int quotes = 0;
+    for (char c : commandBuffer)
+    {
+        if (c == '"')
+            ++quotes;
+    }
+    return (quotes % 2) == 0;
+}
+
 } // namespace
+
+std::string sanitizeClipboardText(std::string_view raw, bool quoteIfSpaces)
+{
+    std::string_view firstLine;
+    std::size_t pos = 0;
+    while (pos < raw.size())
+    {
+        std::size_t end = raw.find_first_of("\r\n", pos);
+        if (end == std::string_view::npos)
+            end = raw.size();
+        const std::string_view line = trimAsciiWhitespace(raw.substr(pos, end - pos));
+        if (!line.empty())
+        {
+            firstLine = line;
+            break;
+        }
+        pos = end + 1;
+    }
+
+    if (firstLine.empty())
+        return {};
+
+    // Strip matching surrounding quotes.
+    if (firstLine.size() >= 2
+        && ((firstLine.front() == '"' && firstLine.back() == '"')
+            || (firstLine.front() == '\'' && firstLine.back() == '\'')))
+    {
+        firstLine = trimAsciiWhitespace(firstLine.substr(1, firstLine.size() - 2));
+    }
+
+    std::string cleaned;
+    if (firstLine.rfind("file://localhost/", 0) == 0)
+        cleaned = decodePercentEscapes(firstLine.substr(16));
+    else if (firstLine.rfind("file://", 0) == 0)
+        cleaned = decodePercentEscapes(firstLine.substr(7));
+    else
+        cleaned.assign(firstLine);
+
+    if (cleaned.size() >= 2
+        && ((cleaned.front() == '"' && cleaned.back() == '"')
+            || (cleaned.front() == '\'' && cleaned.back() == '\'')))
+    {
+        cleaned = std::string(trimAsciiWhitespace(std::string_view(cleaned).substr(1, cleaned.size() - 2)));
+    }
+
+    if (quoteIfSpaces && !cleaned.empty())
+    {
+        const bool hasSpace = std::any_of(cleaned.begin(), cleaned.end(), [](char c) {
+            return std::isspace(static_cast<unsigned char>(c)) != 0;
+        });
+        if (hasSpace)
+            cleaned = "\"" + cleaned + "\"";
+    }
+
+    return cleaned;
+}
+
+void ModalInputRouter::pasteText(std::string_view rawText)
+{
+    if (mode_ == InputMode::CommandBar)
+    {
+        const bool quote = shouldQuoteCommandArg(commandBuffer_);
+        commandBuffer_ += sanitizeClipboardText(rawText, quote);
+    }
+    else if (mode_ == InputMode::FuzzyPalette)
+    {
+        fuzzyQuery_ += sanitizeClipboardText(rawText, false);
+    }
+    else if (mode_ == InputMode::SamplePicker)
+    {
+        samplePickerQuery_ += sanitizeClipboardText(rawText, false);
+    }
+}
 
 void ModalInputRouter::clampCursor(const GridContext& ctx) noexcept
 {
@@ -200,6 +346,10 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         {
             cmds.push_back(cmd::AllNotesOff{});
         }
+        else if (mode_ == InputMode::SamplePicker)
+        {
+            cmds.push_back(cmd::StopAudition{});
+        }
         mode_ = InputMode::Normal;
         clearPendingCount();
         ctrlWPending_ = false;
@@ -207,6 +357,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         visual_.active = false;
         commandBuffer_.clear();
         fuzzyQuery_.clear();
+        samplePickerQuery_.clear();
         return cmds;
     }
 
@@ -218,6 +369,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
     case InputMode::PlayQwerty:   return handlePlayQwerty(key);
     case InputMode::CommandBar:   return handleCommandBar(key);
     case InputMode::FuzzyPalette: return handleFuzzyPalette(key);
+    case InputMode::SamplePicker: return handleSamplePicker(key);
     }
 
     return {};
@@ -284,6 +436,12 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         else if (key.ch == 'v')
         {
             cmds.push_back(cmd::ToggleStepView{});
+        }
+        else if (key.ch == 'f')
+        {
+            mode_ = InputMode::SamplePicker;
+            samplePickerQuery_.clear();
+            cmds.push_back(cmd::OpenSamplePicker{cursor_.channel, false, false});
         }
         else if (key.ch == 'a')
         {
@@ -1110,6 +1268,15 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
 {
     std::vector<ProjectCommand> cmds;
 
+    if (key.ctrl)
+    {
+        if (key.ch == 'u' || key.ch == 'U')
+            commandBuffer_.clear();
+        else if (key.ch == 'w' || key.ch == 'W')
+            deletePreviousWord(commandBuffer_);
+        return cmds;
+    }
+
     if (key.isBackspace)
     {
         if (!commandBuffer_.empty())
@@ -1127,7 +1294,24 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
         if (res.ok())
         {
             lastStatusMessage_.clear();
-            cmds.push_back(*res.command);
+            if (const auto* pick = std::get_if<cmd::OpenSamplePicker>(&*res.command))
+            {
+                const int targetCh = pick->useFocusedChannel ? cursor_.channel : pick->targetChannel;
+                if (pick->openOsDialog)
+                {
+                    cmds.push_back(cmd::OpenFileDialog{targetCh, false});
+                }
+                else
+                {
+                    mode_ = InputMode::SamplePicker;
+                    samplePickerQuery_.clear();
+                    cmds.push_back(cmd::OpenSamplePicker{targetCh, false, false});
+                }
+            }
+            else
+            {
+                cmds.push_back(*res.command);
+            }
         }
         else
         {
@@ -1148,6 +1332,14 @@ std::vector<ProjectCommand> ModalInputRouter::handleCommandBar(const KeyInput& k
 std::vector<ProjectCommand> ModalInputRouter::handleFuzzyPalette(const KeyInput& key)
 {
     std::vector<ProjectCommand> cmds;
+    if (key.ctrl)
+    {
+        if (key.ch == 'u' || key.ch == 'U')
+            fuzzyQuery_.clear();
+        else if (key.ch == 'w' || key.ch == 'W')
+            deletePreviousWord(fuzzyQuery_);
+        return cmds;
+    }
     if (key.isBackspace)
     {
         if (!fuzzyQuery_.empty())
@@ -1160,9 +1352,42 @@ std::vector<ProjectCommand> ModalInputRouter::handleFuzzyPalette(const KeyInput&
         mode_ = InputMode::Normal;
         return cmds;
     }
-    if (!key.ctrl && key.ch >= 32 && key.ch < 127)
+    if (key.ch >= 32 && key.ch < 127)
     {
         fuzzyQuery_.push_back(key.ch);
+    }
+    return cmds;
+}
+
+std::vector<ProjectCommand> ModalInputRouter::handleSamplePicker(const KeyInput& key)
+{
+    std::vector<ProjectCommand> cmds;
+    if (key.ctrl)
+    {
+        if (key.ch == 'o' || key.ch == 'O')
+            cmds.push_back(cmd::OpenFileDialog{cursor_.channel, false});
+        else if (key.ch == 'u' || key.ch == 'U')
+            samplePickerQuery_.clear();
+        else if (key.ch == 'w' || key.ch == 'W')
+            deletePreviousWord(samplePickerQuery_);
+        return cmds;
+    }
+    if (key.isBackspace)
+    {
+        if (!samplePickerQuery_.empty())
+            samplePickerQuery_.pop_back();
+        return cmds;
+    }
+    if (key.isEnter)
+    {
+        samplePickerQuery_.clear();
+        mode_ = InputMode::Normal;
+        cmds.push_back(cmd::StopAudition{});
+        return cmds;
+    }
+    if (key.isSpace || (key.ch >= 32 && key.ch < 127))
+    {
+        samplePickerQuery_.push_back(key.isSpace ? ' ' : key.ch);
     }
     return cmds;
 }
