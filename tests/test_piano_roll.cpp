@@ -272,3 +272,24 @@ TEST_CASE("compileNoteSchedule sorts NoteOff before NoteOn before SlideTarget an
     REQUIRE(schedule->events[8].kind == leeos::ScheduledEventKind::NoteOff);
     REQUIRE(schedule->events[8].midiNote == 64);
 }
+
+TEST_CASE("PianoRollClip resizeRange prolongs and shrinks highlighted notes with min clamp", "[piano_roll][visual]")
+{
+    leeos::PianoRollClip clip;
+    clip.addNote(0, 240, 60);
+    clip.addNote(0, 480, 64);
+    clip.addNote(240, 120, 67);
+    clip.addNote(960, 240, 60); // outside selection
+
+    REQUIRE(clip.resizeRange(0, 240, 60, 67, 480) == 3);
+    REQUIRE(clip.findNoteAt(0, 60)->durationTicks == 720);
+    REQUIRE(clip.findNoteAt(0, 64)->durationTicks == 960);
+    REQUIRE(clip.findNoteAt(240, 67)->durationTicks == 600);
+    REQUIRE(clip.findNoteAt(960, 60)->durationTicks == 240);
+
+    // Shrinking clamps to min duration 1 tick.
+    REQUIRE(clip.resizeRange(0, 240, 60, 67, -10000) == 3);
+    REQUIRE(clip.findNoteAt(0, 60)->durationTicks == 1);
+    REQUIRE(clip.findNoteAt(0, 64)->durationTicks == 1);
+    REQUIRE(clip.findNoteAt(240, 67)->durationTicks == 1);
+}

@@ -168,6 +168,9 @@ public:
     bool fuzzyPaletteRequested() const noexcept { return fuzzyPaletteRequested_; }
     void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
     void clearError() noexcept { lastError_.clear(); }
+    GridSnap pianoRollSnap() const noexcept { return pianoRollSnap_; }
+    GridSnap playlistSnap() const noexcept { return playlistSnap_; }
+    bool stepViewOverride() const noexcept { return stepViewOverride_; }
 
 private:
     void pushChannelParams(int ch);
@@ -189,6 +192,9 @@ private:
     bool pianoRollVisible_ = false;
     bool browserVisible_ = false;
     bool playlistVisible_ = false;
+    bool stepViewOverride_ = false;
+    GridSnap pianoRollSnap_ = GridSnap::Sixteenth;
+    GridSnap playlistSnap_ = GridSnap::Bar;
     std::string browserDirectory_;
     bool fuzzyPaletteRequested_ = false;
     bool quitRequested_ = false;

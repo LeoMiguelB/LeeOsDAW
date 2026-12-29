@@ -317,3 +317,34 @@ TEST_CASE("PatternEvaluator: step bitmask and live MIDI triggering at exact samp
     REQUIRE(outL[0] == 0.0f);
     REQUIRE(outL[38] == 0.0f);
 }
+
+TEST_CASE("TransportClock pause preserves tick while reset rewinds to 1:1:1", "[clock][transport]")
+{
+    leeos::TransportClock clock;
+    clock.prepare(48000.0);
+    clock.setBpm(120.0);
+    clock.setPatternSteps(16);
+
+    clock.setPlaying(true);
+    std::array<leeos::StepCrossingEvent, 16> events{};
+    (void)clock.advanceBlock(24000, events.data(), 16); // 0.5 s = 1 beat = 960 ticks
+    const double pausedTick = clock.currentTick();
+    REQUIRE(pausedTick == Catch::Approx(960.0).margin(1e-3));
+
+    // Pause in place: tick stays held and resumes seamlessly.
+    clock.setPlaying(false);
+    (void)clock.advanceBlock(4800, events.data(), 16);
+    REQUIRE(clock.currentTick() == Catch::Approx(pausedTick).margin(1e-3));
+
+    clock.setPlaying(true);
+    (void)clock.advanceBlock(24000, events.data(), 16);
+    REQUIRE(clock.currentTick() == Catch::Approx(1920.0).margin(1e-3));
+
+    // Stop-and-rewind resets to tick 0 / bar 1 / beat 1 / step 0.
+    clock.setPlaying(false);
+    clock.reset();
+    REQUIRE(clock.currentTick() == 0.0);
+    REQUIRE(clock.currentBar() == 1);
+    REQUIRE(clock.currentBeat() == 1);
+    REQUIRE(clock.currentStep() == 0);
+}

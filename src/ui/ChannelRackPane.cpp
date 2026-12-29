@@ -57,12 +57,17 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
         snap.targetInsert = ch.targetInsert;
         snap.instrumentCrashed = (ch.instrumentPlugin != nullptr &&
                                   ch.instrumentPlugin->healthState() == PluginHealthState::Crashed);
+        snap.miniNotes.reserve(ch.pianoRoll.notes().size());
+        for (const auto& n : ch.pianoRoll.notes())
+            snap.miniNotes.push_back(MiniNote{n.startTick, n.durationTicks, n.midiNote, n.isSlide});
         channels_.push_back(std::move(snap));
     }
 
     patternLength_ = std::max(1, state.patternLength());
     playheadStep_ = telemetry.currentStep.load(std::memory_order_relaxed);
+    playheadTick_ = static_cast<int64_t>(telemetry.playheadTick.load(std::memory_order_relaxed));
     isPlaying_ = telemetry.isPlaying.load(std::memory_order_relaxed);
+    stepViewOverride_ = state.stepViewOverride();
     isFocused_ = (router.focusedPane() == FocusedPane::ChannelRack);
     cursor_ = router.cursor();
     visual_ = router.visualSelection();
@@ -82,6 +87,26 @@ void ChannelRackPane::simulateStepClick(int channel, int step)
 
     if (dispatchCommand_)
         dispatchCommand_(cmd::ToggleStep{channel, step});
+}
+
+void ChannelRackPane::simulateMiniPreviewClick(int channel)
+{
+    if (channel < 0 || channel >= static_cast<int>(channels_.size()))
+        return;
+
+    if (onSyncFocus_)
+        onSyncFocus_(FocusedPane::PianoRoll, CursorPos{channel, cursor_.step, cursor_.mixerStrip, cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex, cursor_.fxSlot, cursor_.playlistTrack, cursor_.playlistTick});
+
+    if (dispatchCommand_)
+        dispatchCommand_(cmd::OpenChannelPianoRoll{channel});
+}
+
+juce::Rectangle<int> ChannelRackPane::previewBounds(int ch) const noexcept
+{
+    const auto row = rowBounds(ch);
+    const int gridX = row.getX() + kLeftInfoWidth;
+    const int gridW = std::max(1, row.getWidth() - kLeftInfoWidth - 4);
+    return {gridX, row.getY() + 4, gridW, row.getHeight() - 8};
 }
 
 juce::Rectangle<int> ChannelRackPane::rowBounds(int ch) const noexcept
@@ -198,6 +223,64 @@ void ChannelRackPane::paint(juce::Graphics& g)
         drawToggle(soloButtonBounds(ch), "S", channel.solo, theme::kCursorBorder);
         drawToggle(cutButtonBounds(ch), "C", channel.cutSelf, theme::kModePlay);
 
+        if (!stepViewOverride_ && !channel.miniNotes.empty())
+        {
+            const auto preview = previewBounds(ch);
+            g.setColour(theme::kBgWindow);
+            g.fillRoundedRectangle(preview.toFloat(), 3.0f);
+
+            const int64_t totalTicks = static_cast<int64_t>(patternLength_) * kTicksPerSixteenth;
+            const float pxPerTick = static_cast<float>(preview.getWidth()) / static_cast<float>(std::max<int64_t>(1, totalTicks));
+            for (int64_t t = static_cast<int64_t>(kPpqn); t < totalTicks; t += static_cast<int64_t>(kPpqn))
+            {
+                const int bx = preview.getX() + static_cast<int>(static_cast<float>(t) * pxPerTick);
+                g.setColour(theme::kBorderUnfocused);
+                g.drawVerticalLine(bx, static_cast<float>(preview.getY()), static_cast<float>(preview.getBottom()));
+            }
+
+            int minMidi = 127;
+            int maxMidi = 0;
+            for (const auto& mn : channel.miniNotes)
+            {
+                minMidi = std::min(minMidi, mn.midiNote);
+                maxMidi = std::max(maxMidi, mn.midiNote);
+            }
+            minMidi = std::max(0, minMidi - 2);
+            maxMidi = std::min(127, maxMidi + 2);
+            if (maxMidi - minMidi < 12)
+            {
+                const int mid = (minMidi + maxMidi) / 2;
+                minMidi = std::max(0, mid - 6);
+                maxMidi = std::min(127, minMidi + 12);
+            }
+            const float pitchSpan = static_cast<float>(std::max(1, maxMidi - minMidi));
+
+            for (const auto& mn : channel.miniNotes)
+            {
+                const float x = static_cast<float>(preview.getX()) + static_cast<float>(mn.startTick) * pxPerTick;
+                const float w = std::max(3.0f, static_cast<float>(mn.durationTicks) * pxPerTick);
+                const float normPitch = static_cast<float>(mn.midiNote - minMidi) / pitchSpan;
+                const float barH = std::max(3.0f, static_cast<float>(preview.getHeight()) / 6.0f);
+                const float y = static_cast<float>(preview.getBottom()) - barH - normPitch * std::max(1.0f, static_cast<float>(preview.getHeight()) - barH);
+                g.setColour(mn.isSlide ? theme::kModePalette : theme::kStepActive);
+                g.fillRoundedRectangle(x, y, std::min(w, static_cast<float>(preview.getRight()) - x), barH, 1.5f);
+            }
+
+            if (isPlaying_ && totalTicks > 0)
+            {
+                const int px = preview.getX() + static_cast<int>(static_cast<float>(playheadTick_ % totalTicks) * pxPerTick);
+                g.setColour(theme::kStepPlayhead);
+                g.drawVerticalLine(px, static_cast<float>(preview.getY()), static_cast<float>(preview.getBottom()));
+            }
+
+            if (isFocused_ && ch == cursor_.channel)
+            {
+                g.setColour(theme::kCursorBorder);
+                g.drawRoundedRectangle(preview.toFloat(), 3.0f, 1.5f);
+            }
+            continue;
+        }
+
         for (int st = 0; st < patternLength_; ++st)
         {
             const auto cell = stepCellBounds(ch, st);
@@ -263,6 +346,12 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
                 onSyncFocus_(FocusedPane::ChannelRack, CursorPos{ch, cursor_.step, cursor_.mixerStrip});
             if (dispatchCommand_)
                 dispatchCommand_(cmd::SetCutSelf{ch, CutSelfAction::Toggle});
+            return;
+        }
+
+        if (!stepViewOverride_ && !channels_[static_cast<size_t>(ch)].miniNotes.empty() && previewBounds(ch).contains(pos))
+        {
+            simulateMiniPreviewClick(ch);
             return;
         }
 

@@ -754,6 +754,69 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::ReloadPlugin{target, zeroBasedSlot, false}, {}};
     }
 
+    if (cmdName == "snap")
+    {
+        if (tokens.size() == 2)
+        {
+            const auto snap = parseGridSnap(tokens[1]);
+            if (!snap.has_value())
+                return {std::nullopt, "Snap must be bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/3, 1/6, or none"};
+            return {cmd::SetGridSnap{*snap, false, 0}, {}};
+        }
+        if (tokens.size() == 3)
+        {
+            const std::string target = toLowerAscii(tokens[1]);
+            int targetPane = 0;
+            if (target == "pr" || target == "pianoroll") targetPane = 1;
+            else if (target == "pl" || target == "playlist") targetPane = 2;
+            else return {std::nullopt, "Usage: :snap [pr|pl] <bar|1/2|1/4|1/8|1/16|1/32|1/3|1/6|none>"};
+            const auto snap = parseGridSnap(tokens[2]);
+            if (!snap.has_value())
+                return {std::nullopt, "Snap must be bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/3, 1/6, or none"};
+            return {cmd::SetGridSnap{*snap, false, targetPane}, {}};
+        }
+        return {std::nullopt, "Usage: :snap [pr|pl] <bar|1/2|1/4|1/8|1/16|1/32|1/3|1/6|none>"};
+    }
+
+    if (cmdName == "rename")
+    {
+        if (tokens.size() < 2)
+            return {std::nullopt, "Usage: :rename [ch] <name>"};
+
+        int ch1Based = 0;
+        if (tokens.size() >= 3 && parseInt(tokens[1], ch1Based))
+        {
+            if (ch1Based < 1 || ch1Based > kMaxChannels)
+                return {std::nullopt, "Channel index must be in [1, 32]"};
+            std::string name;
+            for (size_t i = 2; i < tokens.size(); ++i)
+            {
+                if (i > 2) name.push_back(' ');
+                name += tokens[i];
+            }
+            if (trimWhitespace(name).empty())
+                return {std::nullopt, "Channel name must not be empty"};
+            return {cmd::RenameChannel{ch1Based - 1, std::move(name), false}, {}};
+        }
+
+        std::string name;
+        for (size_t i = 1; i < tokens.size(); ++i)
+        {
+            if (i > 1) name.push_back(' ');
+            name += tokens[i];
+        }
+        if (trimWhitespace(name).empty())
+            return {std::nullopt, "Channel name must not be empty"};
+        return {cmd::RenameChannel{0, std::move(name), true}, {}};
+    }
+
+    if (cmdName == "stepview")
+    {
+        if (tokens.size() != 1)
+            return {std::nullopt, "Usage: :stepview"};
+        return {cmd::ToggleStepView{}, {}};
+    }
+
     return {std::nullopt, "Unknown command: " + tokens[0]};
 }
 

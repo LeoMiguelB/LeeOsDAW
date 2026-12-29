@@ -26,6 +26,7 @@ void PlaylistPane::updateViewState(const ProjectState& state,
     isPlaying_ = telemetry.isPlaying.load(std::memory_order_relaxed);
     playheadTick_ = static_cast<int64_t>(telemetry.playheadTick.load(std::memory_order_relaxed));
     songLengthTicks_ = state.playlist().songEndTick();
+    playlistSnapTicks_ = gridSnapTicks(state.playlistSnap());
     clips_ = state.playlist().clips();
     repaint();
 }
@@ -75,11 +76,12 @@ void PlaylistPane::paint(juce::Graphics& g)
                    juce::Justification::centredLeft);
     }
 
-    // Draw bar lines
-    for (int b = 0; b <= kVisibleBars; ++b)
+    // Draw snap grid lines (brighter on bar boundaries).
+    const int64_t lineStep = (playlistSnapTicks_ >= 240) ? playlistSnapTicks_ : kTicksPerBar;
+    for (int64_t tick = 0; tick <= visibleTicks; tick += lineStep)
     {
-        const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(b * kTicksPerBar) * pxPerTick;
-        g.setColour(juce::Colour(0xff343a4f));
+        const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(tick) * pxPerTick;
+        g.setColour((tick % kTicksPerBar == 0) ? juce::Colour(0xff343a4f) : juce::Colour(0xff232736));
         g.drawVerticalLine(static_cast<int>(std::round(x)),
                            static_cast<float>(gridArea.getY()),
                            static_cast<float>(gridArea.getBottom()));
@@ -91,7 +93,7 @@ void PlaylistPane::paint(juce::Graphics& g)
         const int minTr = std::clamp(std::min(visual_.anchorPlaylistTrack, visual_.endPlaylistTrack), 0, kVisibleTracks - 1);
         const int maxTr = std::clamp(std::max(visual_.anchorPlaylistTrack, visual_.endPlaylistTrack), 0, kVisibleTracks - 1);
         const int64_t minT = std::min(visual_.anchorPlaylistTick, visual_.endPlaylistTick);
-        const int64_t maxT = std::max(visual_.anchorPlaylistTick, visual_.endPlaylistTick) + kTicksPerBar;
+        const int64_t maxT = std::max(visual_.anchorPlaylistTick, visual_.endPlaylistTick) + std::max<int64_t>(1, playlistSnapTicks_);
 
         const float x0 = static_cast<float>(gridArea.getX()) + static_cast<float>(minT) * pxPerTick;
         const float x1 = static_cast<float>(gridArea.getX()) + static_cast<float>(maxT) * pxPerTick;
@@ -136,7 +138,7 @@ void PlaylistPane::paint(juce::Graphics& g)
     if (cursor_.playlistTrack >= 0 && cursor_.playlistTrack < kVisibleTracks)
     {
         const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(cursor_.playlistTick) * pxPerTick;
-        const float w = std::max(8.0f, static_cast<float>(kTicksPerBar) * pxPerTick);
+        const float w = std::max(8.0f, static_cast<float>(std::max<int64_t>(1, playlistSnapTicks_)) * pxPerTick);
         const float y = static_cast<float>(gridArea.getY()) + static_cast<float>(cursor_.playlistTrack) * rowH;
         g.setColour(focused_ ? theme::kCursorBorder : theme::kTextMuted);
         g.drawRect(x, y, w, rowH, focused_ ? 2.0f : 1.0f);
@@ -173,9 +175,9 @@ void PlaylistPane::mouseDown(const juce::MouseEvent& e)
 
     const int64_t visibleTicks = static_cast<int64_t>(kVisibleBars) * kTicksPerBar;
     const float relX = static_cast<float>(e.x - gridArea.getX()) / static_cast<float>(std::max(1, gridArea.getWidth()));
-    const int bar = std::clamp(static_cast<int>(std::floor(relX * static_cast<float>(kVisibleBars))), 0, kVisibleBars - 1);
-    const int64_t startTick = static_cast<int64_t>(bar) * kTicksPerBar;
-    (void)visibleTicks;
+    const int64_t rawTick = static_cast<int64_t>(std::floor(relX * static_cast<float>(visibleTicks)));
+    const int64_t snap = std::max<int64_t>(1, playlistSnapTicks_);
+    const int64_t startTick = std::clamp((rawTick / snap) * snap, int64_t{0}, std::max<int64_t>(0, visibleTicks - snap));
 
     simulateClipClick(track, startTick);
 }
@@ -190,7 +192,7 @@ void PlaylistPane::simulateClipClick(int trackIndex, int64_t startTick)
         onSyncFocus_(FocusedPane::Playlist, next);
 
     if (dispatchCommand_)
-        dispatchCommand_(cmd::TogglePlaylistClip{next.playlistTrack, next.playlistTick, kTicksPerBar, -1});
+        dispatchCommand_(cmd::TogglePlaylistClip{next.playlistTrack, next.playlistTick, std::max<int64_t>(240, playlistSnapTicks_), -1});
 }
 
 } // namespace leeos

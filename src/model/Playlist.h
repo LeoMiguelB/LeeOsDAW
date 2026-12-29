@@ -102,6 +102,7 @@ public:
 
     PlaylistYankBuffer yankRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick) const;
     int deleteRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick);
+    int resizeRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick, int64_t deltaTicks, int64_t minDuration = 240);
     int paste(const PlaylistYankBuffer& buf, int targetTrack, int64_t targetTick, int repeatCount = 1, int64_t repeatStrideTicks = 0);
 
     int64_t songEndTick() const noexcept;

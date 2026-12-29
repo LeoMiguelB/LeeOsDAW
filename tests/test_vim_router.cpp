@@ -378,3 +378,130 @@ TEST_CASE("ModalInputRouter 100k-keystroke deterministic fuzz test", "[vim][fuzz
     REQUIRE_FALSE(router.visualSelection().active);
     REQUIRE_FALSE(router.ctrlWPending());
 }
+
+TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bindings", "[vim][ergonomics]")
+{
+    // GridSnap exact tick values including triplet divisions
+    REQUIRE(gridSnapTicks(GridSnap::Bar) == 3840);
+    REQUIRE(gridSnapTicks(GridSnap::Half) == 1920);
+    REQUIRE(gridSnapTicks(GridSnap::Quarter) == 960);
+    REQUIRE(gridSnapTicks(GridSnap::Eighth) == 480);
+    REQUIRE(gridSnapTicks(GridSnap::Sixteenth) == 240);
+    REQUIRE(gridSnapTicks(GridSnap::ThirtySecond) == 120);
+    REQUIRE(gridSnapTicks(GridSnap::TripletQuarter) == 640);
+    REQUIRE(gridSnapTicks(GridSnap::TripletEighth) == 320);
+    REQUIRE(gridSnapTicks(GridSnap::None) == 15);
+    REQUIRE(gridSnapQuantizeTicks(GridSnap::None) == 0);
+    REQUIRE(parseGridSnap("1/3").value() == GridSnap::TripletQuarter);
+    REQUIRE(parseGridSnap("bar").value() == GridSnap::Bar);
+    REQUIRE(parseGridSnap("none").value() == GridSnap::None);
+    REQUIRE_FALSE(parseGridSnap("1/7").has_value());
+
+    // Ex commands: :snap, :rename, :stepview
+    {
+        auto s1 = CommandParser::parse(":snap 1/8");
+        REQUIRE(s1.ok());
+        REQUIRE(std::get<cmd::SetGridSnap>(*s1.command).snap == GridSnap::Eighth);
+        auto s2 = CommandParser::parse(":snap pl 1/2");
+        REQUIRE(s2.ok());
+        REQUIRE(std::get<cmd::SetGridSnap>(*s2.command).targetPane == 2);
+        REQUIRE(std::get<cmd::SetGridSnap>(*s2.command).snap == GridSnap::Half);
+        REQUIRE_FALSE(CommandParser::parse(":snap 1/9").ok());
+
+        auto r1 = CommandParser::parse(":rename 2 \"Sub 808\"");
+        REQUIRE(r1.ok());
+        REQUIRE(std::get<cmd::RenameChannel>(*r1.command).channel == 1);
+        REQUIRE(std::get<cmd::RenameChannel>(*r1.command).name == "Sub 808");
+        auto r2 = CommandParser::parse(":rename Snare Tight");
+        REQUIRE(r2.ok());
+        REQUIRE(std::get<cmd::RenameChannel>(*r2.command).useFocusedChannel);
+        REQUIRE(std::get<cmd::RenameChannel>(*r2.command).name == "Snare Tight");
+        REQUIRE_FALSE(CommandParser::parse(":rename").ok());
+        REQUIRE_FALSE(CommandParser::parse(":rename 99 Boom").ok());
+
+        REQUIRE(std::holds_alternative<cmd::ToggleStepView>(*CommandParser::parse(":stepview").command));
+    }
+
+    ModalInputRouter router;
+    auto ctx = makeCtx(4, 16);
+    ctx.pianoRollVisible = true;
+    ctx.playlistVisible = true;
+    ctx.browserVisible = true;
+    ctx.browserItemCount = 5;
+    ctx.gridSnapTicks = 240;
+    ctx.playlistSnapTicks = kTicksPerBar;
+    ctx.songEndTick = kTicksPerBar * 4;
+
+    // Space = TogglePlay (stop/rewind), Ctrl+Space = TogglePause
+    KeyInput spaceKey;
+    spaceKey.isSpace = true;
+    spaceKey.ch = ' ';
+    REQUIRE(std::holds_alternative<cmd::TogglePlay>(router.handleKey(spaceKey, ctx)[0]));
+    KeyInput ctrlSpace = spaceKey;
+    ctrlSpace.ctrl = true;
+    REQUIRE(std::holds_alternative<cmd::TogglePause>(router.handleKey(ctrlSpace, ctx)[0]));
+
+    // 10l still accumulates count 10; bare 0 and ^ jump to 0; $ jumps to last step 15
+    router.handleKey(KeyInput{'1'}, ctx);
+    router.handleKey(KeyInput{'0'}, ctx);
+    router.handleKey(KeyInput{'l'}, ctx);
+    REQUIRE(router.cursor().step == 10);
+
+    router.handleKey(KeyInput{'$'}, ctx);
+    REQUIRE(router.cursor().step == 15);
+    router.handleKey(KeyInput{'0'}, ctx);
+    REQUIRE(router.cursor().step == 0);
+    router.handleKey(KeyInput{'$'}, ctx);
+    REQUIRE(router.cursor().step == 15);
+    router.handleKey(KeyInput{'^'}, ctx);
+    REQUIRE(router.cursor().step == 0);
+
+    // Visual mode $ extends selection endpoint
+    router.handleKey(KeyInput{'v'}, ctx);
+    router.handleKey(KeyInput{'$'}, ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(router.visualSelection().endStep == 15);
+    router.handleKey(kEsc(), ctx);
+
+    // R prefills CommandBar with ":rename 1 "
+    KeyInput bigR;
+    bigR.ch = 'R';
+    bigR.shift = true;
+    router.handleKey(bigR, ctx);
+    REQUIRE(router.mode() == InputMode::CommandBar);
+    REQUIRE(router.commandBuffer() == "rename 1 ");
+    router.handleKey(kEsc(), ctx);
+
+    // gs and gv bindings
+    router.handleKey(KeyInput{'g'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::SetGridSnap>(router.handleKey(KeyInput{'s'}, ctx)[0]));
+    router.handleKey(KeyInput{'g'}, ctx);
+    REQUIRE(std::holds_alternative<cmd::ToggleStepView>(router.handleKey(KeyInput{'v'}, ctx)[0]));
+
+    // Ctrl-w > / < / + / - / = emit ResizePane
+    KeyInput ctrlW;
+    ctrlW.ctrl = true;
+    ctrlW.ch = 'w';
+    router.handleKey(ctrlW, ctx);
+    auto wCmds = router.handleKey(KeyInput{'>'}, ctx);
+    REQUIRE(std::get<cmd::ResizePane>(wCmds[0]).action == PaneResizeAction::Widen);
+    router.handleKey(ctrlW, ctx);
+    auto eqCmds = router.handleKey(KeyInput{'='}, ctx);
+    REQUIRE(std::get<cmd::ResizePane>(eqCmds[0]).action == PaneResizeAction::Equalize);
+
+    // Visual > in Piano Roll emits ResizePianoRollRange AND stays in Visual mode
+    router.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, ctx);
+    router.handleKey(KeyInput{'v'}, ctx);
+    router.handleKey(KeyInput{'2'}, ctx);
+    auto prResize = router.handleKey(KeyInput{'>'}, ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(std::get<cmd::ResizePianoRollRange>(prResize[0]).deltaTicks == 480);
+    router.handleKey(kEsc(), ctx);
+
+    // Visual < in Playlist emits ResizePlaylistRange AND stays in Visual mode
+    router.syncFocusAndCursor(FocusedPane::Playlist, CursorPos{0, 0, 1, 0, 60, 0, 0, 0, 0}, ctx);
+    router.handleKey(KeyInput{'v'}, ctx);
+    auto plResize = router.handleKey(KeyInput{'<'}, ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(std::get<cmd::ResizePlaylistRange>(plResize[0]).deltaTicks == -kTicksPerBar);
+}

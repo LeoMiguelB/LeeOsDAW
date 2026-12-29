@@ -186,8 +186,17 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         case AudioCommandType::SetTransportPlaying:
         {
             clock_.setPlaying(cmd.boolValue1);
+            if (!cmd.boolValue1)
+                voicePool_.allNotesOff();
             if (cmd.boolValue2)
+            {
                 clock_.reset();
+                if (auto* pl = activePlaylistPlan_.load(std::memory_order_acquire))
+                {
+                    for (auto& ac : pl->audioClips)
+                        ac.wasPlaying = false;
+                }
+            }
             break;
         }
         case AudioCommandType::SetBpm:

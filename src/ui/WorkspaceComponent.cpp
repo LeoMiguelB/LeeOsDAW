@@ -79,49 +79,33 @@ void WorkspaceComponent::resized()
     transportBar_.setBounds(area.removeFromTop(40));
     statuslineBar_.setBounds(area.removeFromBottom(28));
 
-    if (state_.browserVisible())
-    {
-        browserPane_.setVisible(true);
-        const int browserW = std::clamp(area.getWidth() / 5, 160, 260);
-        browserPane_.setBounds(area.removeFromLeft(browserW));
-    }
-    else
-    {
-        browserPane_.setVisible(false);
-    }
-
-    const int leftWidth = static_cast<int>(static_cast<float>(area.getWidth()) * 0.52f);
-    auto leftArea = area.removeFromLeft(leftWidth);
-    mixerPane_.setBounds(area);
-
+    const bool showBr = state_.browserVisible();
     const bool showPr = state_.pianoRollVisible();
     const bool showPl = state_.playlistVisible();
-    pianoRollPane_.setVisible(showPr);
-    playlistPane_.setVisible(showPl);
 
-    if (showPr && showPl)
-    {
-        const int h = leftArea.getHeight() / 3;
-        channelRackPane_.setBounds(leftArea.removeFromTop(h));
-        pianoRollPane_.setBounds(leftArea.removeFromTop(h));
-        playlistPane_.setBounds(leftArea);
-    }
-    else if (showPr)
-    {
-        const int h = leftArea.getHeight() / 2;
-        channelRackPane_.setBounds(leftArea.removeFromTop(h));
-        pianoRollPane_.setBounds(leftArea);
-    }
-    else if (showPl)
-    {
-        const int h = leftArea.getHeight() / 2;
-        channelRackPane_.setBounds(leftArea.removeFromTop(h));
-        playlistPane_.setBounds(leftArea);
-    }
-    else
-    {
-        channelRackPane_.setBounds(leftArea);
-    }
+    lastPaneRects_ = paneLayout_.computeRects(
+        area.getX(), area.getY(), area.getWidth(), area.getHeight(), showBr, showPr, showPl);
+
+    browserPane_.setVisible(showBr);
+    if (showBr)
+        browserPane_.setBounds(lastPaneRects_.browser.x, lastPaneRects_.browser.y,
+                               lastPaneRects_.browser.w, lastPaneRects_.browser.h);
+
+    channelRackPane_.setBounds(lastPaneRects_.channelRack.x, lastPaneRects_.channelRack.y,
+                               lastPaneRects_.channelRack.w, lastPaneRects_.channelRack.h);
+
+    pianoRollPane_.setVisible(showPr);
+    if (showPr)
+        pianoRollPane_.setBounds(lastPaneRects_.pianoRoll.x, lastPaneRects_.pianoRoll.y,
+                                 lastPaneRects_.pianoRoll.w, lastPaneRects_.pianoRoll.h);
+
+    playlistPane_.setVisible(showPl);
+    if (showPl)
+        playlistPane_.setBounds(lastPaneRects_.playlist.x, lastPaneRects_.playlist.y,
+                                lastPaneRects_.playlist.w, lastPaneRects_.playlist.h);
+
+    mixerPane_.setBounds(lastPaneRects_.mixer.x, lastPaneRects_.mixer.y,
+                         lastPaneRects_.mixer.w, lastPaneRects_.mixer.h);
 
     const int palW = std::min(560, std::max(300, getWidth() - 80));
     const int palH = std::min(320, std::max(180, getHeight() - 120));
@@ -132,6 +116,50 @@ void WorkspaceComponent::resized()
 void WorkspaceComponent::paint(juce::Graphics& g)
 {
     g.fillAll(theme::kBgWindow);
+
+    const auto drawHandle = [&](const LayoutRect& lr, bool vertical)
+    {
+        if (lr.empty())
+            return;
+        g.setColour(theme::kBorderUnfocused);
+        if (vertical)
+            g.fillRect(lr.x + lr.w / 2, lr.y, 1, lr.h);
+        else
+            g.fillRect(lr.x, lr.y + lr.h / 2, lr.w, 1);
+    };
+
+    drawHandle(lastPaneRects_.browserSplitter, true);
+    drawHandle(lastPaneRects_.centerMixerSplitter, true);
+    drawHandle(lastPaneRects_.rackBelowSplitter, false);
+    drawHandle(lastPaneRects_.pianoRollBelowSplitter, false);
+}
+
+void WorkspaceComponent::mouseMove(const juce::MouseEvent& event)
+{
+    const PaneSplitterId id = paneLayout_.hitTestSplitter(event.x, event.y, lastPaneRects_);
+    if (id == PaneSplitterId::BrowserRight || id == PaneSplitterId::CenterMixer)
+        setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    else if (id == PaneSplitterId::RackBelow || id == PaneSplitterId::PianoRollBelow)
+        setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    else
+        setMouseCursor(juce::MouseCursor::NormalCursor);
+}
+
+void WorkspaceComponent::mouseDown(const juce::MouseEvent& event)
+{
+    activeSplitter_ = paneLayout_.hitTestSplitter(event.x, event.y, lastPaneRects_);
+}
+
+void WorkspaceComponent::mouseDrag(const juce::MouseEvent& event)
+{
+    if (activeSplitter_ == PaneSplitterId::None)
+        return;
+    simulateSplitterDrag(activeSplitter_, event.x, event.y);
+}
+
+void WorkspaceComponent::mouseUp(const juce::MouseEvent&)
+{
+    activeSplitter_ = PaneSplitterId::None;
 }
 
 bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
@@ -165,7 +193,7 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
         input.isEnter = true;
     else if (key == juce::KeyPress::backspaceKey)
         input.isBackspace = true;
-    else if (key == juce::KeyPress::spaceKey)
+    else if (key.getKeyCode() == juce::KeyPress::spaceKey)
     {
         input.isSpace = true;
         input.ch = ' ';
@@ -243,11 +271,22 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 
 void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 {
+    if (const auto* resize = std::get_if<cmd::ResizePane>(&cmd))
+    {
+        paneLayout_.applyResize(resize->action, resize->pane, resize->count);
+        resized();
+        refreshViews();
+        return;
+    }
+
     const bool prevPr = state_.pianoRollVisible();
     const bool prevBr = state_.browserVisible();
     const bool prevPl = state_.playlistVisible();
 
     state_.applyCommand(cmd);
+
+    if (std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd))
+        router_.syncFocusAndCursor(FocusedPane::PianoRoll, router_.cursor(), makeGridContext());
 
     if (state_.pianoRollVisible() != prevPr || state_.browserVisible() != prevBr || state_.playlistVisible() != prevPl)
         resized();
@@ -266,6 +305,28 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 void WorkspaceComponent::simulateStepClick(int channel, int step)
 {
     channelRackPane_.simulateStepClick(channel, step);
+}
+
+void WorkspaceComponent::simulateMiniPreviewClick(int channel)
+{
+    channelRackPane_.simulateMiniPreviewClick(channel);
+}
+
+void WorkspaceComponent::simulateSplitterDrag(PaneSplitterId splitter, int x, int y)
+{
+    const auto area = getLocalBounds().withTrimmedTop(40).withTrimmedBottom(28);
+    paneLayout_.dragSplitter(splitter,
+                             x,
+                             y,
+                             area.getX(),
+                             area.getY(),
+                             area.getWidth(),
+                             area.getHeight(),
+                             state_.browserVisible(),
+                             state_.pianoRollVisible(),
+                             state_.playlistVisible());
+    resized();
+    repaint();
 }
 
 void WorkspaceComponent::simulateMixerFaderDrag(int stripIndex, float gainDb)
@@ -460,9 +521,16 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.pianoRollVisible = state_.pianoRollVisible();
     ctx.browserVisible = state_.browserVisible();
     ctx.playlistVisible = state_.playlistVisible();
-    ctx.gridSnapTicks = kTicksPerSixteenth;
-    ctx.playlistSnapTicks = kTicksPerBar;
+    ctx.gridSnapTicks = gridSnapTicks(state_.pianoRollSnap());
+    ctx.playlistSnapTicks = gridSnapTicks(state_.playlistSnap());
+    ctx.songEndTick = state_.playlist().songEndTick();
     ctx.browserItemCount = browserPane_.itemCount();
+    ctx.channelShowsPianoRollPreview = [this](int ch) {
+        return !state_.stepViewOverride()
+            && ch >= 0
+            && ch < state_.channelCount()
+            && !state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.empty();
+    };
     ctx.yankPianoRollNotes = [this](int ch, int64_t minT, int64_t maxT, int minN, int maxN) -> PianoRollYankBuffer {
         if (ch < 0 || ch >= state_.channelCount())
             return {};

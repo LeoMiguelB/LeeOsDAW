@@ -169,7 +169,36 @@ bool JuceAudioDeviceBackend::open(double sampleRate, int bufferSize)
 
     impl_->expectedClose.store(false, std::memory_order_release);
 
-    const juce::String initError = impl_->deviceManager.initialiseWithDefaultDevices(0, 2);
+    bool usingJack = false;
+#if defined(__linux__)
+    // Prefer JACK (pipewire-jack on PipeWire systems) before ALSA so LeeOsDAW
+    // shares audio cleanly with the desktop mixer without probing/locking raw
+    // ALSA hardware nodes exclusively.
+    for (auto* deviceType : impl_->deviceManager.getAvailableDeviceTypes())
+    {
+        if (deviceType != nullptr && deviceType->getTypeName() == "JACK")
+        {
+            deviceType->scanForDevices();
+            if (!deviceType->getDeviceNames(false).isEmpty())
+            {
+                impl_->deviceManager.setCurrentAudioDeviceType("JACK", true);
+                usingJack = true;
+            }
+            break;
+        }
+    }
+#endif
+
+    juce::String initError = impl_->deviceManager.initialiseWithDefaultDevices(0, 2);
+    if (initError.isNotEmpty() && usingJack)
+    {
+        // Fall back to default system backend (ALSA) if JACK server failed to open.
+        usingJack = false;
+        impl_->deviceManager.closeAudioDevice();
+        impl_->deviceManager.setCurrentAudioDeviceType("ALSA", true);
+        initError = impl_->deviceManager.initialiseWithDefaultDevices(0, 2);
+    }
+
     if (initError.isNotEmpty())
     {
         std::lock_guard<std::mutex> lock(impl_->statusMutex);
@@ -188,29 +217,32 @@ bool JuceAudioDeviceBackend::open(double sampleRate, int bufferSize)
         return false;
     }
 
-    juce::AudioDeviceManager::AudioDeviceSetup setup = impl_->deviceManager.getAudioDeviceSetup();
-    setup.sampleRate = sampleRate;
-    setup.bufferSize = bufferSize;
-    setup.useDefaultOutputChannels = true;
-
-    const juce::String setupError = impl_->deviceManager.setAudioDeviceSetup(setup, true);
-    if (setupError.isNotEmpty())
+    if (!usingJack)
     {
-        std::lock_guard<std::mutex> lock(impl_->statusMutex);
-        impl_->status.connected = false;
-        impl_->status.lastError = setupError.toStdString();
-        impl_->deviceManager.closeAudioDevice();
-        return false;
-    }
+        juce::AudioDeviceManager::AudioDeviceSetup setup = impl_->deviceManager.getAudioDeviceSetup();
+        setup.sampleRate = sampleRate;
+        setup.bufferSize = bufferSize;
+        setup.useDefaultOutputChannels = true;
 
-    currentDevice = impl_->deviceManager.getCurrentAudioDevice();
-    if (currentDevice == nullptr)
-    {
-        std::lock_guard<std::mutex> lock(impl_->statusMutex);
-        impl_->status.connected = false;
-        impl_->status.lastError = "Audio device failed to open after setup";
-        impl_->deviceManager.closeAudioDevice();
-        return false;
+        const juce::String setupError = impl_->deviceManager.setAudioDeviceSetup(setup, true);
+        if (setupError.isNotEmpty())
+        {
+            std::lock_guard<std::mutex> lock(impl_->statusMutex);
+            impl_->status.connected = false;
+            impl_->status.lastError = setupError.toStdString();
+            impl_->deviceManager.closeAudioDevice();
+            return false;
+        }
+
+        currentDevice = impl_->deviceManager.getCurrentAudioDevice();
+        if (currentDevice == nullptr)
+        {
+            std::lock_guard<std::mutex> lock(impl_->statusMutex);
+            impl_->status.connected = false;
+            impl_->status.lastError = "Audio device failed to open after setup";
+            impl_->deviceManager.closeAudioDevice();
+            return false;
+        }
     }
 
     std::vector<std::string> midiNames;

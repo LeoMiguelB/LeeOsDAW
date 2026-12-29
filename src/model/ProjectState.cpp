@@ -276,7 +276,12 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::ExportAudio>(cmd)
         && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd)
         && !std::holds_alternative<cmd::SetSandboxMode>(cmd)
-        && !std::holds_alternative<cmd::ReloadPlugin>(cmd);
+        && !std::holds_alternative<cmd::ReloadPlugin>(cmd)
+        && !std::holds_alternative<cmd::TogglePause>(cmd)
+        && !std::holds_alternative<cmd::SetGridSnap>(cmd)
+        && !std::holds_alternative<cmd::ResizePane>(cmd)
+        && !std::holds_alternative<cmd::ToggleStepView>(cmd)
+        && !std::holds_alternative<cmd::OpenChannelPianoRoll>(cmd);
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
@@ -630,8 +635,19 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             AudioCommand ac;
             ac.type = AudioCommandType::SetTransportPlaying;
             ac.boolValue1 = isPlaying_;
-            ac.boolValue2 = false;
+            ac.boolValue2 = !isPlaying_; // Stop rewinds to tick 0; Play starts from current tick.
             engine_.commandQueue().tryPush(ac);
+            lastStatusMessage_ = isPlaying_ ? "Playing" : "Stopped (rewound to 1:1:1)";
+        },
+        [this](const cmd::TogglePause&)
+        {
+            isPlaying_ = !isPlaying_;
+            AudioCommand ac;
+            ac.type = AudioCommandType::SetTransportPlaying;
+            ac.boolValue1 = isPlaying_;
+            ac.boolValue2 = false; // Pause preserves playhead tick for in-place resume.
+            engine_.commandQueue().tryPush(ac);
+            lastStatusMessage_ = isPlaying_ ? "Resumed" : "Paused";
         },
         [this](const cmd::FocusPane& c)
         {
@@ -1107,6 +1123,84 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::ReloadPlugin& c)
         {
             (void)reloadPlugin(c.target, c.slot, c.useFocusedTarget);
+        },
+        [this](const cmd::SetGridSnap& c)
+        {
+            const bool isPl = (c.targetPane == 2) || (c.targetPane == 0 && focusedPane_ == FocusedPane::Playlist);
+            GridSnap& slotSnap = isPl ? playlistSnap_ : pianoRollSnap_;
+            slotSnap = c.cycle ? nextGridSnap(slotSnap) : c.snap;
+            lastStatusMessage_ = std::string(isPl ? "Playlist Snap: " : "Piano Roll Snap: ") + gridSnapLabel(slotSnap);
+        },
+        [this](const cmd::RenameChannel& c)
+        {
+            const int ch = c.useFocusedChannel ? focusedCursor_.channel : c.channel;
+            if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+            {
+                lastError_ = "Invalid channel index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            std::string trimmed = c.name;
+            while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())))
+                trimmed.erase(trimmed.begin());
+            while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())))
+                trimmed.pop_back();
+            if (trimmed.empty())
+            {
+                lastError_ = "Channel name must not be empty";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            channels_[static_cast<std::size_t>(ch)].name = trimmed;
+            lastStatusMessage_ = "Renamed Ch " + std::to_string(ch + 1) + ": " + trimmed;
+        },
+        [this](const cmd::ResizePianoRollRange& c)
+        {
+            if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
+                return;
+            const int affected = channels_[static_cast<std::size_t>(c.channel)].pianoRoll.resizeRange(
+                c.minTick, c.maxTick, c.minMidiNote, c.maxMidiNote, c.deltaTicks, 1);
+            if (affected > 0)
+            {
+                rebuildAndPushNoteSchedule();
+                lastStatusMessage_ = "Resized " + std::to_string(affected) + " note(s) by "
+                    + (c.deltaTicks >= 0 ? "+" : "") + std::to_string(c.deltaTicks) + "t";
+            }
+        },
+        [this](const cmd::ResizePlaylistRange& c)
+        {
+            const int affected = playlist_.resizeRange(
+                c.minTrack, c.maxTrack, c.minTick, c.maxTick, c.deltaTicks, 240);
+            if (affected > 0)
+            {
+                rebuildAndPushPlaylistPlan();
+                lastStatusMessage_ = "Resized " + std::to_string(affected) + " clip(s) by "
+                    + (c.deltaTicks >= 0 ? "+" : "") + std::to_string(c.deltaTicks) + "t";
+            }
+        },
+        [this](const cmd::ResizePane&)
+        {
+            // Layout resizing is applied by WorkspaceComponent::paneLayout_.
+        },
+        [this](const cmd::ToggleStepView&)
+        {
+            stepViewOverride_ = !stepViewOverride_;
+            lastStatusMessage_ = stepViewOverride_
+                ? "Channel Rack: Step Grid"
+                : "Channel Rack: Auto Piano Roll Preview";
+        },
+        [this](const cmd::OpenChannelPianoRoll& c)
+        {
+            if (c.channel >= 0 && c.channel < static_cast<int>(channels_.size()))
+            {
+                focusedCursor_.channel = c.channel;
+                AudioCommand ac;
+                ac.type = AudioCommandType::SetArmedChannel;
+                ac.channelIndex = c.channel;
+                engine_.commandQueue().tryPush(ac);
+            }
+            pianoRollVisible_ = true;
+            focusedPane_ = FocusedPane::PianoRoll;
         }
     }, cmd);
 }

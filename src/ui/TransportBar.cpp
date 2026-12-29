@@ -26,32 +26,44 @@ void TransportBar::updateFromState(const ProjectState& state, const EngineTeleme
     currentBeat_ = telemetry.currentBeat.load(std::memory_order_relaxed);
     currentStep_ = telemetry.currentStep.load(std::memory_order_relaxed);
     cpuLoad_ = telemetry.cpuLoad.load(std::memory_order_relaxed);
+    snapIsPlaylist_ = (state.focusedPane() == FocusedPane::Playlist);
+    activeSnap_ = snapIsPlaylist_ ? state.playlistSnap() : state.pianoRollSnap();
     repaint();
 }
 
 juce::Rectangle<int> TransportBar::playButtonBounds() const noexcept
 {
-    return {12, 6, 76, getHeight() - 12};
+    return {10, 6, 66, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::pauseButtonBounds() const noexcept
+{
+    return {82, 6, 56, getHeight() - 12};
 }
 
 juce::Rectangle<int> TransportBar::bpmMinusBounds() const noexcept
 {
-    return {104, 6, 24, getHeight() - 12};
+    return {148, 6, 24, getHeight() - 12};
 }
 
 juce::Rectangle<int> TransportBar::bpmValueBounds() const noexcept
 {
-    return {130, 6, 86, getHeight() - 12};
+    return {174, 6, 86, getHeight() - 12};
 }
 
 juce::Rectangle<int> TransportBar::bpmPlusBounds() const noexcept
 {
-    return {218, 6, 24, getHeight() - 12};
+    return {262, 6, 24, getHeight() - 12};
 }
 
 juce::Rectangle<int> TransportBar::modeButtonBounds() const noexcept
 {
-    return {372, 6, 62, getHeight() - 12};
+    return {398, 6, 60, getHeight() - 12};
+}
+
+juce::Rectangle<int> TransportBar::snapButtonBounds() const noexcept
+{
+    return {536, 6, 92, getHeight() - 12};
 }
 
 void TransportBar::paint(juce::Graphics& g)
@@ -67,6 +79,13 @@ void TransportBar::paint(juce::Graphics& g)
     g.setColour(isPlaying_ ? theme::kBgWindow : theme::kTextPrimary);
     g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
     g.drawText(isPlaying_ ? "STOP" : "PLAY", playRect, juce::Justification::centred);
+
+    const auto pauseRect = pauseButtonBounds().toFloat();
+    g.setColour(theme::kBgControl);
+    g.fillRoundedRectangle(pauseRect, 4.0f);
+    g.setColour(theme::kCursorBorder);
+    g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+    g.drawText("PAUSE", pauseRect, juce::Justification::centred);
 
     const auto drawSmallBtn = [&](juce::Rectangle<int> r, const char* label)
     {
@@ -93,7 +112,7 @@ void TransportBar::paint(juce::Graphics& g)
         const int stepInBeat = (currentStep_ % 4) + 1;
         std::ostringstream oss;
         oss << currentBar_ << ":" << currentBeat_ << ":" << stepInBeat;
-        const juce::Rectangle<int> posRect(260, 6, 96, getHeight() - 12);
+        const juce::Rectangle<int> posRect(294, 6, 94, getHeight() - 12);
         g.setColour(theme::kBgPane);
         g.fillRoundedRectangle(posRect.toFloat(), 3.0f);
         g.setColour(theme::kStepPlayhead);
@@ -110,16 +129,24 @@ void TransportBar::paint(juce::Graphics& g)
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
         g.drawText(isSong ? "SONG" : "PAT", mRect, juce::Justification::centred);
 
-        const juce::Rectangle<int> patRect(442, 6, 70, getHeight() - 12);
+        const juce::Rectangle<int> patRect(466, 6, 62, getHeight() - 12);
         g.setColour(theme::kBgPane);
         g.fillRoundedRectangle(patRect.toFloat(), 3.0f);
         g.setColour(theme::kTextPrimary);
         g.setFont(juce::FontOptions(12.0f));
         g.drawText("Pat " + juce::String(activePatternIndex_ + 1), patRect, juce::Justification::centred);
 
+        const auto snapRect = snapButtonBounds().toFloat();
+        g.setColour(theme::kBgPane);
+        g.fillRoundedRectangle(snapRect, 3.0f);
+        g.setColour(theme::kAccent);
+        g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+        const juce::String snapPrefix = snapIsPlaylist_ ? "PL: " : "PR: ";
+        g.drawText(snapPrefix + juce::String(gridSnapLabel(activeSnap_)), snapRect, juce::Justification::centred);
+
         if (isRecording_)
         {
-            const juce::Rectangle<int> recRect(520, 6, 48, getHeight() - 12);
+            const juce::Rectangle<int> recRect(636, 6, 48, getHeight() - 12);
             g.setColour(theme::kError);
             g.fillRoundedRectangle(recRect.toFloat(), 3.0f);
             g.setColour(theme::kBgWindow);
@@ -147,6 +174,20 @@ void TransportBar::mouseDown(const juce::MouseEvent& event)
     {
         if (dispatchCommand_)
             dispatchCommand_(cmd::TogglePlay{});
+        return;
+    }
+
+    if (pauseButtonBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::TogglePause{});
+        return;
+    }
+
+    if (snapButtonBounds().contains(pos))
+    {
+        if (dispatchCommand_)
+            dispatchCommand_(cmd::SetGridSnap{GridSnap::Sixteenth, true, 0});
         return;
     }
 

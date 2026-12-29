@@ -43,6 +43,7 @@ void PianoRollPane::updateViewState(const ProjectState& state,
     cursor_ = router.cursor();
     visual_ = router.visualSelection();
     patternLength_ = std::max(1, state.patternLength());
+    gridSnapTicks_ = gridSnapTicks(state.pianoRollSnap());
     isPlaying_ = telemetry.isPlaying.load(std::memory_order_relaxed);
     playheadTick_ = static_cast<int64_t>(telemetry.playheadTick.load(std::memory_order_relaxed));
 
@@ -132,11 +133,12 @@ void PianoRollPane::paint(juce::Graphics& g)
         }
     }
 
-    // Draw vertical grid lines (16th steps, brighter on beats)
-    for (int s = 0; s <= patternLength_; ++s)
+    // Draw vertical grid lines spaced by active snap resolution (brighter on beats).
+    const int64_t lineStep = (gridSnapTicks_ >= 120) ? gridSnapTicks_ : static_cast<int64_t>(kTicksPerSixteenth);
+    for (int64_t tick = 0; tick <= totalTicks; tick += lineStep)
     {
-        const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(s * kTicksPerSixteenth) * pxPerTick;
-        g.setColour((s % 4 == 0) ? juce::Colour(0xff383e54) : juce::Colour(0xff252938));
+        const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(tick) * pxPerTick;
+        g.setColour((tick % static_cast<int64_t>(kPpqn) == 0) ? juce::Colour(0xff383e54) : juce::Colour(0xff252938));
         g.drawVerticalLine(static_cast<int>(std::round(x)),
                            static_cast<float>(gridArea.getY()),
                            static_cast<float>(gridArea.getBottom()));

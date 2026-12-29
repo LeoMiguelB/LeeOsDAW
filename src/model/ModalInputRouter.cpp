@@ -230,12 +230,20 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     if (ctrlWPending_)
     {
         ctrlWPending_ = false;
-        clearPendingCount();
+        const int count = consumeCountOrDefault(1);
         if (key.ch == 'h' || key.ch == 'j' || key.ch == 'k' || key.ch == 'l' || key.ch == 'w')
         {
             cycleFocusPane(key.ch, ctx);
             cmds.push_back(cmd::FocusPane{focusedPane_});
         }
+        else if (key.ch == '>')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::Widen, focusedPane_, count});
+        else if (key.ch == '<')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::Narrow, focusedPane_, count});
+        else if (key.ch == '+' || key.ch == '=')
+            cmds.push_back(cmd::ResizePane{key.ch == '+' ? PaneResizeAction::GrowHeight : PaneResizeAction::Equalize, focusedPane_, count});
+        else if (key.ch == '-')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::ShrinkHeight, focusedPane_, count});
         return cmds;
     }
 
@@ -268,6 +276,14 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         else if (key.ch == 'r')
         {
             cmds.push_back(cmd::ReloadPlugin{currentTarget(), cursor_.fxSlot, true});
+        }
+        else if (key.ch == 's')
+        {
+            cmds.push_back(cmd::SetGridSnap{GridSnap::Sixteenth, true, 0});
+        }
+        else if (key.ch == 'v')
+        {
+            cmds.push_back(cmd::ToggleStepView{});
         }
         else if (key.ch == 'a')
         {
@@ -304,7 +320,10 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     if (key.isSpace)
     {
         clearPendingCount();
-        cmds.push_back(cmd::TogglePlay{});
+        if (key.ctrl)
+            cmds.push_back(cmd::TogglePause{});
+        else
+            cmds.push_back(cmd::TogglePlay{});
         return cmds;
     }
 
@@ -325,6 +344,52 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             pendingCount_ = std::min(9999, pendingCount_ * 10);
             pendingCountStr_.push_back('0');
         }
+        return cmds;
+    }
+
+    const int64_t jumpSnap = std::max<int64_t>(1, ctx.gridSnapTicks);
+    const int64_t jumpPlSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
+    if (!key.ctrl && ((key.ch == '0' && pendingCount_ == 0) || key.ch == '^'))
+    {
+        clearPendingCount();
+        if (focusedPane_ == FocusedPane::ChannelRack) cursor_.step = 0;
+        else if (focusedPane_ == FocusedPane::PianoRoll) cursor_.noteTick = 0;
+        else if (focusedPane_ == FocusedPane::Playlist) cursor_.playlistTick = 0;
+        else if (focusedPane_ == FocusedPane::Mixer) cursor_.mixerStrip = 0;
+        else if (focusedPane_ == FocusedPane::Browser) cursor_.browserIndex = 0;
+        clampCursor(ctx);
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
+    if (!key.ctrl && key.ch == '$')
+    {
+        clearPendingCount();
+        if (focusedPane_ == FocusedPane::ChannelRack)
+            cursor_.step = std::max(0, ctx.patternLength - 1);
+        else if (focusedPane_ == FocusedPane::PianoRoll)
+            cursor_.noteTick = std::max<int64_t>(0, static_cast<int64_t>(std::max(1, ctx.patternLength)) * kTicksPerSixteenth - jumpSnap);
+        else if (focusedPane_ == FocusedPane::Playlist)
+        {
+            const int64_t endBase = std::max<int64_t>(ctx.songEndTick, jumpPlSnap);
+            cursor_.playlistTick = std::max<int64_t>(0, ((endBase - 1) / jumpPlSnap) * jumpPlSnap);
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+            cursor_.mixerStrip = kNumMixerInserts;
+        else if (focusedPane_ == FocusedPane::Browser)
+            cursor_.browserIndex = std::max(0, ctx.browserItemCount - 1);
+        clampCursor(ctx);
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
+
+    if (!key.ctrl && (key.ch == 'R' || (key.shift && key.ch == 'r')) &&
+        (focusedPane_ == FocusedPane::ChannelRack || focusedPane_ == FocusedPane::PianoRoll))
+    {
+        clearPendingCount();
+        mode_ = InputMode::CommandBar;
+        commandBuffer_ = "rename " + std::to_string(cursor_.channel + 1) + " ";
         return cmds;
     }
 
@@ -391,7 +456,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     }
 
     const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
-    const int64_t plSnap = std::max<int64_t>(240, ctx.playlistSnapTicks);
+    const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
 
     // Motions
     if (key.ch == 'h' || key.ch == 'l')
@@ -556,7 +621,16 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         clearPendingCount();
         if (focusedPane_ == FocusedPane::ChannelRack)
         {
-            cmds.push_back(cmd::ToggleStep{cursor_.channel, cursor_.step});
+            if (ctx.channelShowsPianoRollPreview && ctx.channelShowsPianoRollPreview(cursor_.channel))
+            {
+                focusedPane_ = FocusedPane::PianoRoll;
+                cmds.push_back(cmd::OpenChannelPianoRoll{cursor_.channel});
+                cmds.push_back(cmd::FocusPane{FocusedPane::PianoRoll});
+            }
+            else
+            {
+                cmds.push_back(cmd::ToggleStep{cursor_.channel, cursor_.step});
+            }
         }
         return cmds;
     }
@@ -716,12 +790,20 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     if (ctrlWPending_)
     {
         ctrlWPending_ = false;
-        clearPendingCount();
+        const int count = consumeCountOrDefault(1);
         if (key.ch == 'h' || key.ch == 'j' || key.ch == 'k' || key.ch == 'l' || key.ch == 'w')
         {
             cycleFocusPane(key.ch, ctx);
             cmds.push_back(cmd::FocusPane{focusedPane_});
         }
+        else if (key.ch == '>')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::Widen, focusedPane_, count});
+        else if (key.ch == '<')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::Narrow, focusedPane_, count});
+        else if (key.ch == '+' || key.ch == '=')
+            cmds.push_back(cmd::ResizePane{key.ch == '+' ? PaneResizeAction::GrowHeight : PaneResizeAction::Equalize, focusedPane_, count});
+        else if (key.ch == '-')
+            cmds.push_back(cmd::ResizePane{PaneResizeAction::ShrinkHeight, focusedPane_, count});
         return cmds;
     }
 
@@ -734,7 +816,10 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     if (key.isSpace)
     {
         clearPendingCount();
-        cmds.push_back(cmd::TogglePlay{});
+        if (key.ctrl)
+            cmds.push_back(cmd::TogglePause{});
+        else
+            cmds.push_back(cmd::TogglePlay{});
         return cmds;
     }
 
@@ -758,7 +843,67 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     }
 
     const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
-    const int64_t plSnap = std::max<int64_t>(240, ctx.playlistSnapTicks);
+    const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
+
+    if (!key.ctrl && ((key.ch == '0' && pendingCount_ == 0) || key.ch == '^'))
+    {
+        clearPendingCount();
+        if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            cursor_.step = 0;
+            clampCursor(ctx);
+            visual_.endStep = cursor_.step;
+        }
+        else if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.noteTick = 0;
+            clampCursor(ctx);
+            visual_.endTick = cursor_.noteTick;
+        }
+        else if (focusedPane_ == FocusedPane::Playlist)
+        {
+            cursor_.playlistTick = 0;
+            clampCursor(ctx);
+            visual_.endPlaylistTick = cursor_.playlistTick;
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+            cursor_.mixerStrip = 0;
+        else if (focusedPane_ == FocusedPane::Browser)
+            cursor_.browserIndex = 0;
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
+    if (!key.ctrl && key.ch == '$')
+    {
+        clearPendingCount();
+        if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            cursor_.step = std::max(0, ctx.patternLength - 1);
+            clampCursor(ctx);
+            visual_.endStep = cursor_.step;
+        }
+        else if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.noteTick = std::max<int64_t>(0, static_cast<int64_t>(std::max(1, ctx.patternLength)) * kTicksPerSixteenth - snap);
+            clampCursor(ctx);
+            visual_.endTick = cursor_.noteTick;
+        }
+        else if (focusedPane_ == FocusedPane::Playlist)
+        {
+            const int64_t endBase = std::max<int64_t>(ctx.songEndTick, plSnap);
+            cursor_.playlistTick = std::max<int64_t>(0, ((endBase - 1) / plSnap) * plSnap);
+            clampCursor(ctx);
+            visual_.endPlaylistTick = cursor_.playlistTick;
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+            cursor_.mixerStrip = kNumMixerInserts;
+        else if (focusedPane_ == FocusedPane::Browser)
+            cursor_.browserIndex = std::max(0, ctx.browserItemCount - 1);
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
 
     // Playlist Visual Block
     if (focusedPane_ == FocusedPane::Playlist)
@@ -797,6 +942,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
             cmds.push_back(cmd::DeletePlaylistRange{minTr, maxTr, minT, maxT});
             visual_.active = false;
             mode_ = InputMode::Normal;
+            return cmds;
+        }
+        if (key.ch == '>' || key.ch == '<')
+        {
+            const int count = consumeCountOrDefault(1);
+            const int64_t delta = (key.ch == '>' ? 1 : -1) * static_cast<int64_t>(count) * plSnap;
+            cmds.push_back(cmd::ResizePlaylistRange{minTr, maxTr, minT, maxT, delta});
             return cmds;
         }
         clearPendingCount();
@@ -868,6 +1020,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
             mode_ = InputMode::Normal;
             return cmds;
         }
+        if (key.ch == '>' || key.ch == '<')
+        {
+            const int count = consumeCountOrDefault(1);
+            const int64_t delta = (key.ch == '>' ? 1 : -1) * static_cast<int64_t>(count) * snap;
+            cmds.push_back(cmd::ResizePianoRollRange{cursor_.channel, minT, maxT, minN, maxN, delta});
+            return cmds;
+        }
 
         clearPendingCount();
         return cmds;
@@ -932,7 +1091,10 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
     std::vector<ProjectCommand> cmds;
     if (key.isSpace && !key.isKeyUp)
     {
-        cmds.push_back(cmd::TogglePlay{});
+        if (key.ctrl)
+            cmds.push_back(cmd::TogglePause{});
+        else
+            cmds.push_back(cmd::TogglePlay{});
         return cmds;
     }
 

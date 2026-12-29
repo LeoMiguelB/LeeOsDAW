@@ -50,6 +50,7 @@ private:
     bool isPlaying_ = false;
     int64_t playheadTick_ = 0;
     int64_t songLengthTicks_ = kTicksPerBar * 4;
+    int64_t playlistSnapTicks_ = kTicksPerBar;
     std::vector<PlaylistClip> clips_;
 };
 

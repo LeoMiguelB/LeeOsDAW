@@ -22,7 +22,9 @@ struct GridContext
     bool playlistVisible = false;
     int64_t gridSnapTicks = 240; // 1/16th note at 960 PPQN
     int64_t playlistSnapTicks = kTicksPerBar;
+    int64_t songEndTick = kTicksPerBar;
     int browserItemCount = 0;
+    std::function<bool(int ch)> channelShowsPianoRollPreview;
     std::function<PianoRollYankBuffer(int ch, int64_t minTick, int64_t maxTick, int minNote, int maxNote)> yankPianoRollNotes;
     std::function<PlaylistYankBuffer(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick)> yankPlaylistClips;
 };

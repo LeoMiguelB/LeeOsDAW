@@ -101,6 +101,7 @@ add_library(leeos_engine STATIC
     src/model/FuzzyPalette.cpp
     src/model/UndoStack.cpp
     src/model/ProjectSerializer.cpp
+    src/model/PaneLayout.cpp
 )
 
 target_include_directories(leeos_engine
@@ -141,6 +142,8 @@ target_link_libraries(leeos_device
 
 target_compile_definitions(leeos_device
     PUBLIC
+        $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
+        $<$<PLATFORM_ID:Linux>:JUCE_ALSA=1>
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0

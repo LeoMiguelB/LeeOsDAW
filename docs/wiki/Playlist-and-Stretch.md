@@ -73,10 +73,13 @@ Press **`ga`** in `NORMAL` mode (or run `:playlist`) to toggle and focus the doc
 
 ### Playlist `VISUAL` Mode Operators
 
-Press `v` in the Playlist to anchor a selection, expand it with `[count]h/l/j/k`, then:
+Press `v` in the Playlist to anchor a selection, expand it with `[count]h/l/j/k` (or `0`/`^`/`$`), then:
+- **`[count]>` / `[count]<`** — **Prolong / shorten** all highlighted clips by `±count * playlistSnap` ticks (stays in `VISUAL` mode; undoable).
 - **`y`** — **Yank (copy)** all clips in the selected track/bar region -> returns to `NORMAL` mode.
 - **`d` or `x`** — **Delete** all clips in the selected region -> returns to `NORMAL` mode.
 - Move to a new bar/track and press **`p`** (or **`3p`**) to paste!
+
+> **Grid Snap:** Playlist snap defaults to **`bar`** (`3840` ticks) independently of the Piano Roll. Run `:snap pl <val>` (e.g. `:snap pl 1/2`) or press **`gs`** while the Playlist is focused to cycle snap resolutions.
 
 ---
 

@@ -58,6 +58,9 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `Ctrl-w l` | Move focus right to the next visible pane |
 | `Ctrl-w j` | Focus **Piano Roll** (when visible) |
 | `Ctrl-w k` | Focus **Channel Rack** |
+| `Ctrl-w <` / `>` | Narrow / widen focused pane (or drag mouse splitter) |
+| `Ctrl-w -` / `+` | Shrink / grow height of focused center-stack pane |
+| `Ctrl-w =` | Equalize all pane split ratios to balanced defaults |
 
 ### Global `g` Prefix, Transport & History Shortcuts (`NORMAL` Mode)
 
@@ -68,6 +71,11 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `ga` | Toggle and focus the docked **Playlist** (Arrangement) pane |
 | `go` | Open the pop-out native **Plugin Editor GUI** (worker-owned floating window when sandboxed; `Ctrl-Esc`/close returns focus) |
 | `gr` | **Reload** a crashed or active sandboxed plugin on the focused Channel Rack channel or Mixer FX slot from cached state |
+| `gs` | Cycle timeline **Grid Snap** (`bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none`) on the active pane |
+| `gv` | Toggle **Channel Rack** Piano Roll mini-preview vs. raw step-button grid (`:stepview`) |
+| `R` (`Shift+r`) | Prefill `:rename <ch> ` in the Command Bar for the focused channel |
+| `0` / `^` | Jump to **start** of row/timeline/strip/list (`0` extends count if a count is active) |
+| `$` | Jump to **end** of row/timeline/strip/list (also extends selection in `VISUAL` mode) |
 | `Ctrl-t` | Toggle transport mode between **Pattern (`PAT`)** and **Song (`SONG`)** |
 | `u` | **Undo** last editing command (up to 128 history steps) |
 | `Ctrl-r` | **Redo** undone command |
@@ -95,7 +103,8 @@ Examples:
 ### Transport & Mode Entry
 | Key | Action |
 | :--- | :--- |
-| `Space` | Play / Stop transport |
+| `Space` | Play / **Stop & rewind** to `1:1:1` (sends All Notes Off, matching FL Studio) |
+| `Ctrl+Space` | Play / **Pause in place** (holds playhead tick for resume; sends All Notes Off) |
 | `Ctrl-t` | Toggle **Pattern (`PAT`)** ↔ **Song (`SONG`)** transport mode |
 | `i` | Enter **`INSERT`** mode |
 | `P` (`Shift+p`) | Enter **`PLAY`** mode |
@@ -109,7 +118,7 @@ Examples:
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | `h` / `l` | Move left / right across steps | Move left / right by grid snap (`240` ticks default) | Move left / right by Playlist snap (`1 bar` = `3840` ticks default) | Select previous / next strip (`M`, `1`..`16`) | *(no-op)* | Yes |
 | `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Move down / up across Playlist tracks (`1..16`) | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
-| `Enter` | Toggle step at cursor | Insert / delete note at cursor | Place / remove clip of active Pattern at cursor | *(no-op)* | *(no-op)* | No |
+| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Insert / delete note at cursor | Place / remove clip of active Pattern at cursor | *(no-op)* | *(no-op)* | No |
 | `x` | Clear step at cursor | Delete note at cursor | Delete clip at cursor | *(no-op)* | *(no-op)* | No |
 | `p` | Paste yanked step block | Paste yanked Piano Roll notes | Paste yanked Playlist clips | *(no-op)* | *(no-op)* | Yes |
 | `S` (`Shift+s`) | *(no-op)* | Toggle FL-style **Slide** flag on note at cursor | **Slice** clip at cursor position into two clips | *(no-op)* | *(no-op)* | No |
@@ -143,6 +152,8 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 | Key | In **Channel Rack** | In **Piano Roll** | In **Playlist** |
 | :--- | :--- | :--- | :--- |
 | `[count]h` / `l` / `j` / `k` | Expand/shrink rectangular step selection | Expand/shrink time & pitch note selection | Expand/shrink track & timeline clip selection |
+| `0` / `^` / `$` | Extend selection to start / end of row | Extend selection to start / end of pattern | Extend selection to start / end of song |
+| `[count]<` / `>` | *(no-op)* | **Shorten / prolong** all highlighted notes (stays in `VISUAL`) | **Shorten / prolong** all highlighted clips (stays in `VISUAL`) |
 | `y` | **Yank (copy)** selected steps -> `NORMAL` | **Yank (copy)** selected notes -> `NORMAL` | **Yank (copy)** selected clips -> `NORMAL` |
 | `d` or `x` | **Clear** all selected steps -> `NORMAL` | **Delete** all selected notes -> `NORMAL` | **Delete** all selected clips -> `NORMAL` |
 | `K` / `J` (`Shift+k/j`) | *(no-op)* | **Transpose** selection `+1` / `-1` semitone -> `NORMAL` | *(no-op)* |

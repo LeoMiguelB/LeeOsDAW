@@ -5,6 +5,7 @@
 #include "engine/OutOfProcessPluginNode.h"
 #include "engine/SampleLoader.h"
 #include "engine/TestPluginNode.h"
+#include "model/PaneLayout.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectState.h"
 #include "ui/WorkspaceComponent.h"
@@ -369,6 +370,103 @@ TEST_CASE("Sandbox UI: CRASHED badges, :sandbox, :reload, gr, and external Edito
     REQUIRE(workspace.keyPressed(juce::KeyPress('r', juce::ModifierKeys{}, 'r')));
     REQUIRE(fxRes.plugin->healthState() == leeos::PluginHealthState::Healthy);
     REQUIRE(state.lastError().empty());
+
+    engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("PaneLayout clamping, splitter hit-testing, drag resize, and equalize", "[ui][layout]")
+{
+    leeos::PaneLayout layout;
+    const auto r0 = layout.computeRects(0, 40, 1280, 652, true, true, true);
+    REQUIRE_FALSE(r0.browser.empty());
+    REQUIRE_FALSE(r0.channelRack.empty());
+    REQUIRE_FALSE(r0.pianoRoll.empty());
+    REQUIRE_FALSE(r0.playlist.empty());
+    REQUIRE_FALSE(r0.mixer.empty());
+
+    // Hit-test vertical center/mixer splitter
+    REQUIRE(layout.hitTestSplitter(r0.centerMixerSplitter.x + 2, r0.centerMixerSplitter.y + 10, r0) ==
+            leeos::PaneSplitterId::CenterMixer);
+
+    // Drag beyond extreme right clamps cleanly
+    layout.dragSplitter(leeos::PaneSplitterId::CenterMixer, 5000, 100, 0, 40, 1280, 652, true, true, true);
+    REQUIRE(layout.leftRatio() <= leeos::PaneLayout::kMaxLeftRatio);
+
+    layout.applyResize(leeos::PaneResizeAction::GrowHeight, leeos::FocusedPane::PianoRoll, 2);
+    REQUIRE(layout.pianoRollWeight() > 1.0f);
+
+    layout.applyResize(leeos::PaneResizeAction::Equalize, leeos::FocusedPane::ChannelRack, 1);
+    REQUIRE(layout.leftRatio() == leeos::PaneLayout::kDefaultLeftRatio);
+    REQUIRE(layout.pianoRollWeight() == 1.0f);
+    REQUIRE(layout.rackWeight() == 1.0f);
+    REQUIRE(layout.playlistWeight() == 1.0f);
+}
+
+TEST_CASE("FL workflow & Vim ergonomics UI smoke: Ctrl+Space, :snap, :rename, resize, PR mini-preview, gv",
+          "[ui][ergonomics][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Ctrl+Space pauses/resumes; Space stops and rewinds
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey, juce::ModifierKeys::ctrlModifier, ' ')));
+    REQUIRE(state.isPlaying());
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey, juce::ModifierKeys::ctrlModifier, ' ')));
+    REQUIRE_FALSE(state.isPlaying());
+
+    // :snap 1/8 updates Piano Roll snap and renders on Transport Bar
+    for (char c : std::string(":snap 1/8"))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(state.pianoRollSnap() == leeos::GridSnap::Eighth);
+
+    // R prefill + rename channel 1
+    REQUIRE(workspace.keyPressed(juce::KeyPress('R', juce::ModifierKeys::shiftModifier, 'R')));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::CommandBar);
+    for (char c : std::string("Lead"))
+        REQUIRE(workspace.keyPressed(juce::KeyPress(c, juce::ModifierKeys{}, static_cast<juce::juce_wchar>(c))));
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(state.channels()[0].name == "Lead");
+
+    // Keyboard resize & splitter drag
+    const float initialRatio = workspace.paneLayout().leftRatio();
+    REQUIRE(workspace.keyPressed(juce::KeyPress('w', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('>', juce::ModifierKeys::shiftModifier, '>')));
+    REQUIRE(workspace.paneLayout().leftRatio() > initialRatio);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('w', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('=', juce::ModifierKeys{}, '=')));
+    REQUIRE(workspace.paneLayout().leftRatio() == leeos::PaneLayout::kDefaultLeftRatio);
+    workspace.simulateSplitterDrag(leeos::PaneSplitterId::CenterMixer, 820, 200);
+    REQUIRE(workspace.paneLayout().leftRatio() > leeos::PaneLayout::kDefaultLeftRatio);
+
+    // Add Piano Roll note to Ch 0 -> renders mini-preview on Channel Rack; click opens & focuses Piano Roll
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 0, 60, 480, 0.9f});
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 480, 67, 240, 0.8f});
+    workspace.refreshViews();
+
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+
+    workspace.simulateMiniPreviewClick(0);
+    REQUIRE(state.pianoRollVisible());
+    REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::PianoRoll);
+
+    // gv toggles step-view override
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('v', juce::ModifierKeys{}, 'v')));
+    REQUIRE(state.stepViewOverride());
 
     engine.clearActivePlanForTeardown();
 }

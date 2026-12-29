@@ -166,6 +166,26 @@ int PlaylistModel::deleteRange(int minTrack, int maxTrack, int64_t minTick, int6
     return static_cast<int>(before - clips_.size());
 }
 
+int PlaylistModel::resizeRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick, int64_t deltaTicks, int64_t minDuration)
+{
+    const int loT = std::min(minTrack, maxTrack);
+    const int hiT = std::max(minTrack, maxTrack);
+    const int64_t loTick = std::min(minTick, maxTick);
+    const int64_t hiTick = std::max(minTick, maxTick);
+    const int64_t clampedMin = std::max<int64_t>(240, minDuration);
+
+    int affected = 0;
+    for (auto& c : clips_)
+    {
+        if (c.trackIndex >= loT && c.trackIndex <= hiT && c.startTick >= loTick && c.startTick <= hiTick)
+        {
+            c.durationTicks = std::max<int64_t>(clampedMin, c.durationTicks + deltaTicks);
+            ++affected;
+        }
+    }
+    return affected;
+}
+
 int PlaylistModel::paste(const PlaylistYankBuffer& buf, int targetTrack, int64_t targetTick, int repeatCount, int64_t repeatStrideTicks)
 {
     if (buf.clips.empty())

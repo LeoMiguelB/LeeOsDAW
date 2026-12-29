@@ -6,6 +6,7 @@
 #include "engine/TestPluginNode.h"
 #include "model/ProjectState.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -320,4 +321,75 @@ TEST_CASE("ProjectState sandbox policy, crash health polling, and state-cached r
     REQUIRE(oop->healthState() == leeos::PluginHealthState::Healthy);
     REQUIRE(mocks.size() == 2u);
     REQUIRE(mocks[1]->storedState(0u) == std::vector<uint8_t>({11u, 22u, 33u}));
+}
+
+TEST_CASE("ProjectState FL transport stop-rewind vs pause, rename undo/save, snap, and stepview",
+          "[model][state][ergonomics]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    std::vector<float> outL(512, 0.0f), outR(512, 0.0f);
+
+    // Start playback, advance, Pause preserves tick, Resume continues, Stop rewinds to 0 / 1:1:1.
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    REQUIRE(state.isPlaying());
+    for (int i = 0; i < 10; ++i)
+        engine.processBlock(outL.data(), outR.data(), 512);
+    const double midTick = engine.telemetry().playheadTick.load(std::memory_order_relaxed);
+    REQUIRE(midTick > 0.0);
+
+    state.applyCommand(leeos::cmd::TogglePause{});
+    REQUIRE_FALSE(state.isPlaying());
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(engine.telemetry().playheadTick.load(std::memory_order_relaxed) == Catch::Approx(midTick).margin(1e-3));
+
+    state.applyCommand(leeos::cmd::TogglePause{});
+    REQUIRE(state.isPlaying());
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(engine.telemetry().playheadTick.load(std::memory_order_relaxed) > midTick);
+
+    state.applyCommand(leeos::cmd::TogglePlay{}); // Stop rewinds to tick 0
+    REQUIRE_FALSE(state.isPlaying());
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(engine.telemetry().playheadTick.load(std::memory_order_relaxed) == 0.0);
+    REQUIRE(engine.telemetry().currentBar.load(std::memory_order_relaxed) == 1);
+    REQUIRE(engine.telemetry().currentBeat.load(std::memory_order_relaxed) == 1);
+    REQUIRE(engine.telemetry().currentStep.load(std::memory_order_relaxed) == 0);
+
+    // Channel rename + undo/redo + empty rejection + .leeos v2 persistence.
+    const std::string origName = state.channels()[0].name;
+    state.applyCommand(leeos::cmd::RenameChannel{0, "   ", false});
+    REQUIRE_FALSE(state.lastError().empty());
+    REQUIRE(state.channels()[0].name == origName);
+
+    state.applyCommand(leeos::cmd::RenameChannel{0, "Punch Kick", false});
+    REQUIRE(state.lastError().empty());
+    REQUIRE(state.channels()[0].name == "Punch Kick");
+
+    const auto tmpProj = std::filesystem::temp_directory_path() / "leeos_rename_test.leeos";
+    REQUIRE(state.saveToFile(tmpProj.string()).ok);
+    REQUIRE(state.undo());
+    REQUIRE(state.channels()[0].name == origName);
+    REQUIRE(state.redo());
+    REQUIRE(state.channels()[0].name == "Punch Kick");
+
+    REQUIRE(state.loadFromFile(tmpProj.string()).ok());
+    REQUIRE(state.channels()[0].name == "Punch Kick");
+    std::error_code ec;
+    std::filesystem::remove(tmpProj, ec);
+
+    // GridSnap independent PR vs PL + cycling + stepViewOverride.
+    REQUIRE(state.pianoRollSnap() == leeos::GridSnap::Sixteenth);
+    REQUIRE(state.playlistSnap() == leeos::GridSnap::Bar);
+    state.applyCommand(leeos::cmd::SetGridSnap{leeos::GridSnap::TripletQuarter, false, 1});
+    REQUIRE(state.pianoRollSnap() == leeos::GridSnap::TripletQuarter);
+    state.applyCommand(leeos::cmd::SetGridSnap{leeos::GridSnap::Half, false, 2});
+    REQUIRE(state.playlistSnap() == leeos::GridSnap::Half);
+
+    REQUIRE_FALSE(state.stepViewOverride());
+    state.applyCommand(leeos::cmd::ToggleStepView{});
+    REQUIRE(state.stepViewOverride());
 }

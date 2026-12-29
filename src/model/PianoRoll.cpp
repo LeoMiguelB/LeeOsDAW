@@ -282,6 +282,28 @@ int PianoRollClip::quantizeRange(int64_t minTick,
     return affected;
 }
 
+int PianoRollClip::resizeRange(int64_t minTick,
+                               int64_t maxTick,
+                               int minPitch,
+                               int maxPitch,
+                               int64_t deltaTicks,
+                               int64_t minDuration)
+{
+    normalizeBounds(minTick, maxTick, minPitch, maxPitch);
+    const int64_t clampedMin = std::max<int64_t>(1, minDuration);
+
+    int affected = 0;
+    for (auto& note : notes_)
+    {
+        if (noteInRect(note, minTick, maxTick, minPitch, maxPitch))
+        {
+            note.durationTicks = std::max<int64_t>(clampedMin, note.durationTicks + deltaTicks);
+            ++affected;
+        }
+    }
+    return affected;
+}
+
 void PianoRollClip::setNotes(std::vector<PianoRollNote> notes)
 {
     uint32_t maxId = 0;

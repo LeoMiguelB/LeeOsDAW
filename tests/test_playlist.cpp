@@ -94,3 +94,33 @@ TEST_CASE("compilePlaylistPlan flattens multi-pattern clips and evaluates automa
     REQUIRE(compiled->automationLanes[0].evaluateAt(kTicksPerBar) == Catch::Approx(0.5f));
     REQUIRE(compiled->automationLanes[0].evaluateAt(kTicksPerBar * 2) == Catch::Approx(1.0f));
 }
+
+TEST_CASE("PlaylistModel resizeRange prolongs and shrinks highlighted clips with 240-tick min clamp", "[playlist][visual]")
+{
+    PlaylistModel pl;
+    PlaylistClip c0;
+    c0.trackIndex = 0;
+    c0.startTick = 0;
+    c0.durationTicks = kTicksPerBar;
+    PlaylistClip c1;
+    c1.trackIndex = 1;
+    c1.startTick = kTicksPerBar;
+    c1.durationTicks = kTicksPerBar;
+    PlaylistClip cOut;
+    cOut.trackIndex = 3;
+    cOut.startTick = 0;
+    cOut.durationTicks = kTicksPerBar;
+
+    const auto id0 = pl.addClip(c0);
+    const auto id1 = pl.addClip(c1);
+    const auto idOut = pl.addClip(cOut);
+
+    REQUIRE(pl.resizeRange(0, 1, 0, kTicksPerBar, kTicksPerBar) == 2);
+    REQUIRE(pl.findClipById(id0)->durationTicks == kTicksPerBar * 2);
+    REQUIRE(pl.findClipById(id1)->durationTicks == kTicksPerBar * 2);
+    REQUIRE(pl.findClipById(idOut)->durationTicks == kTicksPerBar);
+
+    REQUIRE(pl.resizeRange(0, 1, 0, kTicksPerBar, -999999) == 2);
+    REQUIRE(pl.findClipById(id0)->durationTicks == 240);
+    REQUIRE(pl.findClipById(id1)->durationTicks == 240);
+}

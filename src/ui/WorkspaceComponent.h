@@ -3,6 +3,7 @@
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
 #include "model/ModalInputRouter.h"
+#include "model/PaneLayout.h"
 #include "model/PluginCatalog.h"
 #include "model/ProjectCommand.h"
 #include "model/ProjectState.h"
@@ -37,11 +38,17 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    void mouseMove(const juce::MouseEvent& event) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+    void mouseUp(const juce::MouseEvent& event) override;
 
     void handleKeyInput(const KeyInput& key);
     void dispatchCommand(const ProjectCommand& cmd);
 
     void simulateStepClick(int channel, int step);
+    void simulateMiniPreviewClick(int channel);
+    void simulateSplitterDrag(PaneSplitterId splitter, int x, int y);
     void simulateMixerFaderDrag(int stripIndex, float gainDb);
     void simulatePianoRollClick(int64_t tick, int midiNote);
     void simulatePlaylistClick(int trackIndex, int64_t startTick);
@@ -55,6 +62,7 @@ public:
     const ProjectState& state() const noexcept { return state_; }
     const AudioEngine& engine() const noexcept { return engine_; }
     const FuzzyPaletteOverlay& fuzzyPalette() const noexcept { return fuzzyPalette_; }
+    const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
 
 private:
     void timerCallback() override;
@@ -83,6 +91,9 @@ private:
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
+    PaneLayout paneLayout_;
+    WorkspacePaneRects lastPaneRects_{};
+    PaneSplitterId activeSplitter_ = PaneSplitterId::None;
 };
 
 } // namespace leeos

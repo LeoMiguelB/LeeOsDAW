@@ -28,6 +28,9 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Select Pattern** | `:pat <idx> [name]` | `idx`: `1..64`; optional pattern name |
 | **Transport Mode** | `:mode <pat\|song>` | `pat` / `pattern` or `song` / `playlist` |
 | **Add Channel** | `:add [name]` | Up to `32` total channels |
+| **Rename Channel** | `:rename [ch] <name>` | `ch`: `1..32` (defaults to focused channel); non-empty, undoable |
+| **Grid Snap** | `:snap [pr\|pl] <val>` | `bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none` |
+| **Toggle Step View** | `:stepview` | Toggle Channel Rack auto PR mini-preview vs. raw step grid (`gv`) |
 | **Load Sample** | `:load <ch> <path>` | `ch`: `1..32`; WAV, AIFF, FLAC, OGG |
 | **Cut Self** | `:cutself <ch> [mode]` | `ch`: `1..32`; `mode`: `on`, `off`, or `toggle` (default) |
 
@@ -226,6 +229,44 @@ Appends a new channel to the Channel Rack (up to 32 channels). If you omit the n
 :add Open Hat
 :add "Lead Synth"
 ```
+
+---
+
+### `:rename` — Rename an Existing Channel
+```text
+:rename [ch 1..32] <name>
+```
+Renames the specified 1-based channel (or the focused channel if omitted). Undoable (`u` / `Ctrl-r`) and persisted in `.leeos` v2 JSON. Normal-mode **`R`** opens the Command Bar prefilled with `:rename <ch> `.
+
+**Examples:**
+```text
+:rename 1 "Punch Kick"
+:rename Sub 808
+```
+
+---
+
+### `:snap` — Configure Timeline Grid Snap
+```text
+:snap [pr | pl] <bar | 1/2 | 1/4 | 1/8 | 1/16 | 1/32 | 1/3 | 1/6 | none>
+```
+Sets the grid snap resolution for **Piano Roll** (`pr`, default `1/16` = `240` ticks) or **Playlist** (`pl`, default `bar` = `3840` ticks). Omit `pr|pl` to update the currently focused timeline pane. `gs` cycles snap in `NORMAL` mode.
+
+**Examples:**
+```text
+:snap 1/8
+:snap pr 1/3
+:snap pl 1/2
+:snap none
+```
+
+---
+
+### `:stepview` — Toggle Channel Rack Step Grid vs. Piano Roll Mini-Preview
+```text
+:stepview
+```
+Toggles between FL-style automatic Piano Roll mini-previews on channels containing Piano Roll notes (default) and the raw discrete step-button grid. Equivalent to **`gv`** in `NORMAL` mode.
 
 ---
 

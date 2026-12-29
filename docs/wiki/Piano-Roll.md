@@ -11,17 +11,26 @@ When you want to move beyond 16th-note drum hits into **chords, melodies, hi-hat
 
 ### How the Piano Roll Interacts with the Step Grid
 - If a channel's Piano Roll is **empty**, the channel plays from its **Channel Rack step grid** as usual.
-- As soon as you add one or more notes to a channel's Piano Roll, that channel automatically switches to playing its **960 PPQN Piano Roll clip** (while all other channels continue using their step grids seamlessly).
+- As soon as you add one or more notes to a channel's Piano Roll, that channel automatically switches to playing its **960 PPQN Piano Roll clip** and its Channel Rack row renders an **FL-style Piano Roll mini-preview** (pitch-scaled bars + live playhead line).
+- Clicking the mini-preview or pressing **`Enter`** on that row opens and focuses its Piano Roll. Press **`gv`** (or run `:stepview`) to toggle back to raw step buttons.
 
 ---
 
-## Timing & Grid Snap
+## Timing & Grid Snap (`:snap` / `gs`)
 
-LeeOsDAW runs an exact integer-sample transport at **960 PPQN** (960 ticks per quarter note):
-- **1/16th note (default grid snap):** `240` ticks
-- **1/8th note:** `480` ticks
-- **1/4 note (1 beat):** `960` ticks
-- **1 bar (16 steps):** `3840` ticks
+LeeOsDAW runs an exact integer-sample transport at **960 PPQN** (960 ticks per quarter note). Use **`:snap <val>`** or press **`gs`** to cycle snap resolution (shown in the Transport Bar):
+
+| Snap | Ticks | Notes |
+| :--- | :---: | :--- |
+| `bar` | `3840` | Full 4/4 bar (Playlist default) |
+| `1/2` | `1920` | Half note |
+| `1/4` | `960` | Quarter note (1 beat) |
+| `1/8` | `480` | Eighth note |
+| `1/16` | `240` | Sixteenth note (Piano Roll default) |
+| `1/32` | `120` | Thirty-second note |
+| `1/3` | `640` | Quarter-note triplet |
+| `1/6` | `320` | Eighth-note triplet |
+| `none` | `15` micro-step | Free movement / unquantized placement |
 
 Every note stores:
 - **Start tick** (`>= 0`) and **Duration** in ticks (`>= 1`, default `240`)
@@ -57,7 +66,8 @@ Press **`i`** inside the Piano Roll to enter `INSERT` mode:
 
 ### `VISUAL` Mode (Chords, Transpose & Quantize)
 Press **`v`** inside the Piano Roll to anchor a time/pitch selection box:
-- **`[count]h/l/j/k`:** Expand or shrink the selection across ticks and pitches.
+- **`[count]h/l/j/k`:** Expand or shrink the selection across ticks and pitches (`0`/`^`/`$` jumps to pattern start/end).
+- **`[count]>` / `[count]<`:** **Prolong or shorten** all highlighted notes by `±count * snap` ticks (stays in `VISUAL` mode for iterative tweaking; undoable).
 - **`y`:** Yank (copy) all notes inside the selection and return to `NORMAL`.
 - **`d` or `x`:** Delete all notes inside the selection and return to `NORMAL`.
 - **`K` / `J` (`Shift+k` / `Shift+j`):** Transpose selected notes **`+1` / `-1` semitone** and return to `NORMAL`.

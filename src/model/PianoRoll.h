@@ -101,6 +101,13 @@ public:
                       int maxPitch,
                       int64_t gridTicks);
 
+    int resizeRange(int64_t minTick,
+                    int64_t maxTick,
+                    int minPitch,
+                    int maxPitch,
+                    int64_t deltaTicks,
+                    int64_t minDuration = 1);
+
     bool empty() const noexcept { return notes_.empty(); }
     size_t size() const noexcept { return notes_.size(); }
     void clear() { notes_.clear(); }

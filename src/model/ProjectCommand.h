@@ -4,6 +4,8 @@
 #include "engine/MixerDag.h"
 #include "engine/OfflineExporter.h"
 #include "engine/PluginNode.h"
+#include "model/GridSnap.h"
+#include "model/PaneLayout.h"
 #include "model/PianoRoll.h"
 #include "model/Playlist.h"
 
@@ -556,6 +558,59 @@ struct ReloadPlugin
     bool useFocusedTarget = false;
 };
 
+struct TogglePause
+{
+};
+
+struct SetGridSnap
+{
+    GridSnap snap = GridSnap::Sixteenth;
+    bool cycle = false;
+    int targetPane = 0; // 0 = focused timeline pane, 1 = Piano Roll, 2 = Playlist
+};
+
+struct RenameChannel
+{
+    int channel = 0;
+    std::string name;
+    bool useFocusedChannel = false;
+};
+
+struct ResizePianoRollRange
+{
+    int channel = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int minMidiNote = 0;
+    int maxMidiNote = 127;
+    int64_t deltaTicks = 240;
+};
+
+struct ResizePlaylistRange
+{
+    int minTrack = 0;
+    int maxTrack = 0;
+    int64_t minTick = 0;
+    int64_t maxTick = 0;
+    int64_t deltaTicks = kTicksPerBar;
+};
+
+struct ResizePane
+{
+    PaneResizeAction action = PaneResizeAction::Equalize;
+    FocusedPane pane = FocusedPane::ChannelRack;
+    int count = 1;
+};
+
+struct ToggleStepView
+{
+};
+
+struct OpenChannelPianoRoll
+{
+    int channel = 0;
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -623,6 +678,14 @@ using ProjectCommand = std::variant<
     cmd::ToggleRecording,
     cmd::ExportAudio,
     cmd::SetSandboxMode,
-    cmd::ReloadPlugin>;
+    cmd::ReloadPlugin,
+    cmd::TogglePause,
+    cmd::SetGridSnap,
+    cmd::RenameChannel,
+    cmd::ResizePianoRollRange,
+    cmd::ResizePlaylistRange,
+    cmd::ResizePane,
+    cmd::ToggleStepView,
+    cmd::OpenChannelPianoRoll>;
 
 } // namespace leeos
