@@ -24,7 +24,7 @@ void PlaylistPane::updateViewState(const ProjectState& state,
     cursor_ = router.cursor();
     visual_ = router.visualSelection();
     isPlaying_ = telemetry.isPlaying.load(std::memory_order_relaxed);
-    playheadTick_ = static_cast<int64_t>(telemetry.playheadTick.load(std::memory_order_relaxed));
+    playheadTick_ = static_cast<int64_t>(telemetry.songTick.load(std::memory_order_relaxed));
     songLengthTicks_ = state.playlist().songEndTick();
     playlistSnapTicks_ = gridSnapTicks(state.playlistSnap());
     clips_ = state.playlist().clips();

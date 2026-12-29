@@ -20,7 +20,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `arm` | `:arm ins1..ins16` / `:arm off` — arm mixer insert for recording | [Record & Export](workflows/record-and-export.md) |
 | `arrange` / `arrangement` | Song Playlist timeline (`ga`, `:playlist`, `Ctrl-t`) | [Arrange a Song](workflows/arrange-a-song.md) |
 | `audio clip` | `:clip audio <track> <bar> <path> [ins]` | [Arrange a Song](workflows/arrange-a-song.md) |
-| `automation` / `auto` / `fade` | `:auto <track> <bar> <bars> <target> <start> <end>` | [Arrange a Song](workflows/arrange-a-song.md) |
+| `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `bounce` / `export` / `render` | `:export <path> [32f\|16b]` | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `bpm lock` / `origBpm` | `:stretch <id> on 1.0 0 <origBpm>` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
@@ -35,7 +35,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `count` | Prefix a number before motions/actions (`4l`, `3p`, `12k`) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `crash` / `recover` / `reload` | `gr` or `:reload [target [slot]]` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `cycle` / `feedback` | Automatic DAG loop rejection on `:route`, `:send`, `:sidechain` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
-| `delete` / `clear` | `x` (single item) or `v` -> `d`/`x` (block) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `clearpr` | `:clearpr [<ch>]` — clear channel Piano Roll notes + slides (steps untouched; undoable) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `delete` / `clear` | `x` (single item), `v` -> `d`/`x` (block), `:fill clear` (steps), `:clearpr [<ch>]` (PR notes) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `duck` / `sidechain` | `:sidechain <insU> <insV>` (zero-bleed key input) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `duplicate` / `repeat` | `v` -> `y` -> `3p` | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `editor` / `gui` / `window` | `go` — open plugin native floating GUI (`Ctrl-Esc` closes) | [Use & Recover Plugins](workflows/use-plugins.md) |
@@ -43,7 +44,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `exit pane` / `close pane` / `hide pane` | `gp` / `ga` / `gb` (hide) or `Ctrl-w w/h/j/k/l` (leave focus) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `insert plugin` / `decent sampler` | `/` Fuzzy Palette, `:plugin <ch> <query>`, or `:fx <strip> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `fader` / `volume` / `gain` | `-`/`=`, Mixer `j`/`k`, drag fader, `:vol <target> <dB>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
-| `fill` / `fillsteps` / `preset` | `F` (every 2 steps), `<count>F`, right-click row menu, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
+| `fill` / `fillsteps` / `preset` | `F` (every 2 steps), `<count>F`, FL-exact right-click menu (2/4/8), `/` palette (2/4/8 + Clear), or `:fill [<ch>] <every> [<offset>] [add\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
 | `fuzzy` / `search` / `palette` | `/` — search Actions, Plugins, Parameters, Samples | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `fx` / `effect` / `insert fx` | `:fx <insN\|master> <query>` (up to 8 slots) | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `glide` / `portamento` / `slide` | `S` (`Shift+s`) on overlapping note in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
@@ -70,11 +71,11 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `pan` / `stereo` | `[` / `]` or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `pane` / `focus` / `split` | `Ctrl-w h/j/k/l/w`, `Ctrl-w < > + - =` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `param` / `knob` / `automate param` | `:param <target> <slot> <nameOrIdx> <0..1>` | [Use & Recover Plugins](workflows/use-plugins.md) |
-| `pattern` | `:pat <1..64> [name]` | [Arrange a Song](workflows/arrange-a-song.md) |
+| `pattern` / `patclone` / `patdel` / `patrename` | `:pat <1..64> [name]`, `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `pause` / `stop` / `play` | `Space` (stop & rewind) vs `Ctrl+Space` (pause in place) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `pdc` / `latency` / `delay comp` | Automatic multi-path PDC across routes, sends, sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `piano roll` / `pr` | `gp` or `:pr` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
-| `pitch` / `semitones` | `:stretch <id> on 1.0 <semi>` (audio) or `K`/`J`/`Ctrl-k`/`Ctrl-j` (notes) | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `pitch` / `semitones` | `:pitch [<ch>] <-48..48>` (sampler), `:stretch <id> on 1.0 <semi>` (audio), or `K`/`J`/`Ctrl-k`/`Ctrl-j` (notes) | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `playlist` | `ga` or `:playlist` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `pre` / `post` / `send` | `:send <insU> <dest> <gainDb> [pre\|post]` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `quantize` | `Q` (`Shift+q`) in Piano Roll `VISUAL` mode | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
@@ -90,6 +91,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `slice` / `split clip` / `chop` | `S` (`Shift+s`) on a Playlist clip | [Arrange a Song](workflows/arrange-a-song.md) |
 | `solo` | `s` (channel or mixer strip; propagates through buses) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `stft` / `time-stretch` | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `step-notes` / `rack pr sync` | Channel Rack steps shown as muted pitch-60 notes in PR; both sound together | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |
 | `transpose` / `octave` | `K`/`J` (`±1` semi), `Ctrl-k`/`Ctrl-j` (`±12` semi) in `VISUAL` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `triplet` | `:snap 1/3` or `:snap 1/6` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `velocity` | `-` / `=` (`±0.05`) in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |

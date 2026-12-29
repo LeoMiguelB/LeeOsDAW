@@ -11,6 +11,8 @@ namespace leeos
 struct EngineTelemetry
 {
     std::atomic<double> playheadTick{0.0};
+    // Absolute unwrapped transport tick (never wraps at pattern end); reset on stop-rewind.
+    std::atomic<double> songTick{0.0};
     std::atomic<int> currentStep{0};
     std::atomic<int> currentBar{1};
     std::atomic<int> currentBeat{1};
@@ -28,6 +30,7 @@ struct EngineTelemetry
     void reset() noexcept
     {
         playheadTick.store(0.0, std::memory_order_relaxed);
+        songTick.store(0.0, std::memory_order_relaxed);
         currentStep.store(0, std::memory_order_relaxed);
         currentBar.store(1, std::memory_order_relaxed);
         currentBeat.store(1, std::memory_order_relaxed);

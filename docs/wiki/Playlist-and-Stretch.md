@@ -8,16 +8,18 @@ Once you have a beat or melody you love, the **Multi-Pattern Bank**, **16-Track 
 
 LeeOsDAW supports up to **64 independent Patterns** (`Pattern 1` .. `Pattern 64`). Each pattern stores its own length (`1..64` steps), Channel Rack step grid, and 960 PPQN Piano Roll notes for every channel.
 
-- **Switch or create patterns:**
+- **Switch, create, clone, rename, or delete patterns:**
   ```text
   :pat 1 "Main Groove"
   :pat 2 "Drum Fill"
-  :pat 3 "Chorus Melody"
+  :patclone 1 "Groove B"     # Clone Pattern 1 into the first free slot and select it (undoable)
+  :patrename 2 "Bridge Fill" # Rename Pattern 2 (omitting index renames the active pattern)
+  :patdel 2                  # Tombstone Pattern 2 (keeps indices stable, removes its clips; refuses last pattern)
   ```
 - **Switch between Pattern and Song playback:**
   - Press **`Ctrl-t`** in `NORMAL` mode (or run `:mode song` / `:mode pat`).
   - **`PAT` mode:** Loops only the currently selected pattern—great for writing a new section.
-  - **`SONG` mode:** Plays your entire **Playlist** timeline from Bar 1 across all 16 tracks.
+  - **`SONG` mode:** Plays your entire **Playlist** timeline from Bar 1 across all 16 tracks. The Playlist playhead tracks absolute song time (`songTick % songLength`) instead of wrapping per pattern.
 
 ```mermaid
 flowchart LR
@@ -30,7 +32,7 @@ flowchart LR
     subgraph Timeline["16-Track Song Playlist (ga / :playlist)"]
         T1["Track 1: Pattern Clips<br/>Pat 1 (Bars 1-3) • Pat 2 (Bar 4) • Pat 3 (Bars 5-8)"]:::pl
         T2["Track 2: Audio Clips<br/>Loop / Vocal (Optional 0 ms STFT Stretch)"]:::audio
-        T3["Track 3: Automation Clips<br/>Mixer Gain Ramps (:auto)"]:::auto
+        T3["Track 3: Automation Clips<br/>Mixer Gain &amp; Pan Ramps (:auto)"]:::auto
     end
 
     Mode{"Transport Mode<br/>(Ctrl-t / :mode)"}:::mode
@@ -107,15 +109,17 @@ Example:
 :clip audio 3 5 "/home/user/vocals/hook.wav" ins6
 ```
 
-### C. Automation Clips (`:auto`)
-Creates a smooth piecewise-linear ramp over a bar range to automate mixer strip gain (`0.0` to `1.0` normalized).
+### C. Automation Clips (`:auto` and `:auto pan`)
+Creates a smooth piecewise-linear ramp over a bar range to automate mixer strip gain (default) or stereo pan (`pan` prefix). Normalized values span `0.0` to `1.0` (`0.5` = center pan).
 ```text
 :auto <track 1..16> <bar >=1> <bars 1..256> <ins1..ins16 | master> <startVal 0..1> <endVal 0..1>
+:auto pan <track 1..16> <bar >=1> <bars 1..256> <ins1..ins16 | master> <startVal 0..1> <endVal 0..1>
 ```
-Example:
+Examples:
 ```text
-:auto 4 1 2 ins5 0.0 1.0      # 2-bar fade-in on Insert 5 at Bar 1
-:auto 4 17 4 master 1.0 0.0   # 4-bar Master fade-out starting at Bar 17
+:auto 4 1 2 ins5 0.0 1.0          # 2-bar gain fade-in on Insert 5 at Bar 1
+:auto 4 17 4 master 1.0 0.0       # 4-bar Master gain fade-out starting at Bar 17
+:auto pan 4 1 4 ins5 0.0 1.0      # 4-bar pan sweep left-to-right on Insert 5
 ```
 
 ---
@@ -155,6 +159,8 @@ LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretch
 ```
 
 > **Under the Hood:** Whenever you edit the Playlist, LeeOsDAW compiles an immutable `CompiledPlaylistPlan` off the audio thread—pre-allocating every clip's `StftStretcher` buffers—and swaps it lock-free into `AudioEngine`. Live playback stays 100% glitch-free.
+
+> **Deferred FL-Parity Items:** The following are intentionally out of scope for the current pass and planned separately: sidechain routing into real CLAP/VST3/LV2 plugins, sample-accurate and plugin-parameter automation, mouse drag/move of Playlist clips, swing/metronome/loop-region transport controls, and a per-step Graph Editor.
 
 ---
 

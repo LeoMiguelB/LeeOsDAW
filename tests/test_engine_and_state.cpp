@@ -491,6 +491,209 @@ TEST_CASE("ProjectState FL-style step fill presets (every 2/3/4, offset, add/tog
     REQUIRE(mask(0) == 0x55555555u);
 }
 
+TEST_CASE("Steps sound alongside Piano Roll notes (FL both-sound) in Pattern mode",
+          "[engine][state][both-sound]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    // Channel 1 hosts a synth instrument; steps 1 & 2 active; PR note at tick 960.
+    auto synth = std::make_shared<leeos::TestPluginNode>(leeos::TestPluginMode::Synth, "LeadSynth", 0);
+    synth->prepare(48000.0, 512);
+    REQUIRE(state.setChannelInstrumentPlugin(0, synth));
+
+    state.applyCommand(leeos::cmd::ToggleStep{0, 0});
+    state.applyCommand(leeos::cmd::ToggleStep{0, 1});
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 960, 72, 240, 0.85f});
+
+    // Pre-fix behavior: channelUsesPianoRoll[0] == true silenced ALL steps on ch 1,
+    // so no step hits would sound before tick 960. Now: step hits at ticks 0 & 240
+    // must fire (NoteOn 60) alongside the (not yet reached) PR note.
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    std::vector<float> outL(512, 0.0f), outR(512, 0.0f);
+    float peak = 0.0f;
+    for (int i = 0; i < 16; ++i) // 16 * 512 samples ~= 327 ticks: covers ticks 0 & 240
+    {
+        engine.processBlock(outL.data(), outR.data(), 512);
+        for (float s : outL)
+            peak = std::max(peak, std::abs(s));
+    }
+    REQUIRE(peak > 0.02f);
+}
+
+TEST_CASE("Absolute songTick telemetry advances past pattern length while playheadTick wraps",
+          "[engine][state][telemetry]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    // Short pattern: 2 steps = 480 ticks. 30 blocks of 512 samples ~= 614 ticks.
+    state.applyCommand(leeos::cmd::SetPatternLength{2});
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    std::vector<float> outL(512, 0.0f), outR(512, 0.0f);
+    for (int i = 0; i < 30; ++i)
+        engine.processBlock(outL.data(), outR.data(), 512);
+
+    const double songTick = engine.telemetry().songTick.load(std::memory_order_relaxed);
+    const double playhead = engine.telemetry().playheadTick.load(std::memory_order_relaxed);
+    REQUIRE(songTick > 480.0);
+    REQUIRE(playhead < 480.0);
+}
+
+TEST_CASE(":clearpr clears Piano Roll notes but keeps steps; :pitch sets sampler transpose",
+          "[model][state][clearpr][pitch]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    state.applyCommand(leeos::cmd::ToggleStep{0, 0});
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 240, 64, 240, 0.9f});
+    state.applyCommand(leeos::cmd::ToggleNoteSlide{0, 720, 67});
+    REQUIRE_FALSE(state.channels()[0].pianoRoll.empty());
+
+    state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+    REQUIRE(state.stepAt(0, 0)); // steps untouched
+    REQUIRE(state.lastStatusMessage().find("Piano Roll cleared") != std::string::npos);
+
+    REQUIRE(state.undo());
+    REQUIRE_FALSE(state.channels()[0].pianoRoll.empty());
+    REQUIRE(state.stepAt(0, 0));
+
+    // Focused-channel resolution.
+    leeos::CursorPos focused{};
+    focused.channel = 1;
+    state.setFocusedCursorForReload(focused);
+    state.applyCommand(leeos::cmd::TogglePianoRollNote{1, 0, 60, 240, 0.9f});
+    state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, true});
+    REQUIRE(state.channels()[1].pianoRoll.empty());
+    REQUIRE(state.channels()[0].pianoRoll.empty() == false); // ch 1 untouched by clear
+
+    // :pitch explicit + focused + clamping at the handler.
+    state.applyCommand(leeos::cmd::SetChannelPitch{0, false, -12});
+    REQUIRE(state.channels()[0].pitchSemitones == -12);
+    state.applyCommand(leeos::cmd::SetChannelPitch{0, true, 3});
+    REQUIRE(state.channels()[1].pitchSemitones == 3);
+    state.applyCommand(leeos::cmd::SetChannelPitch{0, false, 99});
+    REQUIRE(state.channels()[0].pitchSemitones == 48);
+    REQUIRE(state.undo()); // pitch participates in undo
+    REQUIRE(state.channels()[0].pitchSemitones == -12);
+
+    // Persistence round-trip carries pitch.
+    const auto tmpProj = std::filesystem::temp_directory_path() / "leeos_clearpr_pitch_test.leeos";
+    REQUIRE(state.saveToFile(tmpProj.string()).ok);
+    REQUIRE(state.loadFromFile(tmpProj.string()).ok());
+    REQUIRE(state.channels()[0].pitchSemitones == -12);
+    std::error_code ec;
+    std::filesystem::remove(tmpProj, ec);
+}
+
+TEST_CASE("Pan automation clips via AddAutomationClip MixerPan", "[model][state][automation]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    REQUIRE(state.playlist().clips().empty());
+    state.applyCommand(leeos::cmd::AddAutomationClip{
+        1, 0, leeos::kTicksPerBar * 2, leeos::AutomationTargetKind::MixerPan, 1, 0.0f, 1.0f});
+    REQUIRE(state.playlist().clips().size() == 1);
+    const auto& clip = state.playlist().clips().back();
+    REQUIRE(clip.kind == leeos::PlaylistClipKind::Automation);
+    REQUIRE(clip.autoTargetKind == leeos::AutomationTargetKind::MixerPan);
+    REQUIRE(clip.autoTargetNodeId == 1);
+    REQUIRE(clip.label.find("Auto Pan") != std::string::npos);
+}
+
+TEST_CASE("Pattern clone, tombstone delete, and rename with stable playlist indices",
+          "[model][state][patterns]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    // Pattern 1: a step. Pattern 2: created via :pat selection.
+    state.applyCommand(leeos::cmd::ToggleStep{0, 0});
+    state.applyCommand(leeos::cmd::SelectPattern{1, "Verse"});
+    REQUIRE(state.activePatternIndex() == 1);
+    state.applyCommand(leeos::cmd::ToggleStep{0, 4});
+
+    // Clone active (Verse) with a name -> appended slot 3, becomes active.
+    state.applyCommand(leeos::cmd::ClonePattern{0, true, "Hook"});
+    REQUIRE(state.patterns().size() == 3);
+    REQUIRE(state.activePatternIndex() == 2);
+    REQUIRE(state.patterns()[2].name == "Hook");
+    REQUIRE(state.patterns()[2].channelSteps[0] == state.patterns()[1].channelSteps[0]);
+    REQUIRE(state.undo());
+    REQUIRE(state.patterns().size() == 2);
+
+    // Playlist clips referencing patterns 2 & 3.
+    state.applyCommand(leeos::cmd::TogglePlaylistClip{0, 0, leeos::kTicksPerBar, 1});
+    state.applyCommand(leeos::cmd::ClonePattern{1, false, "Hook"});
+    state.applyCommand(leeos::cmd::TogglePlaylistClip{1, 0, leeos::kTicksPerBar, 2});
+    REQUIRE(state.playlist().clips().size() == 2);
+
+    // Delete pattern 2 (0-based 1): tombstone; clip referencing it removed; clip 3 kept.
+    state.applyCommand(leeos::cmd::DeletePattern{1});
+    REQUIRE(state.patterns()[1].tombstone);
+    REQUIRE(state.patterns().size() == 3); // indices stable
+    REQUIRE(state.playlist().clips().size() == 1);
+    REQUIRE(state.playlist().clips()[0].patternIndex == 2);
+    REQUIRE(state.activePatternIndex() != 1); // active can't sit on a tombstone
+
+    // Undo the delete: slot live again, both clips restored.
+    REQUIRE(state.undo());
+    REQUIRE_FALSE(state.patterns()[1].tombstone);
+    REQUIRE(state.playlist().clips().size() == 2);
+
+    // Selecting a tombstoned slot revives it fresh.
+    state.applyCommand(leeos::cmd::DeletePattern{1});
+    REQUIRE(state.patterns()[1].tombstone);
+    state.applyCommand(leeos::cmd::SelectPattern{1, ""});
+    REQUIRE_FALSE(state.patterns()[1].tombstone);
+    REQUIRE(state.patterns()[1].channelSteps[0] == 0);
+
+    // Deleting the active pattern falls back to the first live pattern.
+    state.applyCommand(leeos::cmd::SelectPattern{2, ""}); // active = 0-based 2
+    state.applyCommand(leeos::cmd::DeletePattern{2});
+    REQUIRE(state.patterns()[2].tombstone);
+    REQUIRE(state.activePatternIndex() == 0);
+    REQUIRE(state.channels()[0].stepMask == state.patterns()[0].channelSteps[0]);
+
+    // Last live pattern cannot be deleted.
+    state.applyCommand(leeos::cmd::DeletePattern{1});
+    REQUIRE(state.activePatternIndex() == 0); // fell back to pattern 1 again
+    state.applyCommand(leeos::cmd::DeletePattern{0});
+    REQUIRE_FALSE(state.patterns()[0].tombstone);
+    REQUIRE_FALSE(state.lastError().empty());
+    REQUIRE(state.patterns().size() == 3);
+
+    // Rename explicit + active + empty rejected.
+    state.applyCommand(leeos::cmd::RenamePattern{0, false, "Intro"});
+    REQUIRE(state.patterns()[0].name == "Intro");
+    state.applyCommand(leeos::cmd::RenamePattern{0, true, "Drop"});
+    REQUIRE(state.patterns()[static_cast<std::size_t>(state.activePatternIndex())].name == "Drop");
+    state.applyCommand(leeos::cmd::RenamePattern{0, false, "   "});
+    REQUIRE_FALSE(state.lastError().empty());
+
+    // Tombstone survives save/load.
+    const auto tmpProj = std::filesystem::temp_directory_path() / "leeos_patterns_test.leeos";
+    REQUIRE(state.saveToFile(tmpProj.string()).ok);
+    REQUIRE(state.loadFromFile(tmpProj.string()).ok());
+    REQUIRE(state.patterns()[2].tombstone);
+    REQUIRE(state.patterns()[0].name == "Drop");
+    std::error_code ec;
+    std::filesystem::remove(tmpProj, ec);
+}
+
 TEST_CASE("RT audition voice is alloc-free, independent of transport/channels, fades out cleanly, and reclaims via TrashQ", "[engine][audition]")
 {
     leeos::AudioEngine engine;

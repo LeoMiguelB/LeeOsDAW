@@ -289,6 +289,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
 
         telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
+        telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
         telemetry_.currentStep.store(clock_.currentStep(), std::memory_order_relaxed);
         telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
         telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
@@ -488,7 +489,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         }
         else
         {
-            // Pattern mode: 1. Evaluate 16-step bitmasks for channels NOT using Piano Roll notes
+            // Pattern mode: 1. Evaluate 16-step bitmasks for ALL channels (steps sound alongside Piano Roll notes)
             for (int s = 0; s < numSteps; ++s)
             {
                 const int stepIdx = stepEvents_[static_cast<std::size_t>(s)].stepIndex;
@@ -498,8 +499,6 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 const uint64_t bit = (1ULL << stepIdx);
                 for (int ch = 0; ch < numActiveChannels_; ++ch)
                 {
-                    if (noteSchedule != nullptr && noteSchedule->channelUsesPianoRoll[static_cast<std::size_t>(ch)])
-                        continue;
                     const auto& st = voicePool_.channelState(ch);
                     if (!st.active || (st.stepMask & bit) == 0ULL)
                         continue;
@@ -686,6 +685,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     }
 
     telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
+    telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
     telemetry_.currentStep.store(clock_.currentStep(), std::memory_order_relaxed);
     telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
     telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);

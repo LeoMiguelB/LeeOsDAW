@@ -26,6 +26,11 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Tempo** | `:bpm <value>` | `20.0` .. `999.0` (decimals allowed) |
 | **Pattern Length** | `:steps <count>` | Integer `1` .. `64` (16th-note steps) |
 | **Select Pattern** | `:pat <idx> [name]` | `idx`: `1..64`; optional pattern name |
+| **Clone Pattern** | `:patclone [<idx> [name]]` | Clone pattern `<idx>` (active when omitted) into the first free slot and select it; undoable |
+| **Delete Pattern** | `:patdel <idx>` | Tombstone pattern `<idx>` (indices stay stable; its playlist clips are removed; last pattern refused); undoable |
+| **Rename Pattern** | `:patrename [<idx>] <name>` | Rename pattern `<idx>` (active when omitted); non-empty, undoable |
+| **Clear Piano Roll** | `:clearpr [<ch>]` | Clear notes + slides of channel `<ch>` (focused when omitted); steps untouched; undoable |
+| **Channel Pitch** | `:pitch [<ch>] <semitones>` | Sampler transpose `-48..+48` (focused channel when omitted); undoable, persists in `.leeos` |
 | **Transport Mode** | `:mode <pat\|song>` | `pat` / `pattern` or `song` / `playlist` |
 | **Add Channel** | `:add [name]` | Up to `32` total channels |
 | **Rename Channel** | `:rename [ch] <name>` | `ch`: `1..32` (defaults to focused channel); non-empty, undoable |
@@ -43,7 +48,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Toggle Playlist** | `:playlist` | No arguments (same as `ga`) |
 | **Place Pattern Clip** | `:clip pat <track> <bar> <patIdx> [bars]` | `track`: `1..16`; `bar`: `1..999`; `patIdx`: `1..64`; `bars`: `1..256` (default `1`) |
 | **Place Audio Clip** | `:clip audio <track> <bar> <path> [ins]` | `track`: `1..16`; `bar`: `1..999`; `ins`: `ins1..ins16` or `master` (default `ins1`) |
-| **Add Automation Clip** | `:auto <track> <bar> <bars> <target> <start> <end>` | `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
+| **Add Automation Clip** | `:auto [pan] <track> <bar> <bars> <target> <start> <end>` | Gain ramp by default; `pan` prefix creates a pan lane. `track`: `1..16`; `bar`: `>= 1`; `bars`: `1..256`; `target`: `ins1..ins16` or `master`; values: `0.0..1.0` |
 | **Configure Stretch** | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | `clipId`: `>= 1`; `ratio`: `0.25..4.0`; `semi`: `-24..+24`; `origBpm`: `0..999` |
 
 ### Mixer, Sends & Sidechain
@@ -441,7 +446,7 @@ Turns **Cut Self** on, off, or toggles it for channel `<ch>` (`1..32`). If you o
 
 Fills a channel's step grid with a periodic preset, mirroring FL Studio's Channel Rack **Fill each N steps** menu. `<every>` is the interval in steps (`1` = every step, `2` = classic closed-hat 8ths in 16 steps, `3` = triplet feel, `4` = quarter notes). Without `<ch>` the **focused channel** is filled. `<offset>` (0-based, `0 <= offset < every`) shifts the hits for offbeat patterns. Modes: `replace` (default — other steps in the pattern turn off), `add` (existing steps are kept), `toggle` (hits flip). `clear` empties the channel. All forms are **undoable** (`u`).
 
-The same presets are available without typing: **`F`** in `NORMAL` (Channel Rack) fills every **2** steps, **`<count>F`** fills every `<count>` steps (e.g. `3F`), **`F`** in `VISUAL` fills the selected channel/step range starting at the selection's first step, **right-click** a channel row for the menu, or pick **Fill Channel Steps** in the `/` fuzzy palette.
+The same presets are available without typing: **`F`** in `NORMAL` (Channel Rack) fills every **2** steps, **`<count>F`** fills every `<count>` steps (e.g. `3F`), **`F`** in `VISUAL` fills the selected channel/step range starting at the selection's first step, **right-click** a channel row for the FL-exact menu (**Fill each 2 / 4 / 8 steps**), or pick **Fill every 2 / 4 / 8 steps** (or **Clear Channel Steps**) in the `/` fuzzy palette.
 
 **Examples:**
 ```text
@@ -451,6 +456,71 @@ The same presets are available without typing: **`F`** in `NORMAL` (Channel Rack
 :fill 2 4 2 add      # Channel 2: every 4 steps starting on step 3, keep existing steps
 :fill 3 clear        # Channel 3: empty grid
 :fill 2 toggle       # Focused channel: flip every 2nd step
+```
+
+---
+
+### `:clearpr` — Clear All Piano Roll Notes on a Channel
+```text
+:clearpr [<ch>]
+```
+Empties the Piano Roll clip (notes **and** slides) of channel `<ch>` (`1..32`), or the **focused channel** when omitted. The channel's **step grid is untouched** — use `:fill <ch> clear` for that. Undoable with `u`.
+
+**Examples:**
+```text
+:clearpr          # Clear the focused channel's Piano Roll
+:clearpr 3        # Clear Channel 3's Piano Roll only
+```
+
+---
+
+### `:pitch` — Sampler Channel Pitch Transpose
+```text
+:pitch [<ch>] <semitones>
+```
+Sets a sampler channel's pitch transpose in semitones (`-48..+48`; focused channel when `<ch>` is omitted). Applies at **trigger time** — already-sounding voices keep their tuning, pitch slides follow the live value — and plugin-instrument channels are unaffected (their pitch comes from note events). Undoable and persisted in `.leeos` projects.
+
+**Examples:**
+```text
+:pitch -12        # Focused channel: one octave down
+:pitch 4 -5       # Channel 4: down a perfect fourth
+:pitch 2 12       # Channel 2: one octave up
+```
+
+---
+
+### `:patclone` / `:patdel` / `:patrename` — Pattern Bank Management
+```text
+:patclone [<idx> [name]]
+:patdel <idx>
+:patrename [<idx>] <name>
+```
+FL-style pattern bank operations, all undoable:
+- `:patclone` copies pattern `<idx>` (or the **active** pattern when omitted) into the **first free slot** and selects the copy. Without a name, the copy gets "`<source name> copy`".
+- `:patdel` **tombstones** pattern `<idx>`: other pattern indices and their playlist clips stay stable, clips that referenced the deleted pattern are removed, deleting the last remaining pattern is refused, and deleting the active pattern falls back to the first remaining one. Selecting a tombstoned slot later revives it as a fresh empty pattern.
+- `:patrename` renames pattern `<idx>` (or the active pattern when omitted).
+
+**Examples:**
+```text
+:patclone                 # Clone the active pattern
+:patclone 2 "Hook"        # Clone pattern 2 into the first free slot as "Hook"
+:patdel 4                 # Delete pattern 4 (tombstone; clips referencing it removed)
+:patrename "Final Chorus" # Rename the active pattern
+:patrename 3 Verse        # Rename pattern 3 to "Verse"
+```
+
+---
+
+### `:auto pan` — Pan Automation Lanes
+```text
+:auto pan <track> <bar> <bars> <insN|master> <startVal> <endVal>
+```
+Creates a two-point **pan** automation clip (normalized `0.0..1.0` mapping to `-1..+1` during Song playback); bare `:auto ...` keeps creating gain ramps with unchanged syntax.
+
+**Examples:**
+```text
+:auto pan 2 1 4 ins1 1.0 0.0   # Track 2: sweep insert 1 right-to-left over 4 bars
+:auto pan 1 1 2 master 0.5 1.0 # Track 1: drift Master toward the right
 ```
 
 ---

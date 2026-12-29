@@ -147,6 +147,7 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
     {
         auto* pObj = new juce::DynamicObject();
         pObj->setProperty("name", juce::String(pat.name));
+        pObj->setProperty("tombstone", pat.tombstone);
         pObj->setProperty("lengthSteps", pat.lengthSteps);
 
         juce::Array<juce::var> chArr;
@@ -412,6 +413,8 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
             pd.name = pObj->getProperty("name").toString().toStdString();
             if (pd.name.empty())
                 pd.name = "Pattern " + std::to_string(pIdx + 1);
+            pd.tombstone = pObj->hasProperty("tombstone")
+                && static_cast<bool>(pObj->getProperty("tombstone"));
             pd.lengthSteps = std::clamp(static_cast<int>(pObj->getProperty("lengthSteps")), 1, kMaxSteps);
             if (auto* chArr = pObj->getProperty("channels").getArray())
             {

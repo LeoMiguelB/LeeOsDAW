@@ -33,6 +33,7 @@ public:
     int advanceBlock(int numSamples, StepCrossingEvent* outEvents, int maxEvents) noexcept;
 
     double currentTick() const noexcept;
+    double totalTicks() const noexcept { return totalTicks_; }
     int currentStep() const noexcept;
     int currentBar() const noexcept;
     int currentBeat() const noexcept;

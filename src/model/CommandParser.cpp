@@ -560,6 +560,38 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::SetCutSelf{ch, action}, {}};
     }
 
+    if (cmdName == "clearpr")
+    {
+        if (tokens.size() == 1)
+            return {cmd::ClearPianoRollChannel{0, true}, {}};
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :clearpr [ch]"};
+        int ch = 0;
+        if (!parseChannelIndex(tokens[1], ch))
+            return {std::nullopt, "Channel index must be in [1, 32]"};
+        return {cmd::ClearPianoRollChannel{ch, false}, {}};
+    }
+
+    if (cmdName == "pitch")
+    {
+        if (tokens.size() == 2)
+        {
+            int semis = 0;
+            if (!parseInt(tokens[1], semis) || semis < -48 || semis > 48)
+                return {std::nullopt, "Pitch semitones must be an integer in [-48, 48]"};
+            return {cmd::SetChannelPitch{0, true, semis}, {}};
+        }
+        if (tokens.size() != 3)
+            return {std::nullopt, "Usage: :pitch [<ch>] <semitones -48..48>"};
+        int ch = 0;
+        if (!parseChannelIndex(tokens[1], ch))
+            return {std::nullopt, "Channel index must be in [1, 32]"};
+        int semis = 0;
+        if (!parseInt(tokens[2], semis) || semis < -48 || semis > 48)
+            return {std::nullopt, "Pitch semitones must be an integer in [-48, 48]"};
+        return {cmd::SetChannelPitch{ch, false, semis}, {}};
+    }
+
     if (cmdName == "w" || cmdName == "save")
     {
         if (tokens.size() > 2)
@@ -717,6 +749,60 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::SelectPattern{pat1Based - 1, std::move(name)}, {}};
     }
 
+    if (cmdName == "patclone")
+    {
+        // :patclone [<idx> [name]] — clones active pattern when idx omitted
+        if (tokens.size() == 1)
+            return {cmd::ClonePattern{0, true, {}}, {}};
+        int src1Based = 0;
+        if (!parseInt(tokens[1], src1Based) || src1Based < 1 || src1Based > kMaxPatterns)
+            return {std::nullopt, "Pattern index must be in [1, 64]"};
+        std::string name;
+        for (size_t i = 2; i < tokens.size(); ++i)
+        {
+            if (i > 2) name.push_back(' ');
+            name += tokens[i];
+        }
+        return {cmd::ClonePattern{src1Based - 1, false, std::move(name)}, {}};
+    }
+
+    if (cmdName == "patdel")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :patdel <idx>"};
+        int idx1Based = 0;
+        if (!parseInt(tokens[1], idx1Based) || idx1Based < 1 || idx1Based > kMaxPatterns)
+            return {std::nullopt, "Pattern index must be in [1, 64]"};
+        return {cmd::DeletePattern{idx1Based - 1}, {}};
+    }
+
+    if (cmdName == "patrename")
+    {
+        // :patrename [<idx>] <name> — renames active pattern when idx omitted
+        if (tokens.size() < 2)
+            return {std::nullopt, "Usage: :patrename [<idx>] <name>"};
+        int idx1Based = 0;
+        if (tokens.size() >= 3 && parseInt(tokens[1], idx1Based))
+        {
+            if (idx1Based < 1 || idx1Based > kMaxPatterns)
+                return {std::nullopt, "Pattern index must be in [1, 64]"};
+            std::string name;
+            for (size_t i = 2; i < tokens.size(); ++i)
+            {
+                if (i > 2) name.push_back(' ');
+                name += tokens[i];
+            }
+            return {cmd::RenamePattern{idx1Based - 1, false, std::move(name)}, {}};
+        }
+        std::string name;
+        for (size_t i = 1; i < tokens.size(); ++i)
+        {
+            if (i > 1) name.push_back(' ');
+            name += tokens[i];
+        }
+        return {cmd::RenamePattern{0, true, std::move(name)}, {}};
+    }
+
     if (cmdName == "mode")
     {
         if (tokens.size() != 2)
@@ -770,25 +856,29 @@ ParseResult CommandParser::parse(std::string_view input)
 
     if (cmdName == "auto")
     {
-        if (tokens.size() != 7)
-            return {std::nullopt, "Usage: :auto <track> <bar> <bars> <insN|master> <startVal> <endVal>"};
+        const bool isPan = tokens.size() >= 2 && toLowerAscii(tokens[1]) == "pan";
+        const size_t base = isPan ? 2 : 1; // index of <track>
+        if (tokens.size() != base + 6)
+            return {std::nullopt, isPan
+                ? "Usage: :auto pan <track> <bar> <bars> <insN|master> <startVal> <endVal>"
+                : "Usage: :auto <track> <bar> <bars> <insN|master> <startVal> <endVal>"};
         int track1 = 0, bar1 = 0, bars = 0, nodeId = 0;
         double v0 = 0.0, v1 = 0.0;
-        if (!parseInt(tokens[1], track1) || track1 < 1 || track1 > kMaxPlaylistTracks)
+        if (!parseInt(tokens[base], track1) || track1 < 1 || track1 > kMaxPlaylistTracks)
             return {std::nullopt, "Track must be in [1, 16]"};
-        if (!parseInt(tokens[2], bar1) || bar1 < 1)
+        if (!parseInt(tokens[base + 1], bar1) || bar1 < 1)
             return {std::nullopt, "Bar must be >= 1"};
-        if (!parseInt(tokens[3], bars) || bars < 1 || bars > 256)
+        if (!parseInt(tokens[base + 2], bars) || bars < 1 || bars > 256)
             return {std::nullopt, "Bars must be in [1, 256]"};
-        if (!parseInsertOrMaster(tokens[4], nodeId, true))
+        if (!parseInsertOrMaster(tokens[base + 3], nodeId, true))
             return {std::nullopt, "Target must be ins1..ins16 or master"};
-        if (!parseDouble(tokens[5], v0) || !parseDouble(tokens[6], v1) || v0 < 0.0 || v0 > 1.0 || v1 < 0.0 || v1 > 1.0)
+        if (!parseDouble(tokens[base + 4], v0) || !parseDouble(tokens[base + 5], v1) || v0 < 0.0 || v0 > 1.0 || v1 < 0.0 || v1 > 1.0)
             return {std::nullopt, "Automation values must be in [0.0, 1.0]"};
         return {cmd::AddAutomationClip{
             track1 - 1,
             static_cast<int64_t>(bar1 - 1) * kTicksPerBar,
             static_cast<int64_t>(bars) * kTicksPerBar,
-            AutomationTargetKind::MixerGainDb,
+            isPan ? AutomationTargetKind::MixerPan : AutomationTargetKind::MixerGainDb,
             nodeId,
             static_cast<float>(v0),
             static_cast<float>(v1)}, {}};

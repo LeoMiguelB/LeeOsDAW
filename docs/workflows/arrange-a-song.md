@@ -1,7 +1,7 @@
 ---
 title: Arrange a Song
 description: Build multiple patterns, switch between Pattern and Song mode, place Pattern/Audio/Automation clips, slice, mute, resize, and duplicate sections.
-keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, mode, ctrl-t, clip, audio clip, pattern clip, automation, auto, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
+keywords: [arrange, arrangement, song, playlist, ga, pattern, pat, patclone, patdel, patrename, mode, ctrl-t, clip, audio clip, pattern clip, automation, auto, pan automation, fade, slice, split, chop, resize, prolong, shorten, mute clip, visual, copy, paste]
 ---
 
 # Arrange a Song
@@ -13,11 +13,12 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Task | Where | Keys / Command |
 | :--- | :--- | :--- |
 | Create / switch pattern | Anywhere (`COMMAND`) | `:pat <1..64> [name]` |
+| Clone / delete / rename pattern | Anywhere (`COMMAND`) | `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` |
 | Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
 | Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` or `:clip pat <trk> <bar> <pat> [bars]` |
 | Place Audio clip | Anywhere (`COMMAND`) | `:clip audio <trk> <bar> <path> [ins]` |
-| Add fade / automation ramp | Anywhere (`COMMAND`) | `:auto <trk> <bar> <bars> <target> <start> <end>` |
+| Add fade / pan automation ramp | Anywhere (`COMMAND`) | `:auto [pan] <trk> <bar> <bars> <target> <start> <end>` |
 | Slice clip at cursor | Playlist (`NORMAL`) | `S` (`Shift+s`) |
 | Mute / delete clip | Playlist (`NORMAL`) | `m` / `x` |
 | Resize clip(s) | Playlist (`NORMAL` / `VISUAL`) | `[count]<` / `[count]>` |
@@ -32,7 +33,9 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
 ```text
 :pat 1 "Main Groove"
 :pat 2 "Drum Fill"
-:pat 3 "Chorus"
+:patclone 1 "Chorus"       # Clone Pattern 1 into the first free slot and select it
+:patrename 2 "Bridge Fill" # Rename Pattern 2 (omitting index renames active pattern)
+:patdel 2                  # Tombstone Pattern 2 (keeps indices stable; removes its clips)
 ```
 
 ### 2. Open the Playlist & place Pattern clips
@@ -50,10 +53,11 @@ Each pattern (`1..64`) has its own step grid, Piano Roll notes, and step length:
   ```text
   :clip audio 2 1 /path/to/drum_loop.wav ins5
   ```
-- **Automation clip** (linear gain ramp from `0.0` to `1.0` on any insert or `master`):
+- **Automation clip** (linear gain ramp by default, or pan ramp with `pan`; values `0.0` to `1.0`, `0.5` = center pan):
   ```text
   :auto 4 1 4 ins5 0.0 1.0      # 4-bar fade-in on Insert 5
-  :auto 4 17 2 master 1.0 0.0   # 2-bar Master fade-out at Bar 17
+  :auto 4 17 2 master 1.0 0.0   # 2-bar Master gain fade-out at Bar 17
+  :auto pan 4 1 4 ins5 0.0 1.0  # 4-bar pan sweep left-to-right on Insert 5
   ```
 
 ### 4. Edit clips: slice, mute, resize & duplicate

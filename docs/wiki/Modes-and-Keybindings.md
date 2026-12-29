@@ -123,7 +123,7 @@ Examples:
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | `h` / `l` | Move left / right across steps | Move left / right by grid snap (`240` ticks default) | Move left / right by Playlist snap (`1 bar` = `3840` ticks default) | Select previous / next strip (`M`, `1`..`16`) | *(no-op)* | Yes |
 | `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Move down / up across Playlist tracks (`1..16`) | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
-| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Insert / delete note at cursor | Place / remove clip of active Pattern at cursor | *(no-op)* | *(no-op)* | No |
+| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor; if a muted **step-note** (pitch 60) is there instead, toggle that **step** off | Place / remove clip of active Pattern at cursor | *(no-op)* | *(no-op)* | No |
 | `x` | Clear step at cursor | Delete note at cursor | Delete clip at cursor | *(no-op)* | *(no-op)* | No |
 | `p` | Paste yanked step block | Paste yanked Piano Roll notes | Paste yanked Playlist clips | *(no-op)* | *(no-op)* | Yes |
 | `S` (`Shift+s`) | *(no-op)* | Toggle FL-style **Slide** flag on note at cursor | **Slice** clip at cursor position into two clips | *(no-op)* | *(no-op)* | No |
@@ -143,7 +143,7 @@ Press `i` from `NORMAL` mode to enter **`INSERT`** mode.
 
 | Key | In **Channel Rack** | In **Piano Roll** |
 | :--- | :--- | :--- |
-| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps at pattern end) | Toggle note at cursor **and advance right 1 grid snap** (wraps at pattern end) |
+| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps at pattern end) | Toggle note at cursor **and advance right 1 grid snap** (wraps at pattern end); on a muted **step-note** (pitch 60) with no authored note there, toggles that **step** off instead |
 | `h` / `l` | Move cursor left / right 1 step | Move cursor left / right 1 grid snap |
 | `j` / `k` | Move cursor down / up 1 channel | Move pitch cursor down / up 1 semitone |
 | `x` | Clear step at cursor (no advance) | Delete note at cursor (no advance) |

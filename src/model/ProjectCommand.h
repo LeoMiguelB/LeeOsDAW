@@ -471,6 +471,25 @@ struct SelectPattern
     std::string name;
 };
 
+struct ClonePattern
+{
+    int sourceIndex = 0; // 0-based
+    bool useActiveSource = false;
+    std::string name;
+};
+
+struct DeletePattern
+{
+    int patternIndex = 0; // 0-based
+};
+
+struct RenamePattern
+{
+    int patternIndex = 0; // 0-based
+    bool useActivePattern = false;
+    std::string name;
+};
+
 struct SetTransportMode
 {
     TransportMode mode = TransportMode::Pattern;
@@ -606,6 +625,19 @@ struct RenameChannel
     bool useFocusedChannel = false;
 };
 
+struct ClearPianoRollChannel
+{
+    int channel = 0;
+    bool useFocusedChannel = false;
+};
+
+struct SetChannelPitch
+{
+    int channel = 0;
+    bool useFocusedChannel = false;
+    int semitones = 0;
+};
+
 struct ResizePianoRollRange
 {
     int channel = 0;
@@ -734,6 +766,9 @@ using ProjectCommand = std::variant<
     cmd::TransposePianoRollRange,
     cmd::QuantizePianoRollRange,
     cmd::SelectPattern,
+    cmd::ClonePattern,
+    cmd::DeletePattern,
+    cmd::RenamePattern,
     cmd::SetTransportMode,
     cmd::TogglePlaylist,
     cmd::TogglePlaylistClip,
@@ -754,6 +789,8 @@ using ProjectCommand = std::variant<
     cmd::TogglePause,
     cmd::SetGridSnap,
     cmd::RenameChannel,
+    cmd::ClearPianoRollChannel,
+    cmd::SetChannelPitch,
     cmd::ResizePianoRollRange,
     cmd::ResizePlaylistRange,
     cmd::ResizePane,

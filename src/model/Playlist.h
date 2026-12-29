@@ -18,6 +18,7 @@ namespace leeos
 struct PatternData
 {
     std::string name = "Pattern 1";
+    bool tombstone = false; // deleted slot: indices stay stable, revived fresh on select
     int lengthSteps = kDefaultPatternSteps;
     std::array<uint64_t, kMaxChannels> channelSteps{};
     std::array<PianoRollClip, kMaxChannels> channelPianoRolls{};

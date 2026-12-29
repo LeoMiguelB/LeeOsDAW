@@ -9,10 +9,12 @@ When you want to move beyond 16th-note drum hits into **chords, melodies, hi-hat
 - Press **`gp`** in `NORMAL` mode (or run `:pr`) to toggle and focus the Piano Roll for the currently selected channel.
 - Press **`Ctrl-w j`** / **`Ctrl-w k`** (or **`Ctrl-w w`**) to hop between the **Channel Rack** and **Piano Roll** at any time—or simply click inside the Piano Roll pane.
 
-### How the Piano Roll Interacts with the Step Grid
-- If a channel's Piano Roll is **empty**, the channel plays from its **Channel Rack step grid** as usual.
-- As soon as you add one or more notes to a channel's Piano Roll, that channel automatically switches to playing its **960 PPQN Piano Roll clip** and its Channel Rack row renders an **FL-style Piano Roll mini-preview** (pitch-scaled bars + live playhead line).
-- Clicking the mini-preview or pressing **`Enter`** on that row opens and focuses its Piano Roll. Press **`gv`** (or run `:stepview`) to toggle back to raw step buttons.
+### How the Piano Roll Interacts with the Step Grid (FL-style unified view)
+- **Steps are visible here too:** every active Channel Rack step renders as a **minimum-length, muted note at pitch C4 (60)** at that step's tick — just like FL Studio overlays step data in the Piano Roll. Step-notes are drawn dimmer than authored notes.
+- **Both sound together:** a channel plays its step grid **and** its Piano Roll notes simultaneously (like FL's single pattern event list). Entering the same hit as both a step and a note triggers twice — that's your pattern data, so keep one representation per hit.
+- **Editing precedence:** **`Enter`** / click acts on an **authored note first** when one sits at the cursor; if the cursor is on a step-note (and no authored note is there), it **toggles that step off** (undoable, exactly like toggling it in the Channel Rack). Visual-mode operators (`y`, `d`, transpose, quantize, resize) affect **authored notes only** — step-notes are never yanked or deleted by them.
+- When a channel has Piano Roll notes, its Channel Rack row renders an **FL-style Piano Roll mini-preview** (pitch-scaled bars + live playhead line). Clicking the mini-preview or pressing **`Enter`** on that row opens and focuses its Piano Roll; **`gv`** (`:stepview`) toggles back to raw step buttons.
+- **Clear all notes:** `:clearpr [<ch>]` empties the focused (or given) channel's Piano Roll — notes and slides — while leaving the step grid untouched. Undo with `u`.
 
 ---
 

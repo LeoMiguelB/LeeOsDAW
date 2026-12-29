@@ -18,6 +18,7 @@ struct GridContext
     int numChannels = 1;
     int patternLength = 16;
     std::function<bool(int ch, int step)> readStep;
+    std::function<bool(int ch, int64_t tick, int midiNote)> hasPianoRollNote;
 
     // Phase 2/3 optional context (defaults preserve Phase 1/2 behavior identically)
     bool pianoRollVisible = false;

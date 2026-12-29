@@ -51,6 +51,7 @@ private:
     bool isPlaying_ = false;
     int64_t playheadTick_ = 0;
     std::vector<PianoRollNote> notes_;
+    uint64_t stepMask_ = 0;
 };
 
 } // namespace leeos

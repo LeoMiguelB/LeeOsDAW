@@ -1032,6 +1032,123 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             selectPattern(c.patternIndex, c.name);
         },
+        [this](const cmd::ClonePattern& c)
+        {
+            syncActivePatternFromChannels();
+            const int src = c.useActiveSource
+                ? activePatternIndex_
+                : c.sourceIndex;
+            if (src < 0 || src >= static_cast<int>(patterns_.size())
+                || patterns_[static_cast<std::size_t>(src)].tombstone)
+            {
+                lastError_ = "Invalid source pattern";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            int freeSlot = -1;
+            for (int i = 0; i < static_cast<int>(patterns_.size()); ++i)
+            {
+                if (patterns_[static_cast<std::size_t>(i)].tombstone)
+                {
+                    freeSlot = i;
+                    break;
+                }
+            }
+            if (freeSlot < 0)
+            {
+                if (static_cast<int>(patterns_.size()) >= kMaxPatterns)
+                {
+                    lastError_ = "Pattern bank full (64 slots)";
+                    lastStatusMessage_ = lastError_;
+                    return;
+                }
+                freeSlot = static_cast<int>(patterns_.size());
+                patterns_.push_back(PatternData{});
+            }
+            PatternData copy = patterns_[static_cast<std::size_t>(src)];
+            copy.tombstone = false;
+            if (!c.name.empty())
+                copy.name = c.name;
+            else if (!copy.name.empty())
+                copy.name += " copy";
+            else
+                copy.name = "Pattern " + std::to_string(freeSlot + 1);
+            patterns_[static_cast<std::size_t>(freeSlot)] = std::move(copy);
+            selectPattern(freeSlot, "");
+            lastStatusMessage_ = "Cloned pattern " + std::to_string(src + 1)
+                + " -> " + std::to_string(freeSlot + 1) + ": "
+                + patterns_[static_cast<std::size_t>(freeSlot)].name;
+        },
+        [this](const cmd::DeletePattern& c)
+        {
+            const int idx = c.patternIndex;
+            if (idx < 0 || idx >= static_cast<int>(patterns_.size())
+                || patterns_[static_cast<std::size_t>(idx)].tombstone)
+            {
+                lastError_ = "Invalid pattern index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            int liveCount = 0;
+            for (int i = 0; i < static_cast<int>(patterns_.size()); ++i)
+            {
+                if (!patterns_[static_cast<std::size_t>(i)].tombstone)
+                    ++liveCount;
+            }
+            if (liveCount <= 1)
+            {
+                lastError_ = "Cannot delete the last remaining pattern";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            syncActivePatternFromChannels();
+            const bool wasActive = (idx == activePatternIndex_);
+            {
+                PatternData& pd = patterns_[static_cast<std::size_t>(idx)];
+                pd = PatternData{};
+                pd.tombstone = true;
+                pd.name = "Pattern " + std::to_string(idx + 1);
+            }
+            auto& clips = playlist_.clipsMutable();
+            std::erase_if(clips, [idx](const PlaylistClip& cl) {
+                return cl.kind == PlaylistClipKind::Pattern && cl.patternIndex == idx;
+            });
+            if (wasActive)
+            {
+                // Switch directly (NOT selectPattern): its sync-out would write
+                // the deleted pattern's live data into the fallback slot.
+                const int fallback = static_cast<int>(std::find_if(patterns_.begin(), patterns_.end(),
+                    [](const PatternData& p) { return !p.tombstone; }) - patterns_.begin());
+                activePatternIndex_ = fallback;
+                syncChannelsFromActivePattern();
+            }
+            rebuildAndPushPlaylistPlan();
+            lastStatusMessage_ = "Deleted pattern " + std::to_string(idx + 1);
+        },
+        [this](const cmd::RenamePattern& c)
+        {
+            const int idx = c.useActivePattern ? activePatternIndex_ : c.patternIndex;
+            if (idx < 0 || idx >= static_cast<int>(patterns_.size())
+                || patterns_[static_cast<std::size_t>(idx)].tombstone)
+            {
+                lastError_ = "Invalid pattern index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            std::string trimmed = c.name;
+            while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front())))
+                trimmed.erase(trimmed.begin());
+            while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back())))
+                trimmed.pop_back();
+            if (trimmed.empty())
+            {
+                lastError_ = "Pattern name must not be empty";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            patterns_[static_cast<std::size_t>(idx)].name = trimmed;
+            lastStatusMessage_ = "Renamed Pattern " + std::to_string(idx + 1) + ": " + trimmed;
+        },
         [this](const cmd::SetTransportMode& c)
         {
             const TransportMode next = c.toggle
@@ -1105,7 +1222,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             clip.autoTargetKind = c.targetKind;
             clip.autoTargetNodeId = c.targetNodeId;
             clip.autoPoints = {{0, c.startValue}, {c.durationTicks, c.endValue}};
-            clip.label = "Auto INS" + std::to_string(c.targetNodeId);
+            clip.label = std::string(c.targetKind == AutomationTargetKind::MixerPan ? "Auto Pan INS" : "Auto INS")
+                + std::to_string(c.targetNodeId);
             playlist_.addClip(std::move(clip));
             rebuildAndPushPlaylistPlan();
         },
@@ -1254,6 +1372,35 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             channels_[static_cast<std::size_t>(ch)].name = trimmed;
             lastStatusMessage_ = "Renamed Ch " + std::to_string(ch + 1) + ": " + trimmed;
+        },
+        [this](const cmd::ClearPianoRollChannel& c)
+        {
+            const int ch = c.useFocusedChannel ? focusedCursor_.channel : c.channel;
+            if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+            {
+                lastError_ = "Invalid channel index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            channels_[static_cast<std::size_t>(ch)].pianoRoll.clear();
+            rebuildAndPushNoteSchedule();
+            lastStatusMessage_ = formatTargetLabel(channels_, CommandTarget{TargetKind::Channel, ch})
+                + " Piano Roll cleared";
+        },
+        [this](const cmd::SetChannelPitch& c)
+        {
+            const int ch = c.useFocusedChannel ? focusedCursor_.channel : c.channel;
+            if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+            {
+                lastError_ = "Invalid channel index";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            const int semis = std::clamp(c.semitones, -48, 48);
+            channels_[static_cast<std::size_t>(ch)].pitchSemitones = semis;
+            pushChannelParams(ch);
+            lastStatusMessage_ = formatTargetLabel(channels_, CommandTarget{TargetKind::Channel, ch})
+                + " Pitch: " + std::to_string(semis) + " st";
         },
         [this](const cmd::ResizePianoRollRange& c)
         {
@@ -2126,6 +2273,14 @@ void ProjectState::selectPattern(int patternIndex, const std::string& name)
         pd.lengthSteps = patternLength_;
         patterns_.push_back(std::move(pd));
     }
+    if (patterns_[static_cast<std::size_t>(idx)].tombstone)
+    {
+        // Revive a deleted slot as a fresh empty pattern.
+        PatternData fresh;
+        fresh.name = "Pattern " + std::to_string(idx + 1);
+        fresh.lengthSteps = patternLength_;
+        patterns_[static_cast<std::size_t>(idx)] = std::move(fresh);
+    }
     activePatternIndex_ = idx;
     if (!name.empty())
         patterns_[static_cast<std::size_t>(idx)].name = name;
@@ -2549,6 +2704,14 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         syncActivePatternFromChannels();
     }
     activePatternIndex_ = std::clamp(snapshot.activePatternIndex, 0, static_cast<int>(patterns_.size()) - 1);
+    if (patterns_[static_cast<std::size_t>(activePatternIndex_)].tombstone)
+    {
+        // Defensive: a hand-edited file may point at a deleted slot; revive it fresh.
+        patterns_[static_cast<std::size_t>(activePatternIndex_)] = PatternData{};
+        patterns_[static_cast<std::size_t>(activePatternIndex_)].name =
+            "Pattern " + std::to_string(activePatternIndex_ + 1);
+        patterns_[static_cast<std::size_t>(activePatternIndex_)].lengthSteps = patternLength_;
+    }
 
     std::vector<PlaylistClip> restoredClips = snapshot.playlistClips;
     for (auto& cl : restoredClips)

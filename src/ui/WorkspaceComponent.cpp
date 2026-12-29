@@ -473,10 +473,9 @@ void WorkspaceComponent::rebuildFuzzyEntries()
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill1", "Fill Channel Steps: Every 1 Step (F)", "Steps", "action:fill1"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps (F)", "Steps", "action:fill2"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill3", "Fill Channel Steps: Every 3 Steps (3F)", "Steps", "action:fill3"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps (4F)", "Steps", "action:fill4"});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill8", "Fill Channel Steps: Every 8 Steps (:fill)", "Steps", "action:fill8"});
     entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill_clear", "Clear Channel Steps", "Steps", "action:fill_clear"});
 
     if (pluginCatalog_ != nullptr)
@@ -531,14 +530,12 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::Redo{});
     else if (entry.payload == "action:scan")
         dispatchCommand(cmd::ScanPlugins{});
-    else if (entry.payload == "action:fill1")
-        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 1, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload == "action:fill2")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 2, 0, StepFillMode::Replace, 0, -1});
-    else if (entry.payload == "action:fill3")
-        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 3, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload == "action:fill4")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 4, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:fill8")
+        dispatchCommand(cmd::FillChannelSteps{0, 0, true, 8, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload == "action:fill_clear")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 0, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload.rfind("inst:", 0) == 0)
@@ -790,6 +787,10 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.numChannels = state_.channelCount();
     ctx.patternLength = state_.patternLength();
     ctx.readStep = [this](int ch, int step) { return state_.stepAt(ch, step); };
+    ctx.hasPianoRollNote = [this](int ch, int64_t tick, int midiNote) {
+        return ch >= 0 && ch < state_.channelCount()
+            && state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.findNoteAt(tick, midiNote) != nullptr;
+    };
     ctx.pianoRollVisible = state_.pianoRollVisible();
     ctx.browserVisible = state_.browserVisible();
     ctx.playlistVisible = state_.playlistVisible();

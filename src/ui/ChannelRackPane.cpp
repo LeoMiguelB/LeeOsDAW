@@ -346,24 +346,14 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
                 onSyncFocus_(FocusedPane::ChannelRack, CursorPos{ch, cursor_.step, cursor_.mixerStrip});
 
             juce::PopupMenu menu;
-            menu.addItem(1, "Fill each 1 step");
             menu.addItem(2, "Fill each 2 steps");
-            menu.addItem(3, "Fill each 3 steps");
             menu.addItem(4, "Fill each 4 steps");
-            menu.addItem(6, "Fill each 6 steps");
             menu.addItem(8, "Fill each 8 steps");
-            menu.addSeparator();
-            menu.addItem(101, "Add fill: every 2 steps");
-            menu.addItem(102, "Clear steps");
             menu.showMenuAsync(juce::PopupMenu::Options(), [dispatch = dispatchCommand_, ch](int result)
             {
-                if (dispatch == nullptr || result == 0)
+                if (dispatch == nullptr)
                     return;
-                if (result == 101)
-                    dispatch(cmd::FillChannelSteps{ch, ch, false, 2, 0, StepFillMode::Add, 0, -1});
-                else if (result == 102)
-                    dispatch(cmd::FillChannelSteps{ch, ch, false, 0, 0, StepFillMode::Replace, 0, -1});
-                else if (result == 1 || result == 2 || result == 3 || result == 4 || result == 6 || result == 8)
+                if (result == 2 || result == 4 || result == 8)
                     dispatch(cmd::FillChannelSteps{ch, ch, false, result, 0, StepFillMode::Replace, 0, -1});
             });
             return;

@@ -95,6 +95,76 @@ TEST_CASE("compilePlaylistPlan flattens multi-pattern clips and evaluates automa
     REQUIRE(compiled->automationLanes[0].evaluateAt(kTicksPerBar * 2) == Catch::Approx(1.0f));
 }
 
+TEST_CASE("compilePlaylistPlan emits both step hits and Piano Roll notes on one channel (FL both-sound)", "[phase3][playlist][both-sound]")
+{
+    std::vector<PatternData> patterns(1);
+    patterns[0].name = "Both";
+    patterns[0].lengthSteps = 16;
+    patterns[0].channelSteps[0] = (1ULL << 0);                       // step hit on step 1
+    patterns[0].channelPianoRolls[0].addNote(0, 240, 67, 0.9f, false); // authored note at same tick
+
+    PlaylistModel pl;
+    PlaylistClip c0;
+    c0.kind = PlaylistClipKind::Pattern;
+    c0.trackIndex = 0;
+    c0.startTick = 0;
+    c0.durationTicks = kTicksPerBar;
+    c0.patternIndex = 0;
+    pl.addClip(c0);
+
+    auto compiled = compilePlaylistPlan(pl, patterns, 4);
+    REQUIRE(compiled != nullptr);
+
+    // Step hit (pitch 60, NoteOn-only) + authored NoteOn(67) + NoteOff(67)
+    int stepOns60 = 0;
+    int noteOns67 = 0;
+    for (const auto& ev : compiled->songNoteEvents)
+    {
+        if (ev.kind == ScheduledEventKind::NoteOn && ev.midiNote == 60)
+            ++stepOns60;
+        if (ev.kind == ScheduledEventKind::NoteOn && ev.midiNote == 67)
+            ++noteOns67;
+    }
+    REQUIRE(stepOns60 == 1);
+    REQUIRE(noteOns67 == 1);
+}
+
+TEST_CASE("compilePlaylistPlan skips tombstoned pattern slots and keeps their clips silent", "[phase3][playlist][tombstone]")
+{
+    std::vector<PatternData> patterns(2);
+    patterns[0].name = "Live";
+    patterns[0].lengthSteps = 16;
+    patterns[0].channelSteps[0] = (1ULL << 0);
+    patterns[1].name = "Deleted";
+    patterns[1].tombstone = true;
+    patterns[1].lengthSteps = 16;
+    patterns[1].channelSteps[0] = (1ULL << 2);
+
+    PlaylistModel pl;
+    PlaylistClip live;
+    live.kind = PlaylistClipKind::Pattern;
+    live.trackIndex = 0;
+    live.startTick = 0;
+    live.durationTicks = kTicksPerBar;
+    live.patternIndex = 0;
+    pl.addClip(live);
+    PlaylistClip dead;
+    dead.kind = PlaylistClipKind::Pattern;
+    dead.trackIndex = 1;
+    dead.startTick = 0;
+    dead.durationTicks = kTicksPerBar;
+    dead.patternIndex = 1;
+    pl.addClip(dead);
+
+    auto compiled = compilePlaylistPlan(pl, patterns, 4);
+    REQUIRE(compiled != nullptr);
+    int stepOns = 0;
+    for (const auto& ev : compiled->songNoteEvents)
+        if (ev.kind == ScheduledEventKind::NoteOn && ev.midiNote == 60)
+            ++stepOns;
+    REQUIRE(stepOns == 1); // only the live pattern's hit
+}
+
 TEST_CASE("PlaylistModel resizeRange prolongs and shrinks highlighted clips with 240-tick min clamp", "[playlist][visual]")
 {
     PlaylistModel pl;

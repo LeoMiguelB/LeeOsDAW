@@ -470,6 +470,79 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
             REQUIRE_FALSE(CommandParser::parse(":fill 2 4 4").ok()); // offset must be < every
             REQUIRE_FALSE(CommandParser::parse(":fill 33 2").ok());  // channel out of range
         }
+
+        // Ex commands: :clearpr, :pitch, :auto pan, :patclone/:patdel/:patrename
+        {
+            auto cp1 = CommandParser::parse(":clearpr");
+            REQUIRE(cp1.ok());
+            REQUIRE(std::get<cmd::ClearPianoRollChannel>(*cp1.command).useFocusedChannel);
+            auto cp2 = CommandParser::parse(":clearpr 3");
+            REQUIRE(cp2.ok());
+            REQUIRE(std::get<cmd::ClearPianoRollChannel>(*cp2.command).channel == 2);
+            REQUIRE_FALSE(CommandParser::parse(":clearpr 99").ok());
+            REQUIRE_FALSE(CommandParser::parse(":clearpr 1 2").ok());
+
+            auto pi1 = CommandParser::parse(":pitch -12");
+            REQUIRE(pi1.ok());
+            const auto& p1 = std::get<cmd::SetChannelPitch>(*pi1.command);
+            REQUIRE(p1.useFocusedChannel);
+            REQUIRE(p1.semitones == -12);
+            auto pi2 = CommandParser::parse(":pitch 4 7");
+            REQUIRE(pi2.ok());
+            REQUIRE(std::get<cmd::SetChannelPitch>(*pi2.command).channel == 3);
+            REQUIRE(std::get<cmd::SetChannelPitch>(*pi2.command).semitones == 7);
+            REQUIRE_FALSE(CommandParser::parse(":pitch 49").ok());
+            REQUIRE_FALSE(CommandParser::parse(":pitch -49").ok());
+            REQUIRE_FALSE(CommandParser::parse(":pitch").ok());
+            REQUIRE_FALSE(CommandParser::parse(":pitch 2 x").ok());
+
+            auto ap1 = CommandParser::parse(":auto pan 2 1 4 ins1 1.0 0.0");
+            REQUIRE(ap1.ok());
+            const auto& a1 = std::get<cmd::AddAutomationClip>(*ap1.command);
+            REQUIRE(a1.targetKind == AutomationTargetKind::MixerPan);
+            REQUIRE(a1.trackIndex == 1);
+            REQUIRE(a1.durationTicks == kTicksPerBar * 4);
+            REQUIRE(a1.targetNodeId == 1);
+            auto ap2 = CommandParser::parse(":auto 2 1 4 ins1 0.0 1.0");
+            REQUIRE(ap2.ok());
+            REQUIRE(std::get<cmd::AddAutomationClip>(*ap2.command).targetKind == AutomationTargetKind::MixerGainDb);
+            REQUIRE_FALSE(CommandParser::parse(":auto pan 2 1 4 ins1 2.0 0.0").ok());
+            REQUIRE_FALSE(CommandParser::parse(":auto pan 2 1").ok());
+
+            auto pc1 = CommandParser::parse(":patclone");
+            REQUIRE(pc1.ok());
+            REQUIRE(std::get<cmd::ClonePattern>(*pc1.command).useActiveSource);
+            auto pc2 = CommandParser::parse(":patclone 3");
+            REQUIRE(pc2.ok());
+            const auto& c2 = std::get<cmd::ClonePattern>(*pc2.command);
+            REQUIRE_FALSE(c2.useActiveSource);
+            REQUIRE(c2.sourceIndex == 2);
+            REQUIRE(c2.name.empty());
+            auto pc3 = CommandParser::parse(":patclone 3 \"My Hook\"");
+            REQUIRE(pc3.ok());
+            REQUIRE(std::get<cmd::ClonePattern>(*pc3.command).name == "My Hook");
+            REQUIRE_FALSE(CommandParser::parse(":patclone 99").ok());
+            REQUIRE_FALSE(CommandParser::parse(":patclone x").ok());
+
+            REQUIRE(std::holds_alternative<cmd::DeletePattern>(*CommandParser::parse(":patdel 2").command));
+            REQUIRE_FALSE(CommandParser::parse(":patdel").ok());
+            REQUIRE_FALSE(CommandParser::parse(":patdel 99").ok());
+            REQUIRE_FALSE(CommandParser::parse(":patdel 2 3").ok());
+
+            auto pr1 = CommandParser::parse(":patrename Verse");
+            REQUIRE(pr1.ok());
+            const auto& r1 = std::get<cmd::RenamePattern>(*pr1.command);
+            REQUIRE(r1.useActivePattern);
+            REQUIRE(r1.name == "Verse");
+            auto pr2 = CommandParser::parse(":patrename 2 Verse Chorus");
+            REQUIRE(pr2.ok());
+            const auto& r2 = std::get<cmd::RenamePattern>(*pr2.command);
+            REQUIRE_FALSE(r2.useActivePattern);
+            REQUIRE(r2.patternIndex == 1);
+            REQUIRE(r2.name == "Verse Chorus");
+            REQUIRE_FALSE(CommandParser::parse(":patrename").ok());
+            REQUIRE_FALSE(CommandParser::parse(":patrename 99 X").ok());
+        }
     }
 
     ModalInputRouter router;
@@ -577,6 +650,55 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
         REQUIRE(vfc.minStep == 2);
         REQUIRE(vfc.maxStep == 4);
         fr.handleKey(kEsc(), ctx);
+    }
+
+    // Piano Roll Enter precedence: authored note wins; step-note toggles the step.
+    {
+        auto stepCtx = makeCtx(4, 16);
+        stepCtx.gridSnapTicks = 240;
+        stepCtx.readStep = [](int, int step) { return step == 0; };
+        stepCtx.hasPianoRollNote = [](int, int64_t, int) { return false; };
+
+        // Step-note only -> SetStep{ch, step, false}
+        ModalInputRouter sn;
+        sn.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, stepCtx);
+        auto snc = sn.handleKey(kEnter(), stepCtx);
+        REQUIRE(snc.size() == 1);
+        const auto& ss = std::get<cmd::SetStep>(snc[0]);
+        REQUIRE(ss.channel == 0);
+        REQUIRE(ss.step == 0);
+        REQUIRE_FALSE(ss.active);
+
+        // Authored note at cursor -> TogglePianoRollNote (step untouched)
+        auto noteCtx = stepCtx;
+        noteCtx.hasPianoRollNote = [](int, int64_t tick, int note) { return tick == 0 && note == 60; };
+        ModalInputRouter an;
+        an.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, noteCtx);
+        auto anc = an.handleKey(kEnter(), noteCtx);
+        REQUIRE(std::holds_alternative<cmd::TogglePianoRollNote>(anc[0]));
+
+        // Neither -> TogglePianoRollNote adds a note at pitch 60
+        auto emptyCtx = stepCtx;
+        emptyCtx.readStep = [](int, int) { return false; };
+        ModalInputRouter nn;
+        nn.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, emptyCtx);
+        auto nnc = nn.handleKey(kEnter(), emptyCtx);
+        REQUIRE(std::holds_alternative<cmd::TogglePianoRollNote>(nnc[0]));
+
+        // INSERT mode: same precedence; note path also advances the cursor.
+        ModalInputRouter ins;
+        ins.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, stepCtx);
+        ins.handleKey(kChar('i'), stepCtx);
+        auto insc = ins.handleKey(kEnter(), stepCtx);
+        REQUIRE(std::holds_alternative<cmd::SetStep>(insc[0]));
+        REQUIRE(std::get<cmd::SetStep>(insc[0]).step == 0);
+
+        ModalInputRouter ins2;
+        ins2.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, noteCtx);
+        ins2.handleKey(kChar('i'), noteCtx);
+        auto ins2c = ins2.handleKey(kEnter(), noteCtx);
+        REQUIRE(std::holds_alternative<cmd::TogglePianoRollNote>(ins2c[0]));
+        REQUIRE(ins2.cursor().noteTick == 240); // advanced past the toggled note
     }
 
     // Ctrl-w > / < / + / - / = emit ResizePane

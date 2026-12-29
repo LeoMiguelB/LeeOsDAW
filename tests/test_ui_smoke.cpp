@@ -202,6 +202,59 @@ TEST_CASE("Step fill presets: mouse menu path and Vim F key reach identical step
     REQUIRE(mouseState.channels()[1].stepMask == 0x9249u);
 }
 
+TEST_CASE("Piano Roll renders Channel Rack steps as editable step-notes with note-first precedence",
+          "[ui][pr][steps][parity]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    // Step 1 active on Ch 1; open the Piano Roll; render with the step-note visible.
+    workspace.simulateStepClick(0, 0);
+    REQUIRE(state.stepAt(0, 0));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('p', juce::ModifierKeys{}, 'p')));
+    REQUIRE(state.pianoRollVisible());
+    workspace.refreshViews();
+
+    juce::Image img(juce::Image::ARGB, 1280, 720, true);
+    {
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+    }
+    REQUIRE(img.isValid());
+
+    // Click the step-note at tick 0 / pitch 60 -> toggles the step off (no authored note there).
+    workspace.simulatePianoRollClick(0, 60);
+    REQUIRE_FALSE(state.stepAt(0, 0));
+
+    // Click empty cell at (240, 64) -> authored note added; second click removes it.
+    workspace.refreshViews();
+    workspace.simulatePianoRollClick(240, 64);
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(240, 64) != nullptr);
+    workspace.refreshViews();
+    workspace.simulatePianoRollClick(240, 64);
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(240, 64) == nullptr);
+
+    // Authored note elsewhere (pitch 67) does not block toggling step 2 at (240, 60).
+    workspace.refreshViews();
+    workspace.simulatePianoRollClick(240, 67);
+    state.applyCommand(leeos::cmd::SetStep{0, 1, true});
+    workspace.refreshViews();
+    workspace.simulatePianoRollClick(240, 60);
+    REQUIRE_FALSE(state.stepAt(0, 1));
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(240, 67) != nullptr);
+
+    engine.clearActivePlanForTeardown();
+}
+
 TEST_CASE("Phase 2 UI: PianoRollPane, BrowserPane, FuzzyPaletteOverlay offscreen render and mouse-to-Vim parity", "[ui][phase2][smoke]")
 {
     juce::ScopedJuceInitialiser_GUI juceGui;

@@ -739,7 +739,22 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         if (key.isEnter)
         {
             clearPendingCount();
-            cmds.push_back(cmd::TogglePianoRollNote{cursor_.channel, cursor_.noteTick, cursor_.midiNote, snap, 0.85f});
+            // Step-note precedence: authored note at cursor wins; otherwise an
+            // active step at pitch 60 toggles off (FL-style unified view).
+            const bool hasNote = ctx.hasPianoRollNote
+                ? ctx.hasPianoRollNote(cursor_.channel, cursor_.noteTick, cursor_.midiNote)
+                : false;
+            const int stepIdx = (cursor_.midiNote == 60
+                                 && cursor_.noteTick >= 0
+                                 && cursor_.noteTick % static_cast<int64_t>(kTicksPerSixteenth) == 0)
+                ? static_cast<int>(cursor_.noteTick / static_cast<int64_t>(kTicksPerSixteenth))
+                : -1;
+            const bool stepActive = stepIdx >= 0 && stepIdx < ctx.patternLength
+                && ctx.readStep && ctx.readStep(cursor_.channel, stepIdx);
+            if (!hasNote && stepActive)
+                cmds.push_back(cmd::SetStep{cursor_.channel, stepIdx, false});
+            else
+                cmds.push_back(cmd::TogglePianoRollNote{cursor_.channel, cursor_.noteTick, cursor_.midiNote, snap, 0.85f});
             return cmds;
         }
         if (key.ch == 'S' || (key.shift && key.ch == 's'))
@@ -906,7 +921,20 @@ std::vector<ProjectCommand> ModalInputRouter::handleInsertStep(const KeyInput& k
         }
         if (key.isSpace || key.isEnter)
         {
-            cmds.push_back(cmd::TogglePianoRollNote{cursor_.channel, cursor_.noteTick, cursor_.midiNote, snap, 0.85f});
+            const bool hasNote = ctx.hasPianoRollNote
+                ? ctx.hasPianoRollNote(cursor_.channel, cursor_.noteTick, cursor_.midiNote)
+                : false;
+            const int stepIdx = (cursor_.midiNote == 60
+                                 && cursor_.noteTick >= 0
+                                 && cursor_.noteTick % static_cast<int64_t>(kTicksPerSixteenth) == 0)
+                ? static_cast<int>(cursor_.noteTick / static_cast<int64_t>(kTicksPerSixteenth))
+                : -1;
+            const bool stepActive = stepIdx >= 0 && stepIdx < ctx.patternLength
+                && ctx.readStep && ctx.readStep(cursor_.channel, stepIdx);
+            if (!hasNote && stepActive)
+                cmds.push_back(cmd::SetStep{cursor_.channel, stepIdx, false});
+            else
+                cmds.push_back(cmd::TogglePianoRollNote{cursor_.channel, cursor_.noteTick, cursor_.midiNote, snap, 0.85f});
             const int64_t patTicks = static_cast<int64_t>(std::max(1, ctx.patternLength)) * kTicksPerSixteenth;
             cursor_.noteTick = (cursor_.noteTick + snap) % patTicks;
             cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,

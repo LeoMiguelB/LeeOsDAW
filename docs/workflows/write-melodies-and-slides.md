@@ -1,7 +1,7 @@
 ---
 title: Write Melodies & Slides
 description: Open the 960 PPQN Piano Roll, change grid snap, resize or prolong groups of notes, transpose, quantize, and add FL-style Slide glides.
-keywords: [piano roll, pr, gp, open piano roll, exit piano roll, melody, chord, notes, length, duration, prolong, shorten, resize, highlight, visual, copy, paste, drag and copy, transpose, octave, semitone, quantize, snap, grid, triplet, 1/8, 1/2, bar, velocity, slide, glide, portamento, 808]
+keywords: [piano roll, pr, gp, open piano roll, exit piano roll, clearpr, step-notes, melody, chord, notes, length, duration, prolong, shorten, resize, highlight, visual, copy, paste, drag and copy, transpose, octave, semitone, quantize, snap, grid, triplet, 1/8, 1/2, bar, velocity, slide, glide, portamento, 808]
 ---
 
 # Write Melodies & Slides
@@ -22,6 +22,7 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
 | Transpose selected notes | Piano Roll (`VISUAL`) | `K`/`J` (`±1`), `Ctrl-k`/`Ctrl-j` (`±12`) |
 | Quantize selected notes | Piano Roll (`VISUAL`) | `Q` (`Shift+q`) |
 | Toggle FL-style Slide | Piano Roll (`NORMAL`) | `S` (`Shift+s`) |
+| Clear all PR notes on channel | Anywhere (`COMMAND`) | `:clearpr [<ch>]` (steps untouched; undoable) |
 | Nudge note velocity | Piano Roll (`NORMAL`) | `[count]-` / `[count]=` (`±0.05`) |
 
 ---
@@ -35,7 +36,7 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
    - Press **`gs`** to cycle (`bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none`).
    - Or jump directly with `:snap pr 1/8`, `:snap pr 1/3` (triplets), or `:snap none`.
 
-> **Tip:** Once a channel has at least one Piano Roll note, it automatically plays the Piano Roll instead of its step grid and shows a mini-preview in the Channel Rack.
+> **Rack↔PR Sync:** Channel Rack steps appear inside the Piano Roll as muted minimum-length pitch-60 step-notes, and **both steps and Piano Roll notes sound together** (entering the same hit in both places double-triggers). `Enter` or clicking acts on authored Piano Roll notes first; on a step-note with no PR note at the cursor, it toggles that step. Visual operations (`y`, `d`/`x`, transpose, quantize, resize) affect authored Piano Roll notes only. Clear notes+slides with `:clearpr [<ch>]` without touching steps.
 
 ### 2. Place notes & chords
 - Move with **`h`/`l`** (time by grid snap) and **`j`/`k`** (pitch by 1 semitone). Prefix counts like `4l` (1 beat at `1/16` snap) or `12k` (1 octave).

@@ -288,6 +288,8 @@ std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
                 continue;
 
             const auto& pat = patterns[static_cast<std::size_t>(clip.patternIndex)];
+            if (pat.tombstone)
+                continue;
             const int patSteps = std::clamp(pat.lengthSteps, 1, kMaxSteps);
             const int64_t patLenTicks = static_cast<int64_t>(patSteps) * static_cast<int64_t>(kTicksPerSixteenth);
             const int64_t clipEnd = clip.startTick + clip.durationTicks;
@@ -326,7 +328,7 @@ std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
                         }
                     }
                 }
-                else if (pat.channelSteps[chIdx] != 0ULL)
+                if (pat.channelSteps[chIdx] != 0ULL)
                 {
                     const uint64_t mask = pat.channelSteps[chIdx];
                     for (int64_t loopOrigin = 0; loopOrigin < clip.durationTicks + clip.patternOffsetTicks; loopOrigin += patLenTicks)

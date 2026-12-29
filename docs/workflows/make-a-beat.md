@@ -22,6 +22,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 | Rapid step entry | Channel Rack (`INSERT`) | `i`, then `Space` / `Enter` |
 | Set pattern length | Anywhere (`COMMAND`) | `:steps <1..64>` (default `16`) |
 | Choke overlapping 808s | Channel Rack (`NORMAL`) | `c`, `C` button, or `:cutself <ch> on` |
+| Transpose sampler channel pitch | Anywhere (`COMMAND`) | `:pitch [<ch>] <-48..48>` (semitones; undoable) |
 | Toggle step grid / PR preview | Channel Rack (`NORMAL`) | `gv` or `:stepview` |
 
 ---
@@ -52,7 +53,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 ### 2. Program a basic groove (`NORMAL` mode)
 - Move with `h` / `l` (steps) and `j` / `k` (channels). Use counts like `4l` to jump 4 steps (1 beat).
 - Press **`Enter`** to toggle the step under the cursor (or click it directly).
-- **Fast preset (FL-style fill):** focus a free-hat channel and press **`F`** — hits land on every 2 steps (classic 8th-note hats), replacing that channel's pattern. Use a count for other feels (`3F` triplet steps, `4F` quarter notes), add an offset with `:fill <ch> 2 1 add` for offbeats, or **right-click** the channel row to pick a fill from the menu. Press **`u`** to undo a fill.
+- **Fast preset (FL-style fill):** focus a free-hat channel and press **`F`** — hits land on every 2 steps (classic 8th-note hats), replacing that channel's pattern. Use a count for other feels (`3F` triplet steps, `4F` quarter notes), add an offset with `:fill <ch> 2 1 add` for offbeats, **right-click** the channel row for the FL-exact menu (**Fill each 2 / 4 / 8 steps**), or pick **Fill every 2 / 4 / 8 steps** / **Clear Channel Steps** in the `/` palette. Press **`u`** to undo a fill.
 
 ### 3. Rapid-fire entry (`INSERT` mode)
 1. Press **`i`** in the Channel Rack.
@@ -77,7 +78,8 @@ Channel 4 (`808`) starts with **Cut Self** on so each new hit chokes the previou
 - **Fill presets:** `F` (every 2 steps) is the fastest closed-hat pattern; `3F` gives triplet steps, `:fill <ch> 4 2` starts on step 3, `add` keeps your existing hits, and `:fill <ch> clear` empties a channel. In `VISUAL`, `F` fills just the highlighted range.
 - **Change pattern length:** `:steps 32` for 2 bars, `:steps 64` for 4 bars, `:steps 12` for triplet/3-beat feels.
 - **Change tempo:** `:bpm 140` or click/drag **BPM** in the Transport Bar.
-- **Mini-preview vs step buttons:** Once a channel has Piano Roll notes, its row shows an FL-style mini-preview. Press **`Enter`** on it to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.
+- **Sampler pitch transpose:** `:pitch 4 -2` lowers Channel 4's sampler playback by 2 semitones (`-48..+48`, undoable, persisted in `.leeos`; plugin channels are unaffected).
+- **Mini-preview & Piano Roll sync:** Channel Rack steps also appear inside the Piano Roll as muted pitch-60 step-notes, and **both steps and Piano Roll notes sound together** (entering the same hit in both places double-triggers). Clear steps with `:fill clear` or Piano Roll notes with `:clearpr`. Press **`Enter`** on a mini-preview row to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.
 
 ## Related
 - [Write Melodies & Slides](write-melodies-and-slides.md)
