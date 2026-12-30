@@ -66,6 +66,7 @@ public:
     PlaylistGridGeometry currentGridGeometry() const noexcept;
     AutomationClipGeometry automationGeometryForClip(const PlaylistClip& clip) const noexcept;
     const PlaylistViewport& viewport() const noexcept { return viewport_; }
+    void applyViewportZoom(ViewportZoomAction action, int count, int64_t songEndTick, int cursorTrack, int64_t cursorTick);
 
 private:
     static constexpr int kHeaderHeight = 26;

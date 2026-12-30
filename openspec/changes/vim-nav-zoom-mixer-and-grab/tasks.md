@@ -1,0 +1,36 @@
+# Tasks
+
+## 1. Snap-Change Cursor Re-Snapping
+
+- [x] 1.1 Add pure `snapTickToNearest(int64_t tick, GridSnap snap)` in `src/model/GridSnap.h` and `ModalInputRouter::resnapCursorToGrid(FocusedPane pane, GridSnap newSnap, const GridContext& ctx)` in `src/model/ModalInputRouter.h/.cpp` (rounding to `((tick + S/2) / S) * S` for non-`None` snaps, clamping bounds, syncing active Visual endpoints, and preserving exact ticks when switching to `GridSnap::None`); verify with pure C++20 unit tests covering all 9 `GridSnap` values in Playlist and Piano Roll (Normal + Visual).
+- [x] 1.2 Wire `WorkspaceComponent::dispatchCommand` to invoke `router_.resnapCursorToGrid(...)` whenever `cmd::SetGridSnap` (`gs` or `:snap`) executes; verify with an offscreen `WorkspaceComponent` UI smoke test exercising both `gs` and `:snap bar` / `:snap none`.
+
+## 2. Universal Keyboard Zoom & Fine-Snap Playlist Grid
+
+- [x] 2.1 Add `ViewportZoomAction` (`ZoomIn`, `ZoomOut`, `Reset`, `Fit`, `CenterOnCursor`) and non-undoable `cmd::ViewportZoom` to `src/model/ProjectCommand.h` / `src/model/ProjectState.cpp`, extend `ModalInputRouter` with `zPrefixPending_` (`zi`/`zo`/`z0`/`zf`/`zz` + `"z"` in `pendingOperatorString()`) and universal `Ctrl-=` / `Ctrl-+` / `Ctrl--` / `Ctrl-0` in Normal & Visual modes, and ensure `WorkspaceComponent::keyPressed` preserves `=` / `+` / `-` / `0` under `Ctrl`; verify with pure `ModalInputRouter` unit tests.
+- [x] 2.2 Extend `PlaylistViewport::kZoomBarLevels` from `{4, 8, 16, 32}` to `{1, 2, 4, 8, 16, 32}` bars and add `resetZoom()`, `fitRange(...)`, and `centerOnCursor(...)` to both `PlaylistViewport` (`src/model/Playlist.h/.cpp`) and `PianoRollViewport` (`src/model/PianoRoll.h/.cpp`); verify with pure C++20 viewport unit tests covering all 6 Playlist zoom levels, fit, reset, and cursor centering.
+- [x] 2.3 Wire `cmd::ViewportZoom` in `WorkspaceComponent::dispatchCommand` to `PlaylistPane` and `PianoRollPane`, update `PlaylistPane::paint` to render crisp sub-bar grid lines at `1/32` and `none` when zoomed in (with a minimum pixel-spacing threshold), and update Playlist right-edge drag (`PlaylistPane.cpp`) and clip resize/stretch floors (`Playlist.cpp`, `ProjectState.cpp`) to respect `1/32` (`120` ticks) and `none` (`kNoneSnapMicroStepTicks`) instead of clamping at `240` ticks; verify with offscreen `PlaylistPane` & `PianoRollPane` UI smoke tests (zero X11 windows).
+
+## 3. Stopped-Only Playhead Seek on Playlist Slice (`S`)
+
+- [x] 3.1 Update `ProjectState::applyCommand(cmd::SlicePlaylistClip)` in `src/model/ProjectState.cpp` to seek the playhead to `c.sliceTick` via `engine_.setPlayheadTick(c.sliceTick)` when `playlist_.sliceClipAt(...)` succeeds AND `!isPlaying_`, while leaving the playhead untouched when `isPlaying_` is `true`; verify with headless `ProjectState` + `AudioEngine` unit tests covering both stopped and playing states (plus failed/empty-space slice no-op).
+
+## 4. Coarse / Mid-Tier Jumps & Visual `g`-Prefix
+
+- [x] 4.1 Extend `GridContext` with `browserVisibleRows` and `channelRackVisibleRows` (populated in `WorkspaceComponent::makeGridContext()`), implement counted `H` / `L` (`±1 bar` Playlist, `±1 beat` Piano Roll, `±16 steps` Channel Rack) and counted `Ctrl-d` / `Ctrl-u` (`±1 octave` Piano Roll, half-page Browser & Channel Rack up to 32 channels, `±6 dB` Mixer) in Normal & Visual modes, and enable `g`-prefix (`gs`, `gg`) inside `ModalInputRouter::handleVisual`; verify with pure `ModalInputRouter` unit tests across all panes.
+- [x] 4.2 Add `Ctrl-d` / `Ctrl-u` half-page navigation in `SamplePickerModel::handleKey` (`src/model/SamplePickerModel.h/.cpp`) for both `SamplePickerMode::Fuzzy` and `SamplePickerMode::Tree` (moving query clear to `Ctrl-x` while preserving `Ctrl-w` and `Backspace`); update and expand `SamplePickerModel` unit tests to verify Fuzzy and Tree half-page scrolling.
+
+## 5. Mixer Count Bugfix (`g1`–`g8`) & Extreme Level / Pan Shortcuts
+
+- [x] 5.1 Remove bare `1`–`8` interception in Mixer Normal mode in `src/model/ModalInputRouter.cpp`, add `g1`–`g8` FX slot selection under `gPrefixPending_` for `FocusedPane::Mixer`, and add Mixer Normal-mode shortcuts `Ctrl-d`/`Ctrl-u` (`±6 dB`), `r` (`0.0 dB` reset), `M` (`-60.0 dB` / `-inf`), `<`/`>` (`±0.25` counted pan), and `C` (`0.0` center pan); update existing Mixer FX slot tests and add pure `ModalInputRouter` + `ProjectState` unit tests verifying `20j`, `12k`, `20]]`, `g1`–`g8`, and all extreme level/pan shortcuts.
+
+## 6. Interactive Vim Playlist Grab (`InputMode::PlaylistGrab`) & Cleanup
+
+- [x] 6.1 Add `InputMode::PlaylistGrab` (`"GRAB"` in `inputModeName`), `theme::kModeGrab` in `src/ui/Theme.h`, `GrabKind { Move, ResizeEnd, StretchEnd }`, `PlaylistGrabTarget` + `findPlaylistClipAt` callback in `GridContext`, and non-undoable `cmd::CancelUndoTransaction{}` in `src/model/ProjectCommand.h` / `src/model/ProjectState.h/.cpp` (rolling back `pendingTransactionSnapshot_` on cancel without touching undo or redo stacks, and allowing Trim/Stretch toggles within a single transaction); verify with headless `ProjectState` undo-transaction commit and cancel unit tests.
+- [x] 6.2 Implement `ModalInputRouter::handlePlaylistGrab` and Playlist Normal-mode entry keys `t` (Grab-Stretch Audio clip), `r` (Grab-Resize right edge; `T` flips Trim <-> Stretch live on Audio clips), and `M` (Grab-Move across tracks & timeline), supporting live Vim motions (`h`/`l`, `H`/`L`, `w`/`b`/`e`, `W`/`B`, `0`/`^`/`$`, `j`/`k`/`gg`/`G` for Move, counts, `gs` mid-grab), live statusline readout (`grabStatusText()`), `Enter` commit (`cmd::CommitUndoTransaction`), and `Esc` cancel (`cmd::CancelUndoTransaction` + cursor restore), keeping `:fit <bars>` intact; verify with pure `ModalInputRouter` unit tests.
+- [x] 6.3 Wire `StatuslineBar` (`src/ui/StatuslineBar.cpp`) to render the `GRAB` badge and live `[GRAB ...]` readout, wire `findPlaylistClipAt` in `WorkspaceComponent::makeGridContext()`, and remove the duplicate `consumePathsManagerRequest` / `consumeDirectoryPickerRequest` calls in `src/ui/WorkspaceComponent.cpp`; verify with offscreen `WorkspaceComponent` + `StatuslineBar` UI smoke tests covering `t`/`r`/`M`, `T` flip, `gs` mid-grab, `Enter` 1-step undo, and `Esc` clean rollback.
+
+## 7. Documentation & Full 4-Preset Sanitizer Verification
+
+- [x] 7.1 Update BOTH the deep-reference wiki (`docs/wiki/Modes-and-Keybindings.md`, `docs/wiki/Playlist-and-Stretch.md`, `docs/wiki/Piano-Roll.md`, `docs/wiki/Mixer-and-Signal-Flow.md`) AND the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/arrange-a-song.md`, `docs/workflows/mix-and-route.md`, `docs/workflows/navigate-and-customize.md`, `docs/workflows/time-stretch-and-pitch.md`, `docs/workflows/write-melodies-and-slides.md`) plus `README.md` if needed, using Mermaid diagrams only (zero ASCII art); verify every new keybinding (`zi`/`zo`/`z0`/`zf`/`zz`, `Ctrl-=/+/- /0`, `H`/`L`, `Ctrl-d`/`Ctrl-u`, `g1`–`g8`, `r`/`M`/`<`/`>`/`C`, `t`/`r`/`M` Grab) is accurately documented in both doc sets.
+- [x] 7.2 Build and run the full CTest unit, integration, and offscreen UI smoke test suite across all 4 CMake presets (`default`, `asan-ubsan`, `tsan`, `release`) and verify 100% pass with zero sanitizer findings and zero real X11 windows spawned.

@@ -169,7 +169,12 @@ void PlaylistPane::paint(juce::Graphics& g)
     }
 
     // Draw snap grid lines (brighter on bar boundaries).
-    const int64_t lineStep = (playlistSnapTicks_ >= 240 && visBars <= 16) ? playlistSnapTicks_ : kTicksPerBar;
+    // Adaptive sub-bar grid lines: respect 1/32 and none when zoomed in, coarsening until legible (>= 6px)
+    int64_t lineStep = (playlistSnapTicks_ <= kNoneSnapMicroStepTicks) ? kTicksPerSixteenth : playlistSnapTicks_;
+    while (lineStep < kTicksPerBar && static_cast<float>(lineStep) * pxPerTick < 6.0f)
+        lineStep *= 2;
+    if (lineStep > kTicksPerBar)
+        lineStep = kTicksPerBar;
     for (int64_t tick = baseTick; tick <= endTick; tick += lineStep)
     {
         const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(tick - baseTick) * pxPerTick;
@@ -543,6 +548,32 @@ void PlaylistPane::simulateAutomationDragSequence(uint32_t clipId, int pointInde
     }
 }
 
+void PlaylistPane::applyViewportZoom(ViewportZoomAction action, int count, int64_t songEndTick, int cursorTrack, int64_t cursorTick)
+{
+    const int steps = std::max(1, count);
+    switch (action)
+    {
+    case ViewportZoomAction::ZoomIn:
+        for (int i = 0; i < steps; ++i)
+            viewport_.zoomBars(-1);
+        break;
+    case ViewportZoomAction::ZoomOut:
+        for (int i = 0; i < steps; ++i)
+            viewport_.zoomBars(1);
+        break;
+    case ViewportZoomAction::Reset:
+        viewport_.resetZoom();
+        break;
+    case ViewportZoomAction::Fit:
+        viewport_.fitRange(songEndTick);
+        break;
+    case ViewportZoomAction::CenterOnCursor:
+        viewport_.centerOnCursor(cursorTrack, cursorTick);
+        break;
+    }
+    repaint();
+}
+
 void PlaylistPane::simulateClipRightEdgeDrag(uint32_t clipId, const std::vector<int64_t>& targetDurationsTicks)
 {
     if (!dispatchCommand_ || targetDurationsTicks.empty())
@@ -552,7 +583,7 @@ void PlaylistPane::simulateClipRightEdgeDrag(uint32_t clipId, const std::vector<
     {
         dispatchCommand_(cmd::ResizeOrStretchPlaylistClipById{
             clipId,
-            std::max<int64_t>(240, dur),
+            std::max<int64_t>(kNoneSnapMicroStepTicks, dur),
             stretchMode_});
     }
     dispatchCommand_(cmd::CommitUndoTransaction{});
@@ -709,9 +740,9 @@ void PlaylistPane::mouseDrag(const juce::MouseEvent& e)
             playlistSnapTicks_);
         if (rawOpt.has_value())
         {
-            const int64_t snap = std::max<int64_t>(240, playlistSnapTicks_);
-            const int64_t rawEnd = std::max<int64_t>(resizeClipStartTick_ + 240, *rawOpt);
-            const int64_t snappedDur = std::max<int64_t>(240, ((rawEnd - resizeClipStartTick_ + snap / 2) / snap) * snap);
+            const int64_t snap = std::max<int64_t>(kNoneSnapMicroStepTicks, playlistSnapTicks_);
+            const int64_t rawEnd = std::max<int64_t>(resizeClipStartTick_ + kNoneSnapMicroStepTicks, *rawOpt);
+            const int64_t snappedDur = std::max<int64_t>(kNoneSnapMicroStepTicks, ((rawEnd - resizeClipStartTick_ + snap / 2) / snap) * snap);
             if (snappedDur != resizeLastDurationTicks_)
             {
                 resizeLastDurationTicks_ = snappedDur;

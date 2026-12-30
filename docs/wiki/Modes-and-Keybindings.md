@@ -298,3 +298,27 @@ flowchart LR
   - `h` / `-` / `Backspace`: ascend to parent.
   - `Enter` on `./`, or `Space` / `Ctrl-Enter` on any row: confirm directory.
   - `/` inline filter, `Ctrl-v` paste path, `Ctrl-1..9` root jumps, `Ctrl-o` native OS folder dialog fallback.
+
+## 10. Universal Zoom, Coarse Jumps, Mixer Shortcuts & Playlist Grab
+
+- **Keyboard Zoom (`Playlist` & `Piano Roll`, Normal & Visual)**:
+  - `zi` / `Ctrl-=` / `Ctrl-+`: zoom in
+  - `zo` / `Ctrl--`: zoom out
+  - `z0` / `Ctrl-0`: reset default zoom (`8` bars in Playlist, `1` bar in Piano Roll)
+  - `zf`: fit full song / pattern range
+  - `zz`: center viewport on cursor
+  - Pending `z` is shown in the statusline `showcmd` buffer.
+- **Snap-Change Cursor Re-Snapping**: changing grid snap via `gs` or `:snap` to any non-`none` division rounds `playlistTick` / `noteTick` to the nearest grid line `((tick + S/2) / S) * S` and updates any active Visual selection endpoint. Switching *to* `none` preserves the exact cursor tick.
+- **Mid-Tier & Half-Page Jumps (Normal & Visual, counted)**:
+  - `H` / `L`: `±1 bar` (`Playlist`), `±1 beat` (`Piano Roll`), `±16 steps` (`Channel Rack`)
+  - `Ctrl-d` / `Ctrl-u`: `±1 octave` (`Piano Roll`), half-page scroll (`Browser`, `Channel Rack` up to 32 channels, `Sample Picker` in both Fuzzy & Tree modes — query clear is now `Ctrl-x`), `±6.0 dB` coarse fader (`Mixer`)
+  - `g`-prefix in Visual mode: `gs` cycles grid snap and `gg` jumps to top while keeping Visual active.
+- **Mixer Counts & Extreme Shortcuts (`Mixer`, Normal)**:
+  - **Direct FX slot selection moved to `g1`–`g8`** so Vim numeric counts (`20j`, `12k`, `20]]`) accumulate unobstructed.
+  - `r`: reset fader to `0.0 dB`; `M`: drop fader to `-60.0 dB` (`-inf`).
+  - `<` / `>`: coarse pan `±0.25` (counted); `C`: center pan (`0.0`).
+- **Interactive `GRAB` Mode (`PlaylistGrab`)**:
+  - `t`: Grab-Stretch Audio clip right edge
+  - `r`: Grab-Resize right edge (`T` flips Trim ↔ Stretch live on Audio clips)
+  - `M`: Grab-Move clip across tracks & timeline
+  - Any Vim motion (`h`/`l`, `H`/`L`, `w`/`b`/`e`, `W`/`B`, `0`/`^`/`$`, plus `j`/`k`/`gg`/`G` in Move) + `gs` updates the clip live with a statusline readout (`[GRAB STRETCH 1.25x · 2.0b]`, `[GRAB MOVE Trk N · Bar B]`). `Enter` commits as 1 atomic undo step; `Esc` cleanly rolls back clip & cursor without polluting undo/redo history.

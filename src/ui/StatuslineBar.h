@@ -24,6 +24,7 @@ public:
 
     const std::string& displayedFuzzyQuery() const noexcept { return fuzzyQuery_; }
     const std::string& displayedPendingOp() const noexcept { return pendingOp_; }
+    const std::string& displayedGrabStatus() const noexcept { return grabStatus_; }
 
 private:
     InputMode mode_ = InputMode::Normal;
@@ -31,6 +32,7 @@ private:
     CursorPos cursor_{};
     std::string pendingCount_;
     std::string pendingOp_;
+    std::string grabStatus_;
     std::string commandBuffer_;
     std::string fuzzyQuery_;
     std::string message_;

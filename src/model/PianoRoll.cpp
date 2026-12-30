@@ -371,6 +371,28 @@ void PianoRollViewport::zoomTicks(int dir, int64_t patternTotalTicks) noexcept
     clamp(patternTotalTicks);
 }
 
+void PianoRollViewport::resetZoom(int64_t patternTotalTicks) noexcept
+{
+    visibleTicks = kTicksPerBar;
+    clamp(patternTotalTicks);
+}
+
+void PianoRollViewport::fitRange(int64_t patternTotalTicks) noexcept
+{
+    firstVisibleTick = 0;
+    visibleTicks = std::max<int64_t>(4 * static_cast<int64_t>(kTicksPerSixteenth), patternTotalTicks);
+    clamp(patternTotalTicks);
+}
+
+void PianoRollViewport::centerOnCursor(int midiNote, int64_t tick, int64_t patternTotalTicks) noexcept
+{
+    clamp(patternTotalTicks);
+    const int note = std::clamp(midiNote, kMinMidiNote, kMaxMidiNote);
+    baseMidiNote = note - visibleNotes / 2;
+    firstVisibleTick = std::max<int64_t>(0, tick) - visibleTicks / 2;
+    clamp(patternTotalTicks);
+}
+
 float PianoRollGridGeometry::rowHeight() const noexcept
 {
     return (visibleNotes > 0) ? (static_cast<float>(height) / static_cast<float>(visibleNotes)) : 0.0f;

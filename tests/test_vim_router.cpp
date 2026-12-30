@@ -923,8 +923,9 @@ TEST_CASE("Pass 1 Vim router: Mixer FX keys, PR Visual ergonomics, Ctrl-w center
     auto plX = router.handleKey(KeyInput{'x'}, ctx);
     REQUIRE(std::holds_alternative<cmd::DeleteClipAtCursor>(plX[0]));
 
-    // Mixer FX keys: 1-8, b, J, K, x
+    // Mixer FX keys: g1-g8, b, J, K, x
     router.syncFocusAndCursor(FocusedPane::Mixer, CursorPos{0, 0, 1, 0, 60, 0, 0}, ctx);
+    router.handleKey(KeyInput{'g'}, ctx);
     router.handleKey(KeyInput{'2'}, ctx);
     REQUIRE(router.cursor().fxSlot == 1);
     auto mxB = router.handleKey(KeyInput{'b'}, ctx);
@@ -1361,4 +1362,180 @@ TEST_CASE("Vim word motions w/b/e and W/B work across all 5 panes with Visual su
     REQUIRE(std::holds_alternative<cmd::ToggleFxBypass>(bCmds[0]));
     sendKey('w'); REQUIRE(router.cursor().mixerStrip == 4);
     sendKey('B', true); REQUIRE(router.cursor().mixerStrip == 0);
+}
+
+TEST_CASE("snapTickToNearest and ModalInputRouter::resnapCursorToGrid", "[vim][snap]")
+{
+    REQUIRE(snapTickToNearest(1234, GridSnap::None) == 1234);
+    REQUIRE(snapTickToNearest(1920, GridSnap::Bar) == 3840);
+    REQUIRE(snapTickToNearest(1919, GridSnap::Bar) == 0);
+    REQUIRE(snapTickToNearest(1000, GridSnap::Quarter) == 960);
+    REQUIRE(snapTickToNearest(125, GridSnap::ThirtySecond) == 120);
+
+    ModalInputRouter router;
+    GridContext ctx = makeCtx(4, 16);
+    CursorPos c;
+    c.playlistTick = 1950;
+    router.syncFocusAndCursor(FocusedPane::Playlist, c, ctx);
+    router.resnapCursorToGrid(FocusedPane::Playlist, GridSnap::Bar, ctx);
+    REQUIRE(router.cursor().playlistTick == 3840);
+
+    router.resnapCursorToGrid(FocusedPane::Playlist, GridSnap::None, ctx);
+    REQUIRE(router.cursor().playlistTick == 3840);
+
+    c.noteTick = 1000;
+    router.syncFocusAndCursor(FocusedPane::PianoRoll, c, ctx);
+    router.handleKey(kChar('v'), ctx);
+    router.resnapCursorToGrid(FocusedPane::PianoRoll, GridSnap::Quarter, ctx);
+    REQUIRE(router.cursor().noteTick == 960);
+    REQUIRE(router.visualSelection().endTick == 960);
+}
+
+TEST_CASE("z-prefix and Ctrl zoom commands on Playlist and PianoRoll", "[vim][zoom]")
+{
+    ModalInputRouter router;
+    GridContext ctx = makeCtx(4, 16);
+    router.syncFocusAndCursor(FocusedPane::Playlist, CursorPos{}, ctx);
+
+    REQUIRE(router.handleKey(kChar('z'), ctx).empty());
+    REQUIRE(router.pendingOperatorString() == "z");
+    auto zi = router.handleKey(kChar('i'), ctx);
+    REQUIRE(zi.size() == 1);
+    REQUIRE(std::get<cmd::ViewportZoom>(zi[0]).action == ViewportZoomAction::ZoomIn);
+
+    router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(kChar('o'), ctx)[0]).action == ViewportZoomAction::ZoomOut);
+    router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(kChar('0'), ctx)[0]).action == ViewportZoomAction::Reset);
+    router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(kChar('f'), ctx)[0]).action == ViewportZoomAction::Fit);
+    router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(kChar('z'), ctx)[0]).action == ViewportZoomAction::CenterOnCursor);
+
+    KeyInput ctrlEq{'='}; ctrlEq.ctrl = true;
+    KeyInput ctrlMinus{'-'}; ctrlMinus.ctrl = true;
+    KeyInput ctrlZero{'0'}; ctrlZero.ctrl = true;
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(ctrlEq, ctx)[0]).action == ViewportZoomAction::ZoomIn);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(ctrlMinus, ctx)[0]).action == ViewportZoomAction::ZoomOut);
+    REQUIRE(std::get<cmd::ViewportZoom>(router.handleKey(ctrlZero, ctx)[0]).action == ViewportZoomAction::Reset);
+}
+
+TEST_CASE("H/L, Ctrl-d/Ctrl-u, Visual g-prefix, and Mixer counts/shortcuts", "[vim][nav][mixer]")
+{
+    ModalInputRouter router;
+    GridContext ctx = makeCtx(32, 32);
+    ctx.browserItemCount = 40;
+    ctx.browserVisibleRows = 12;
+    ctx.channelRackVisibleRows = 12;
+
+    // Playlist H/L
+    router.syncFocusAndCursor(FocusedPane::Playlist, CursorPos{}, ctx);
+    router.handleKey(kChar('2'), ctx);
+    router.handleKey(kChar('L'), ctx);
+    REQUIRE(router.cursor().playlistTick == 2 * kTicksPerBar);
+    router.handleKey(kChar('H'), ctx);
+    REQUIRE(router.cursor().playlistTick == kTicksPerBar);
+
+    // PianoRoll H/L + Ctrl-d/Ctrl-u + Visual g-prefix
+    CursorPos pr{}; pr.midiNote = 60; pr.noteTick = 0;
+    router.syncFocusAndCursor(FocusedPane::PianoRoll, pr, ctx);
+    router.handleKey(kChar('L'), ctx);
+    REQUIRE(router.cursor().noteTick == kPpqn);
+    KeyInput ctrlU{'u'}; ctrlU.ctrl = true;
+    KeyInput ctrlD{'d'}; ctrlD.ctrl = true;
+    router.handleKey(ctrlU, ctx);
+    REQUIRE(router.cursor().midiNote == 72);
+    router.handleKey(ctrlD, ctx);
+    REQUIRE(router.cursor().midiNote == 60);
+    router.handleKey(kChar('v'), ctx);
+    router.handleKey(kChar('g'), ctx);
+    auto vgs = router.handleKey(kChar('s'), ctx);
+    REQUIRE(router.mode() == InputMode::Visual);
+    REQUIRE(std::holds_alternative<cmd::SetGridSnap>(vgs[0]));
+
+    // ChannelRack half-page Ctrl-d
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{}, ctx);
+    router.handleKey(ctrlD, ctx);
+    REQUIRE(router.cursor().channel == 6);
+
+    // Mixer counts unobstructed + g1-g8 + r/M/</>/C
+    router.handleKey(kEsc(), ctx);
+    router.syncFocusAndCursor(FocusedPane::Mixer, CursorPos{0, 0, 1, 0, 60, 0, 0}, ctx);
+    router.handleKey(kChar('g'), ctx);
+    router.handleKey(kChar('3'), ctx);
+    REQUIRE(router.cursor().fxSlot == 2);
+
+    router.handleKey(kChar('2'), ctx);
+    router.handleKey(kChar('0'), ctx);
+    auto f20 = router.handleKey(kChar('j'), ctx);
+    REQUIRE(std::holds_alternative<cmd::NudgeFaderDb>(f20[0]));
+    REQUIRE(std::get<cmd::NudgeFaderDb>(f20[0]).deltaDb == Catch::Approx(-10.0f));
+
+    REQUIRE(std::get<cmd::NudgeFaderDb>(router.handleKey(ctrlU, ctx)[0]).deltaDb == Catch::Approx(6.0f));
+    REQUIRE(std::get<cmd::SetFaderDb>(router.handleKey(kChar('r'), ctx)[0]).gainDb == Catch::Approx(0.0f));
+    REQUIRE(std::get<cmd::SetFaderDb>(router.handleKey(kChar('M'), ctx)[0]).gainDb == Catch::Approx(-60.0f));
+    REQUIRE(std::get<cmd::NudgePan>(router.handleKey(kChar('>'), ctx)[0]).deltaPan == Catch::Approx(0.25f));
+    REQUIRE(std::get<cmd::NudgePan>(router.handleKey(kChar('<'), ctx)[0]).deltaPan == Catch::Approx(-0.25f));
+    REQUIRE(std::get<cmd::SetPan>(router.handleKey(kChar('C'), ctx)[0]).pan == Catch::Approx(0.0f));
+}
+
+TEST_CASE("PlaylistGrab interactive lifecycle: t/r/M, T flip, gs, Enter commit, Esc rollback", "[vim][grab]")
+{
+    ModalInputRouter router;
+    GridContext ctx = makeCtx(4, 16);
+    ctx.playlistSnapTicks = kTicksPerBar;
+    PlaylistGrabTarget audioClip{7, PlaylistClipKind::Audio, 1, kTicksPerBar, kTicksPerBar, 1.0f};
+    ctx.findPlaylistClipAt = [audioClip](int track, int64_t tick) -> std::optional<PlaylistGrabTarget> {
+        if (track == 1 && tick >= audioClip.startTick && tick < audioClip.startTick + audioClip.durationTicks)
+            return audioClip;
+        return std::nullopt;
+    };
+
+    CursorPos c{};
+    c.playlistTrack = 1;
+    c.playlistTick = kTicksPerBar;
+    router.syncFocusAndCursor(FocusedPane::Playlist, c, ctx);
+
+    // Enter Grab-Stretch via 't', stretch by 1 bar, commit with Enter
+    auto enterGrab = router.handleKey(kChar('t'), ctx);
+    REQUIRE(router.mode() == InputMode::PlaylistGrab);
+    REQUIRE(router.grabKind() == GrabKind::StretchEnd);
+    REQUIRE(std::holds_alternative<cmd::BeginUndoTransaction>(enterGrab[0]));
+
+    auto stretchCmds = router.handleKey(kChar('l'), ctx);
+    REQUIRE(std::holds_alternative<cmd::ResizeOrStretchPlaylistClipById>(stretchCmds[0]));
+    REQUIRE(std::get<cmd::ResizeOrStretchPlaylistClipById>(stretchCmds[0]).stretch == true);
+    REQUIRE(std::get<cmd::ResizeOrStretchPlaylistClipById>(stretchCmds[0]).newDurationTicks == 2 * kTicksPerBar);
+    REQUIRE(router.grabStatusText().find("GRAB STRETCH") != std::string::npos);
+
+    auto commit = router.handleKey(kEnter(), ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(std::holds_alternative<cmd::CommitUndoTransaction>(commit[0]));
+
+    // Enter Grab-Resize via 'r', flip to Stretch via 'T', cancel with Esc
+    router.syncFocusAndCursor(FocusedPane::Playlist, c, ctx);
+    router.handleKey(kChar('r'), ctx);
+    REQUIRE(router.mode() == InputMode::PlaylistGrab);
+    REQUIRE(router.grabKind() == GrabKind::ResizeEnd);
+    auto flip = router.handleKey(kChar('T'), ctx);
+    REQUIRE(router.grabKind() == GrabKind::StretchEnd);
+    REQUIRE(std::get<cmd::ResizeOrStretchPlaylistClipById>(flip[0]).stretch == true);
+    auto esc = router.handleKey(kEsc(), ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(std::holds_alternative<cmd::CancelUndoTransaction>(esc[0]));
+    REQUIRE(router.cursor().playlistTick == kTicksPerBar);
+
+    // Enter Grab-Move via 'M', move down 1 track, cycle snap with gs
+    router.handleKey(kChar('M'), ctx);
+    REQUIRE(router.mode() == InputMode::PlaylistGrab);
+    REQUIRE(router.grabKind() == GrabKind::Move);
+    auto mv = router.handleKey(kChar('j'), ctx);
+    REQUIRE(std::get<cmd::MovePlaylistClip>(mv[0]).newTrack == 2);
+    REQUIRE(router.grabStatusText().find("GRAB MOVE Trk 3") != std::string::npos);
+    router.handleKey(kChar('g'), ctx);
+    auto gs = router.handleKey(kChar('s'), ctx);
+    REQUIRE(router.mode() == InputMode::PlaylistGrab);
+    REQUIRE(std::holds_alternative<cmd::SetGridSnap>(gs[0]));
+    router.handleKey(kEnter(), ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
 }

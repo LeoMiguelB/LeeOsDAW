@@ -89,4 +89,16 @@ inline constexpr GridSnap nextGridSnap(GridSnap snap) noexcept
     return static_cast<GridSnap>(nextIdx);
 }
 
+inline constexpr int64_t snapTickToNearest(int64_t tick, GridSnap snap) noexcept
+{
+    if (snap == GridSnap::None)
+        return tick;
+    const int64_t step = gridSnapTicks(snap);
+    if (step <= 0)
+        return tick;
+    if (tick < 0)
+        return 0;
+    return ((tick + step / 2) / step) * step;
+}
+
 } // namespace leeos

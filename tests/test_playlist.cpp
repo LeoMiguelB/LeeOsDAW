@@ -191,8 +191,8 @@ TEST_CASE("PlaylistModel resizeRange prolongs and shrinks highlighted clips with
     REQUIRE(pl.findClipById(idOut)->durationTicks == kTicksPerBar);
 
     REQUIRE(pl.resizeRange(0, 1, 0, kTicksPerBar, -999999) == 2);
-    REQUIRE(pl.findClipById(id0)->durationTicks == 240);
-    REQUIRE(pl.findClipById(id1)->durationTicks == 240);
+    REQUIRE(pl.findClipById(id0)->durationTicks == kNoneSnapMicroStepTicks);
+    REQUIRE(pl.findClipById(id1)->durationTicks == kNoneSnapMicroStepTicks);
 }
 
 TEST_CASE("PlaylistGridGeometry, snapDraggedClipTick, moveClip, and Master default routing", "[playlist][dnd]")
@@ -361,4 +361,27 @@ TEST_CASE("PlaylistModel::stretchAudioClipToDuration scales multiplicatively, cl
     REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, 240, 128.0));
     REQUIRE(clip.stretchRatio == Catch::Approx(0.25f));
     REQUIRE(clip.durationTicks == kTicksPerBar / 2);
+}
+
+TEST_CASE("PlaylistViewport supports 1-32 bar zoom levels, reset, fit, and centerOnCursor", "[playlist][zoom]")
+{
+    PlaylistViewport vp;
+    REQUIRE(PlaylistViewport::kZoomBarLevels.size() == 6);
+    REQUIRE(PlaylistViewport::kZoomBarLevels[0] == 1);
+    REQUIRE(PlaylistViewport::kZoomBarLevels[5] == 32);
+
+    vp.zoomBars(-1); REQUIRE(vp.visibleBars == 4);
+    vp.zoomBars(-1); REQUIRE(vp.visibleBars == 2);
+    vp.zoomBars(-1); REQUIRE(vp.visibleBars == 1);
+    vp.zoomBars(-1); REQUIRE(vp.visibleBars == 1); // clamped
+
+    vp.resetZoom();
+    REQUIRE(vp.visibleBars == 8);
+
+    vp.fitRange(kTicksPerBar * 12);
+    REQUIRE(vp.firstVisibleBar == 0);
+    REQUIRE(vp.visibleBars == 16);
+
+    vp.centerOnCursor(5, kTicksPerBar * 20);
+    REQUIRE(vp.firstVisibleBar == 20 - vp.visibleBars / 2);
 }

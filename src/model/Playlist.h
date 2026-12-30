@@ -4,6 +4,7 @@
 #include "engine/PluginNode.h"
 #include "engine/SampleData.h"
 #include "engine/StftStretcher.h"
+#include "model/GridSnap.h"
 #include "model/PianoRoll.h"
 
 #include <array>
@@ -26,7 +27,7 @@ struct PlaylistSlot
 struct PlaylistViewport
 {
     static constexpr int kMaxBars = 256;
-    static constexpr std::array<int, 4> kZoomBarLevels = {4, 8, 16, 32};
+    static constexpr std::array<int, 6> kZoomBarLevels = {1, 2, 4, 8, 16, 32};
 
     int firstVisibleTrack = 0;
     int visibleTracks = 8;
@@ -38,6 +39,9 @@ struct PlaylistViewport
     void scrollTracks(int delta) noexcept;
     void scrollBars(int delta) noexcept;
     void zoomBars(int dir) noexcept; // dir < 0 zooms in (fewer bars), dir > 0 zooms out (more bars)
+    void resetZoom() noexcept;
+    void fitRange(int64_t songEndTick) noexcept;
+    void centerOnCursor(int track, int64_t tick) noexcept;
 };
 
 struct PlaylistGridGeometry
@@ -179,7 +183,7 @@ public:
 
     PlaylistYankBuffer yankRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick) const;
     int deleteRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick);
-    int resizeRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick, int64_t deltaTicks, int64_t minDuration = 240);
+    int resizeRange(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick, int64_t deltaTicks, int64_t minDuration = kNoneSnapMicroStepTicks);
     int paste(const PlaylistYankBuffer& buf, int targetTrack, int64_t targetTick, int repeatCount = 1, int64_t repeatStrideTicks = 0);
 
     int64_t songEndTick() const noexcept;

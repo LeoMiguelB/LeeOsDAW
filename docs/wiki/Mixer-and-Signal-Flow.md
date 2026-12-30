@@ -181,4 +181,13 @@ LeeOsDAW's mixer graph performs **automatic sample-accurate PDC** across **every
 
 ---
 
+## 10. Mixer Counted Motions, `g1`–`g8` FX Selection & Extreme Shortcuts
+
+- **Direct FX slot selection**: moved from bare `1`–`8` to **`g1`–`g8`** so Vim numeric counts (`20j`, `12k`, `20]]`) accumulate unobstructed on Mixer strips.
+- **Coarse fader**: `Ctrl-u` / `Ctrl-d` nudges the focused strip by `±6.0 dB` (counted).
+- **Fader extremes**: `r` resets to `0.0 dB` unity; `M` drops to `-60.0 dB` (`-inf`).
+- **Panning shortcuts**: `<` / `>` nudge pan by `±0.25` (counted); `C` resets pan to `0.0` (Center).
+
+---
+
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Modes & Keybindings](Modes-and-Keybindings.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Ex Commands Reference](Ex-Commands-Reference.md)

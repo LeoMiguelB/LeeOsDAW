@@ -20,6 +20,7 @@ void StatuslineBar::updateViewState(const ModalInputRouter& router,
     cursor_ = router.cursor();
     pendingCount_ = router.pendingCountString();
     pendingOp_ = router.pendingOperatorString();
+    grabStatus_ = router.grabStatusText();
     commandBuffer_ = router.commandBuffer();
     fuzzyQuery_ = router.fuzzyQuery();
     deviceStatus_ = deviceStatus;
@@ -104,6 +105,12 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.setColour(theme::kAccent);
         g.drawText("PATHS manager", x, 0, 140, getHeight(), juce::Justification::centredLeft);
         x += 144;
+    }
+    else if (mode_ == InputMode::PlaylistGrab && !grabStatus_.empty())
+    {
+        g.setColour(theme::kModeGrab);
+        g.drawText(grabStatus_, x, 0, 260, getHeight(), juce::Justification::centredLeft);
+        x += 264;
     }
     else if (!pendingCount_.empty() || !pendingOp_.empty())
     {

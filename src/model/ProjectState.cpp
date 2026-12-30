@@ -335,6 +335,8 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::MoveChannel>(cmd)
         && !std::holds_alternative<cmd::BeginUndoTransaction>(cmd)
         && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd)
+        && !std::holds_alternative<cmd::CancelUndoTransaction>(cmd)
+        && !std::holds_alternative<cmd::ViewportZoom>(cmd)
         && !std::holds_alternative<cmd::SetGhostNotes>(cmd);
 }
 
@@ -367,10 +369,18 @@ void ProjectState::commitUndoTransaction()
 
 void ProjectState::cancelUndoTransaction()
 {
+    if (!inUndoTransaction_)
+        return;
+
+    const bool mutated = transactionMutated_;
+    auto snap = std::move(pendingTransactionSnapshot_);
     inUndoTransaction_ = false;
     transactionMutated_ = false;
     transactionCmdIndex_.reset();
     pendingTransactionSnapshot_.reset();
+
+    if (mutated && snap.has_value())
+        restoreSnapshot(*snap);
 }
 
 void ProjectState::applyCommand(const ProjectCommand& cmd)
@@ -1606,7 +1616,17 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::SlicePlaylistClip& c)
         {
             if (playlist_.sliceClipAt(c.trackIndex, c.sliceTick, bpm_, engine_.sampleRate()))
+            {
                 rebuildAndPushPlaylistPlan();
+                if (!isPlaying_)
+                {
+                    AudioCommand ac;
+                    ac.type = AudioCommandType::SetPlayheadTick;
+                    ac.doubleValue = static_cast<double>(std::max<int64_t>(0, c.sliceTick));
+                    ac.boolValue1 = false;
+                    engine_.commandQueue().tryPush(ac);
+                }
+            }
         },
         [this](const cmd::ResizePlaylistClip& c)
         {
@@ -1707,7 +1727,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             else
             {
-                clip->durationTicks = std::max<int64_t>(240, c.newDurationTicks);
+                clip->durationTicks = std::max<int64_t>(kNoneSnapMicroStepTicks, c.newDurationTicks);
                 clip->durationManuallyEdited = true;
                 rebuildAndPushPlaylistPlan();
                 lastStatusMessage_ = "Clip #" + std::to_string(clip->id)
@@ -2101,6 +2121,14 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::CommitUndoTransaction&)
         {
             commitUndoTransaction();
+        },
+        [this](const cmd::CancelUndoTransaction&)
+        {
+            cancelUndoTransaction();
+        },
+        [](const cmd::ViewportZoom&)
+        {
+            // Handled at UI/viewport layer; no project state mutation.
         },
         [this](const cmd::ReorderMixerFx& c)
         {

@@ -233,6 +233,72 @@ void ModalInputRouter::syncFocusAndCursor(FocusedPane pane, CursorPos cursor, co
     }
 }
 
+void ModalInputRouter::resnapCursorToGrid(FocusedPane pane, GridSnap newSnap, const GridContext& ctx) noexcept
+{
+    if (newSnap == GridSnap::None)
+        return;
+
+    if (pane == FocusedPane::Playlist)
+    {
+        cursor_.playlistTick = snapTickToNearest(cursor_.playlistTick, newSnap);
+        clampCursor(ctx);
+        if (visual_.active)
+            visual_.endPlaylistTick = cursor_.playlistTick;
+    }
+    else if (pane == FocusedPane::PianoRoll)
+    {
+        cursor_.noteTick = snapTickToNearest(cursor_.noteTick, newSnap);
+        clampCursor(ctx);
+        if (visual_.active)
+            visual_.endTick = cursor_.noteTick;
+    }
+}
+
+std::optional<cmd::ViewportZoom> ModalInputRouter::handleZoomPrefixOrCtrl(const KeyInput& key, int count)
+{
+    if (focusedPane_ != FocusedPane::Playlist && focusedPane_ != FocusedPane::PianoRoll)
+        return std::nullopt;
+
+    if (key.ctrl)
+    {
+        if (key.ch == '=' || key.ch == '+')
+            return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::ZoomIn, count};
+        if (key.ch == '-')
+            return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::ZoomOut, count};
+        if (key.ch == '0')
+            return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::Reset, 1};
+        return std::nullopt;
+    }
+
+    if (key.ch == 'i') return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::ZoomIn, count};
+    if (key.ch == 'o') return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::ZoomOut, count};
+    if (key.ch == '0') return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::Reset, 1};
+    if (key.ch == 'f') return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::Fit, 1};
+    if (key.ch == 'z') return cmd::ViewportZoom{focusedPane_, ViewportZoomAction::CenterOnCursor, 1};
+    return std::nullopt;
+}
+
+void ModalInputRouter::updateGrabStatusText()
+{
+    char buf[128];
+    const double bars = static_cast<double>(std::max<int64_t>(0, grabCurrentEndTick_ - grabCurrentStartTick_))
+                        / static_cast<double>(kTicksPerBar);
+    if (grabKind_ == GrabKind::StretchEnd)
+    {
+        std::snprintf(buf, sizeof(buf), "[GRAB STRETCH %.2fx \xC2\xB7 %.1fb]", grabCurrentStretchRatio_, bars);
+    }
+    else if (grabKind_ == GrabKind::ResizeEnd)
+    {
+        std::snprintf(buf, sizeof(buf), "[GRAB RESIZE %.1fb]", bars);
+    }
+    else
+    {
+        const int barNum = static_cast<int>(std::max<int64_t>(0, grabCurrentStartTick_) / kTicksPerBar) + 1;
+        std::snprintf(buf, sizeof(buf), "[GRAB MOVE Trk %d \xC2\xB7 Bar %d]", grabCurrentTrack_ + 1, barNum);
+    }
+    grabStatusText_ = buf;
+}
+
 int ModalInputRouter::consumeCountOrDefault(int def) noexcept
 {
     const int count = (pendingCount_ > 0) ? pendingCount_ : def;
@@ -361,10 +427,19 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         {
             cmds.push_back(cmd::StopAudition{});
         }
+        else if (mode_ == InputMode::PlaylistGrab)
+        {
+            cursor_ = grabPreCursor_;
+            grabStatusText_.clear();
+            cmds.push_back(cmd::CancelUndoTransaction{});
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
         mode_ = InputMode::Normal;
         clearPendingCount();
         ctrlWPending_ = false;
         gPrefixPending_ = false;
+        zPrefixPending_ = false;
         bracketPrefix_ = 0;
         visual_.active = false;
         commandBuffer_.clear();
@@ -391,6 +466,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
     case InputMode::Normal:       return handleNormal(effectiveKey, ctx);
     case InputMode::InsertStep:   return handleInsertStep(effectiveKey, ctx);
     case InputMode::Visual:       return handleVisual(effectiveKey, ctx);
+    case InputMode::PlaylistGrab: return handlePlaylistGrab(effectiveKey, ctx);
     case InputMode::PlayQwerty:   return handlePlayQwerty(effectiveKey);
     case InputMode::CommandBar:   return handleCommandBar(effectiveKey);
     case InputMode::FuzzyPalette: return handleFuzzyPalette(effectiveKey);
@@ -422,6 +498,15 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             cmds.push_back(cmd::ResizePane{key.ch == '+' ? PaneResizeAction::GrowHeight : PaneResizeAction::Equalize, focusedPane_, count});
         else if (key.ch == '-')
             cmds.push_back(cmd::ResizePane{PaneResizeAction::ShrinkHeight, focusedPane_, count});
+        return cmds;
+    }
+
+    if (zPrefixPending_)
+    {
+        zPrefixPending_ = false;
+        const int count = consumeCountOrDefault(1);
+        if (auto zcmd = handleZoomPrefixOrCtrl(key, count))
+            cmds.push_back(*zcmd);
         return cmds;
     }
 
@@ -508,6 +593,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
             cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
                                            cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
         }
+        else if (focusedPane_ == FocusedPane::Mixer && !key.ctrl && key.ch >= '1' && key.ch <= '8')
+        {
+            cursor_.fxSlot = key.ch - '1';
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
         else if (key.ch == 'G' || (key.shift && key.ch == 'g'))
         {
             cmds.push_back(cmd::SetGhostNotes{CutSelfAction::Toggle});
@@ -583,15 +675,15 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         return cmds;
     }
 
-    // Mixer bare 1-8 selects FX slot immediately
-    if (focusedPane_ == FocusedPane::Mixer && !key.ctrl && pendingCount_ == 0
-        && key.ch >= '1' && key.ch <= '8')
+    // Universal Ctrl-=/+/- /0 zoom shortcuts on timeline panes
+    if (key.ctrl && (key.ch == '=' || key.ch == '+' || key.ch == '-' || key.ch == '0'))
     {
-        cursor_.fxSlot = key.ch - '1';
-        clampCursor(ctx);
-        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
-                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
-        return cmds;
+        const int count = consumeCountOrDefault(1);
+        if (auto zcmd = handleZoomPrefixOrCtrl(key, count))
+        {
+            cmds.push_back(*zcmd);
+            return cmds;
+        }
     }
 
     // Count accumulation
@@ -823,9 +915,107 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         return cmds;
     }
 
-    // Mixer specific Normal FX slot bindings
+    // z-prefix zoom commands (zi/zo/z0/zf/zz)
+    if (!key.ctrl && key.ch == 'z' && (focusedPane_ == FocusedPane::Playlist || focusedPane_ == FocusedPane::PianoRoll))
+    {
+        zPrefixPending_ = true;
+        return cmds;
+    }
+
+    // Counted Ctrl-d / Ctrl-u coarse vertical / level jumps
+    if (key.ctrl && (key.ch == 'd' || key.ch == 'u'))
+    {
+        const int count = consumeCountOrDefault(1);
+        const int dir = (key.ch == 'd') ? 1 : -1;
+        if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.midiNote -= dir * 12 * count;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::Browser)
+        {
+            const int halfPage = std::max(1, ctx.browserVisibleRows / 2);
+            cursor_.browserIndex += dir * halfPage * count;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            const int halfPage = std::max(1, ctx.channelRackVisibleRows / 2);
+            cursor_.channel += dir * halfPage * count;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+        {
+            cmds.push_back(cmd::NudgeFaderDb{currentTarget(), static_cast<float>(-dir) * 6.0f * static_cast<float>(count)});
+        }
+        return cmds;
+    }
+
+    // Counted H / L mid-tier horizontal jumps
+    if (!key.ctrl && (key.ch == 'H' || key.ch == 'L'))
+    {
+        const int count = consumeCountOrDefault(1);
+        const int dir = (key.ch == 'L') ? 1 : -1;
+        if (focusedPane_ == FocusedPane::Playlist)
+        {
+            cursor_.playlistTick = std::max<int64_t>(0, cursor_.playlistTick + static_cast<int64_t>(dir) * count * kTicksPerBar);
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.noteTick = std::max<int64_t>(0, cursor_.noteTick + static_cast<int64_t>(dir) * count * kPpqn);
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            cursor_.step += dir * 16 * count;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+    }
+
+    // Mixer specific Normal FX slot & level/pan shortcuts
     if (focusedPane_ == FocusedPane::Mixer)
     {
+        if (!key.ctrl && key.ch == 'r')
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::SetFaderDb{currentTarget(), 0.0f});
+            return cmds;
+        }
+        if (!key.ctrl && key.ch == 'M')
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::SetFaderDb{currentTarget(), -60.0f});
+            return cmds;
+        }
+        if (!key.ctrl && (key.ch == '<' || key.ch == '>'))
+        {
+            const int count = consumeCountOrDefault(1);
+            const float delta = (key.ch == '>' ? 0.25f : -0.25f) * static_cast<float>(count);
+            cmds.push_back(cmd::NudgePan{currentTarget(), delta});
+            return cmds;
+        }
+        if (!key.ctrl && key.ch == 'C')
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::SetPan{currentTarget(), 0.0f});
+            return cmds;
+        }
         if (key.ctrl && (key.ch == 'j' || key.ch == 'k'))
         {
             clearPendingCount();
@@ -904,6 +1094,48 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         {
             clearPendingCount();
             cmds.push_back(cmd::TogglePlaylistStretchMode{});
+            return cmds;
+        }
+        if (!key.ctrl && (key.ch == 't' || key.ch == 'r' || key.ch == 'M'))
+        {
+            clearPendingCount();
+            if (ctx.findPlaylistClipAt)
+            {
+                if (auto target = ctx.findPlaylistClipAt(cursor_.playlistTrack, cursor_.playlistTick))
+                {
+                    if (key.ch == 't' && target->kind != PlaylistClipKind::Audio)
+                    {
+                        lastStatusMessage_ = "Grab-Stretch requires an Audio clip";
+                        return cmds;
+                    }
+                    grabTarget_ = *target;
+                    grabPreCursor_ = cursor_;
+                    grabCurrentTrack_ = target->trackIndex;
+                    grabCurrentStartTick_ = target->startTick;
+                    grabCurrentEndTick_ = target->startTick + target->durationTicks;
+                    grabCurrentStretchRatio_ = target->stretchRatio > 0.0f ? target->stretchRatio : 1.0f;
+                    if (key.ch == 't')
+                    {
+                        grabKind_ = GrabKind::StretchEnd;
+                        cursor_.playlistTick = grabCurrentEndTick_;
+                    }
+                    else if (key.ch == 'r')
+                    {
+                        grabKind_ = GrabKind::ResizeEnd;
+                        cursor_.playlistTick = grabCurrentEndTick_;
+                    }
+                    else
+                    {
+                        grabKind_ = GrabKind::Move;
+                    }
+                    mode_ = InputMode::PlaylistGrab;
+                    updateGrabStatusText();
+                    cmds.push_back(cmd::BeginUndoTransaction{});
+                    cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                                   cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+                    return cmds;
+                }
+            }
             return cmds;
         }
         if (key.ch == '{' || key.ch == '}')
@@ -1434,6 +1666,152 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
         return cmds;
     }
 
+    if (zPrefixPending_)
+    {
+        zPrefixPending_ = false;
+        const int count = consumeCountOrDefault(1);
+        if (auto zcmd = handleZoomPrefixOrCtrl(key, count))
+            cmds.push_back(*zcmd);
+        return cmds;
+    }
+
+    if (gPrefixPending_)
+    {
+        gPrefixPending_ = false;
+        clearPendingCount();
+        if (key.ch == 's')
+        {
+            const int targetPane = (focusedPane_ == FocusedPane::PianoRoll) ? 1
+                                 : (focusedPane_ == FocusedPane::Playlist) ? 2 : 0;
+            cmds.push_back(cmd::SetGridSnap{GridSnap::Sixteenth, true, targetPane});
+        }
+        else if (key.ch == 'g')
+        {
+            if (focusedPane_ == FocusedPane::ChannelRack)
+            {
+                cursor_.channel = 0;
+                clampCursor(ctx);
+                visual_.endChannel = cursor_.channel;
+            }
+            else if (focusedPane_ == FocusedPane::Playlist)
+            {
+                cursor_.playlistTrack = 0;
+                clampCursor(ctx);
+                visual_.endPlaylistTrack = cursor_.playlistTrack;
+            }
+            else if (focusedPane_ == FocusedPane::PianoRoll)
+            {
+                cursor_.midiNote = 127;
+                clampCursor(ctx);
+                visual_.endMidiNote = cursor_.midiNote;
+            }
+            else if (focusedPane_ == FocusedPane::Browser)
+            {
+                cursor_.browserIndex = 0;
+                clampCursor(ctx);
+            }
+            else if (focusedPane_ == FocusedPane::Mixer)
+            {
+                cursor_.fxSlot = 0;
+                clampCursor(ctx);
+            }
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        return cmds;
+    }
+
+    if (!key.ctrl && key.ch == 'g')
+    {
+        gPrefixPending_ = true;
+        return cmds;
+    }
+
+    if (!key.ctrl && key.ch == 'z' && (focusedPane_ == FocusedPane::Playlist || focusedPane_ == FocusedPane::PianoRoll))
+    {
+        zPrefixPending_ = true;
+        return cmds;
+    }
+
+    if (key.ctrl && (key.ch == '=' || key.ch == '+' || key.ch == '-' || key.ch == '0'))
+    {
+        const int count = consumeCountOrDefault(1);
+        if (auto zcmd = handleZoomPrefixOrCtrl(key, count))
+        {
+            cmds.push_back(*zcmd);
+            return cmds;
+        }
+    }
+
+    if (key.ctrl && (key.ch == 'd' || key.ch == 'u'))
+    {
+        const int count = consumeCountOrDefault(1);
+        const int dir = (key.ch == 'd') ? 1 : -1;
+        if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.midiNote -= dir * 12 * count;
+            clampCursor(ctx);
+            visual_.endMidiNote = cursor_.midiNote;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            const int halfPage = std::max(1, ctx.channelRackVisibleRows / 2);
+            cursor_.channel += dir * halfPage * count;
+            clampCursor(ctx);
+            visual_.endChannel = cursor_.channel;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::Browser)
+        {
+            const int halfPage = std::max(1, ctx.browserVisibleRows / 2);
+            cursor_.browserIndex += dir * halfPage * count;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        }
+        else if (focusedPane_ == FocusedPane::Mixer)
+        {
+            cmds.push_back(cmd::NudgeFaderDb{currentTarget(), static_cast<float>(-dir) * 6.0f * static_cast<float>(count)});
+        }
+        return cmds;
+    }
+
+    if (!key.ctrl && (key.ch == 'H' || key.ch == 'L'))
+    {
+        const int count = consumeCountOrDefault(1);
+        const int dir = (key.ch == 'L') ? 1 : -1;
+        if (focusedPane_ == FocusedPane::Playlist)
+        {
+            cursor_.playlistTick = std::max<int64_t>(0, cursor_.playlistTick + static_cast<int64_t>(dir) * count * kTicksPerBar);
+            clampCursor(ctx);
+            visual_.endPlaylistTick = cursor_.playlistTick;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (focusedPane_ == FocusedPane::PianoRoll)
+        {
+            cursor_.noteTick = std::max<int64_t>(0, cursor_.noteTick + static_cast<int64_t>(dir) * count * kPpqn);
+            clampCursor(ctx);
+            visual_.endTick = cursor_.noteTick;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (focusedPane_ == FocusedPane::ChannelRack)
+        {
+            cursor_.step += dir * 16 * count;
+            clampCursor(ctx);
+            visual_.endStep = cursor_.step;
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+    }
+
     if (key.isSpace)
     {
         clearPendingCount();
@@ -1951,6 +2329,203 @@ std::vector<ProjectCommand> ModalInputRouter::handleSamplePicker(const KeyInput&
     if (key.isSpace || (key.ch >= 32 && key.ch < 127))
     {
         samplePickerQuery_.push_back(key.isSpace ? ' ' : key.ch);
+    }
+    return cmds;
+}
+
+std::vector<ProjectCommand> ModalInputRouter::handlePlaylistGrab(const KeyInput& key, const GridContext& ctx)
+{
+    std::vector<ProjectCommand> cmds;
+    const int64_t plSnap = std::max<int64_t>(kNoneSnapMicroStepTicks, ctx.playlistSnapTicks);
+
+    if (key.isEnter)
+    {
+        clearPendingCount();
+        gPrefixPending_ = false;
+        mode_ = InputMode::Normal;
+        grabStatusText_.clear();
+        cmds.push_back(cmd::CommitUndoTransaction{});
+        return cmds;
+    }
+
+    if (gPrefixPending_)
+    {
+        gPrefixPending_ = false;
+        clearPendingCount();
+        if (key.ch == 's')
+        {
+            cmds.push_back(cmd::SetGridSnap{GridSnap::Sixteenth, true, 2});
+            return cmds;
+        }
+        if (key.ch == 'g' && grabKind_ == GrabKind::Move)
+        {
+            grabCurrentTrack_ = 0;
+            cursor_.playlistTrack = 0;
+            clampCursor(ctx);
+            updateGrabStatusText();
+            cmds.push_back(cmd::MovePlaylistClip{grabTarget_.clipId, grabCurrentTrack_, grabCurrentStartTick_});
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        return cmds;
+    }
+
+    if (!key.ctrl && key.ch == 'g')
+    {
+        gPrefixPending_ = true;
+        return cmds;
+    }
+
+    // Count accumulation
+    if (!key.ctrl && key.ch >= '1' && key.ch <= '9')
+    {
+        if (pendingCount_ < 9999)
+        {
+            pendingCount_ = std::min(9999, pendingCount_ * 10 + (key.ch - '0'));
+            pendingCountStr_.push_back(key.ch);
+        }
+        return cmds;
+    }
+    if (!key.ctrl && key.ch == '0' && pendingCount_ > 0)
+    {
+        if (pendingCount_ < 9999)
+        {
+            pendingCount_ = std::min(9999, pendingCount_ * 10);
+            pendingCountStr_.push_back('0');
+        }
+        return cmds;
+    }
+
+    // Live Trim <-> Stretch toggle on Audio clips
+    if (!key.ctrl && key.ch == 'T' && grabKind_ != GrabKind::Move && grabTarget_.kind == PlaylistClipKind::Audio)
+    {
+        clearPendingCount();
+        grabKind_ = (grabKind_ == GrabKind::ResizeEnd) ? GrabKind::StretchEnd : GrabKind::ResizeEnd;
+        const int64_t newDur = std::max<int64_t>(kNoneSnapMicroStepTicks, grabCurrentEndTick_ - grabCurrentStartTick_);
+        const double baseDur = static_cast<double>(std::max<int64_t>(kNoneSnapMicroStepTicks, grabTarget_.durationTicks));
+        const double baseRatio = grabTarget_.stretchRatio > 0.0f ? static_cast<double>(grabTarget_.stretchRatio) : 1.0;
+        grabCurrentStretchRatio_ = (grabKind_ == GrabKind::StretchEnd)
+            ? static_cast<float>(std::clamp(baseRatio * (static_cast<double>(newDur) / baseDur), 0.25, 4.0))
+            : static_cast<float>(baseRatio);
+        updateGrabStatusText();
+        cmds.push_back(cmd::ResizeOrStretchPlaylistClipById{grabTarget_.clipId, newDur, grabKind_ == GrabKind::StretchEnd});
+        return cmds;
+    }
+
+    const int count = consumeCountOrDefault(1);
+    bool changed = false;
+
+    if (key.ch == 'h' || key.ch == 'l')
+    {
+        const int64_t delta = (key.ch == 'l' ? 1 : -1) * static_cast<int64_t>(count) * plSnap;
+        if (grabKind_ == GrabKind::Move)
+        {
+            grabCurrentStartTick_ = std::max<int64_t>(0, grabCurrentStartTick_ + delta);
+            grabCurrentEndTick_ = grabCurrentStartTick_ + grabTarget_.durationTicks;
+            cursor_.playlistTick = grabCurrentStartTick_;
+        }
+        else
+        {
+            grabCurrentEndTick_ = std::max<int64_t>(grabCurrentStartTick_ + kNoneSnapMicroStepTicks, grabCurrentEndTick_ + delta);
+            cursor_.playlistTick = grabCurrentEndTick_;
+        }
+        changed = true;
+    }
+    else if (key.ch == 'H' || key.ch == 'L')
+    {
+        const int64_t delta = (key.ch == 'L' ? 1 : -1) * static_cast<int64_t>(count) * kTicksPerBar;
+        if (grabKind_ == GrabKind::Move)
+        {
+            grabCurrentStartTick_ = std::max<int64_t>(0, grabCurrentStartTick_ + delta);
+            grabCurrentEndTick_ = grabCurrentStartTick_ + grabTarget_.durationTicks;
+            cursor_.playlistTick = grabCurrentStartTick_;
+        }
+        else
+        {
+            grabCurrentEndTick_ = std::max<int64_t>(grabCurrentStartTick_ + kNoneSnapMicroStepTicks, grabCurrentEndTick_ + delta);
+            cursor_.playlistTick = grabCurrentEndTick_;
+        }
+        changed = true;
+    }
+    else if (key.ch == 'w' || key.ch == 'b' || key.ch == 'e' || key.ch == 'W' || key.ch == 'B')
+    {
+        applyWordMotion(key.ch, count, ctx);
+        if (grabKind_ == GrabKind::Move)
+        {
+            grabCurrentStartTick_ = std::max<int64_t>(0, cursor_.playlistTick);
+            grabCurrentEndTick_ = grabCurrentStartTick_ + grabTarget_.durationTicks;
+        }
+        else
+        {
+            grabCurrentEndTick_ = std::max<int64_t>(grabCurrentStartTick_ + kNoneSnapMicroStepTicks, cursor_.playlistTick);
+            cursor_.playlistTick = grabCurrentEndTick_;
+        }
+        changed = true;
+    }
+    else if (key.ch == '0' || key.ch == '^')
+    {
+        if (grabKind_ == GrabKind::Move)
+        {
+            grabCurrentStartTick_ = 0;
+            grabCurrentEndTick_ = grabTarget_.durationTicks;
+            cursor_.playlistTick = 0;
+        }
+        else
+        {
+            grabCurrentEndTick_ = grabCurrentStartTick_ + plSnap;
+            cursor_.playlistTick = grabCurrentEndTick_;
+        }
+        changed = true;
+    }
+    else if (key.ch == '$')
+    {
+        const int64_t endTick = std::max<int64_t>(plSnap, ctx.songEndTick);
+        if (grabKind_ == GrabKind::Move)
+        {
+            grabCurrentStartTick_ = std::max<int64_t>(0, endTick - grabTarget_.durationTicks);
+            grabCurrentEndTick_ = grabCurrentStartTick_ + grabTarget_.durationTicks;
+            cursor_.playlistTick = grabCurrentStartTick_;
+        }
+        else
+        {
+            grabCurrentEndTick_ = std::max<int64_t>(grabCurrentStartTick_ + kNoneSnapMicroStepTicks, endTick);
+            cursor_.playlistTick = grabCurrentEndTick_;
+        }
+        changed = true;
+    }
+    else if (grabKind_ == GrabKind::Move && (key.ch == 'j' || key.ch == 'k'))
+    {
+        grabCurrentTrack_ = std::clamp(grabCurrentTrack_ + (key.ch == 'j' ? count : -count), 0, kMaxPlaylistTracks - 1);
+        cursor_.playlistTrack = grabCurrentTrack_;
+        changed = true;
+    }
+    else if (grabKind_ == GrabKind::Move && key.ch == 'G')
+    {
+        grabCurrentTrack_ = kMaxPlaylistTracks - 1;
+        cursor_.playlistTrack = grabCurrentTrack_;
+        changed = true;
+    }
+
+    if (changed)
+    {
+        clampCursor(ctx);
+        if (grabKind_ == GrabKind::Move)
+        {
+            cmds.push_back(cmd::MovePlaylistClip{grabTarget_.clipId, grabCurrentTrack_, grabCurrentStartTick_});
+        }
+        else
+        {
+            const int64_t newDur = std::max<int64_t>(kNoneSnapMicroStepTicks, grabCurrentEndTick_ - grabCurrentStartTick_);
+            const double baseDur = static_cast<double>(std::max<int64_t>(kNoneSnapMicroStepTicks, grabTarget_.durationTicks));
+            const double baseRatio = grabTarget_.stretchRatio > 0.0f ? static_cast<double>(grabTarget_.stretchRatio) : 1.0;
+            if (grabKind_ == GrabKind::StretchEnd)
+                grabCurrentStretchRatio_ = static_cast<float>(std::clamp(baseRatio * (static_cast<double>(newDur) / baseDur), 0.25, 4.0));
+            cmds.push_back(cmd::ResizeOrStretchPlaylistClipById{grabTarget_.clipId, newDur, grabKind_ == GrabKind::StretchEnd});
+        }
+        updateGrabStatusText();
+        cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                       cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
     }
     return cmds;
 }

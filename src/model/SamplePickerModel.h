@@ -145,6 +145,7 @@ private:
     std::vector<PickerRow> rows_;
     int selectedIndex_ = 0;
     int scrollOffset_ = 0;
+    int lastVisibleRows_ = 14;
     bool autoAudition_ = true;
     std::optional<SamplePreviewInfo> previewInfo_;
 };

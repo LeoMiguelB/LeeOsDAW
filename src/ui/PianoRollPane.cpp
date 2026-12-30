@@ -121,6 +121,33 @@ VelocityLaneGeometry PianoRollPane::currentVelocityLaneGeometry() const noexcept
         viewport_.visibleTicks};
 }
 
+void PianoRollPane::applyViewportZoom(ViewportZoomAction action, int count, int cursorMidiNote, int64_t cursorTick)
+{
+    const int64_t totalTicks = std::max<int64_t>(kTicksPerBar, static_cast<int64_t>(patternLength_) * kTicksPerSixteenth);
+    const int steps = std::max(1, count);
+    switch (action)
+    {
+    case ViewportZoomAction::ZoomIn:
+        for (int i = 0; i < steps; ++i)
+            viewport_.zoomTicks(-1, totalTicks);
+        break;
+    case ViewportZoomAction::ZoomOut:
+        for (int i = 0; i < steps; ++i)
+            viewport_.zoomTicks(1, totalTicks);
+        break;
+    case ViewportZoomAction::Reset:
+        viewport_.resetZoom(totalTicks);
+        break;
+    case ViewportZoomAction::Fit:
+        viewport_.fitRange(totalTicks);
+        break;
+    case ViewportZoomAction::CenterOnCursor:
+        viewport_.centerOnCursor(cursorMidiNote, cursorTick, totalTicks);
+        break;
+    }
+    repaint();
+}
+
 PianoRollGridGeometry PianoRollPane::currentGridGeometry() const noexcept
 {
     auto gridArea = getLocalBounds().withTrimmedTop(kHeaderHeight + kRulerHeight).reduced(4);

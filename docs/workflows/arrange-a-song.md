@@ -92,6 +92,9 @@ Press **`Ctrl-t`** (or run `:mode song`) so the Transport Bar shows **`SONG`**, 
 ---
 
 ## Tips
+- **Zoom down to 1 bar & fine snaps:** Use `zi` / `Ctrl-=` (zoom in to `1` bar), `zo` / `Ctrl--` (zoom out to `32` bars), `z0` / `Ctrl-0` (reset `8` bars), `zf` (fit song), and `zz` (center on cursor). At `1/32` and `none`, sub-bar grid lines appear adaptively when zoomed in, and right-edge drag respects fine snaps down to `15` ticks.
+- **Interactive Grab mode (`GRAB`):** Press **`t`** (Grab-Stretch Audio clip), **`r`** (Grab-Resize; **`T`** flips Trim ↔ Stretch live), or **`M`** (Grab-Move across tracks & timeline). Drive with Vim motions (`h`/`l`, `H`/`L`, `w`/`b`/`e`, `j`/`k`/`gg`/`G` for Move) and `gs` mid-grab; **`Enter`** commits as 1 undo step, **`Esc`** rolls back cleanly.
+- **Audition from a cut:** Press **`S`** while transport is stopped to split a clip and jump the playhead to the cut tick; slicing during playback never moves the playhead.
 - **Looping one pattern while editing:** Press **`Ctrl-t`** back to **`PAT`** mode to loop just the active pattern without touching your arrangement.
 - **Time-stretch an Audio clip:** See [Time-Stretch & Pitch-Shift](time-stretch-and-pitch.md).
 

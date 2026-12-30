@@ -70,6 +70,7 @@ Duck an 808 or pad on `ins4` whenever the Kick on `ins1` hits—with zero Kick a
 ---
 
 ## Tips
+- **Counted fader/pan motions & `g1`–`g8` FX selection:** Direct FX slot selection lives on **`g1`–`g8`** so Vim numeric counts (`20j`, `12k`, `20]]`) work unobstructed. Use **`Ctrl-u` / `Ctrl-d`** (`±6 dB`), **`r`** (`0.0 dB` unity), **`M`** (`-60 dB` / `-inf`), **`<` / `>`** (`±0.25` counted pan), and **`C`** (center pan).
 - **Accidentally create a feedback loop?** LeeOsDAW rejects cycles across `:route`, `:send`, and `:sidechain`, shows an error in the statusline, and leaves your working mix playing uninterrupted.
 - **Latency-heavy FX plugins:** Automatic PDC sample-aligns main routes, parallel sends, and sidechain keys whenever you load, remove, bypass, or reroute FX.
 - **Peak meter colors:** Green `<= 60%`, Yellow `> 60%`, Red `> 85%`.

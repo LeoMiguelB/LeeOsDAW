@@ -152,7 +152,7 @@ TEST_CASE("SamplePickerModel Fuzzy/Tree modes, multi-token space vs Ctrl+Space a
     REQUIRE(audFuzzy.triggerAudition);
 
     // Root scope Ctrl+2 filters to root 2 only
-    model.handleKey(keyChar('u', true)); // clear query
+    model.handleKey(keyChar('x', true)); // clear query (Ctrl-x; Ctrl-u is half-page up)
     model.handleKey(keyChar('2', true));
     REQUIRE(model.activeRootScope() == 2);
     REQUIRE(model.rows().size() == 1);

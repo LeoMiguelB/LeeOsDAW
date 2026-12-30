@@ -89,4 +89,11 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
    - **`[1] Plugin Paths`**: `Space` toggles enabled state, `a` adds via the Unified Directory Picker, `d`/`x` removes custom paths, `s`/`Enter` scans all enabled paths, `S` scans the highlighted path, `B` views/clears quarantined plugins.
    - **`[2] Sample Roots`**: `a` adds a root, `d`/`x` removes it, `r` re-indexes, `Enter` opens it in Browser.
    - **`[3] Recordings & Export`**: `a`/`Enter` sets a custom directory, `d`/`x`/`Backspace` resets to default.
-3. In the Unified Directory Picker, use `j`/`k`/`h`/`l` to browse, `/` to filter, `Enter` on `./` (or `Space` / `Ctrl-Enter` on any row) to confirm, or `Ctrl-o` for the native OS folder dialog.
+3. In the Unified Directory Picker, use `j`/`k`/`h`/`l` to browse, `/` to filter, `Ctrl-d`/`Ctrl-u` for half-page scrolling in both Fuzzy and Tree modes (`Ctrl-x` clears the query), `Enter` on `./` (or `Space` / `Ctrl-Enter` on any row) to confirm, or `Ctrl-o` for the native OS folder dialog.
+
+## Universal Zoom, Mid-Tier Jumps & Snap Re-Snapping
+
+- **Zoom**: `zi`/`zo`/`z0`/`zf`/`zz` (pending `z` shows in statusline `showcmd`) or `Ctrl-=`/`Ctrl--`/`Ctrl-0` on Playlist and Piano Roll.
+- **Coarse jumps**: `H`/`L` jump `±1 bar` (Playlist), `±1 beat` (Piano Roll), `±16 steps` (Channel Rack); `Ctrl-d`/`Ctrl-u` jump `±1 octave` (Piano Roll), half-page (Browser, Channel Rack, Sample Picker), or `±6 dB` (Mixer).
+- **Visual `g`-prefix**: `gs` cycles grid snap and `gg` jumps to top while staying in Visual mode.
+- **Snap re-snapping**: changing snap via `gs` or `:snap` to any non-`none` division snaps the active cursor to the nearest grid line; switching to `none` keeps the exact tick.

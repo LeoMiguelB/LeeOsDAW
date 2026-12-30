@@ -63,6 +63,16 @@ private:
 
 std::string sanitizeClipboardText(std::string_view raw, bool quoteIfSpaces = false);
 
+struct PlaylistGrabTarget
+{
+    uint32_t clipId = 0;
+    PlaylistClipKind kind = PlaylistClipKind::Pattern;
+    int trackIndex = 0;
+    int64_t startTick = 0;
+    int64_t durationTicks = kTicksPerBar;
+    float stretchRatio = 1.0f;
+};
+
 struct GridContext
 {
     int numChannels = 1;
@@ -79,11 +89,14 @@ struct GridContext
     int64_t playlistSnapTicks = kTicksPerBar;
     int64_t songEndTick = kTicksPerBar;
     int browserItemCount = 0;
+    int browserVisibleRows = 16;
+    int channelRackVisibleRows = 16;
     std::function<bool(int ch)> channelShowsPianoRollPreview;
     std::function<PianoRollYankBuffer(int ch, int64_t minTick, int64_t maxTick, int minNote, int maxNote)> yankPianoRollNotes;
     std::function<PlaylistYankBuffer(int minTrack, int maxTrack, int64_t minTick, int64_t maxTick)> yankPlaylistClips;
     std::function<std::optional<std::pair<int64_t, int>>(int ch, int64_t tick, int dir, bool toEnd)> findPianoRollToken;
     std::function<std::optional<int64_t>(int track, int64_t tick, int dir, bool toEnd)> findPlaylistClipToken;
+    std::function<std::optional<PlaylistGrabTarget>(int track, int64_t tick)> findPlaylistClipAt;
 };
 
 class ModalInputRouter
@@ -92,6 +105,7 @@ public:
     std::vector<ProjectCommand> handleKey(const KeyInput& key, const GridContext& ctx);
 
     void syncFocusAndCursor(FocusedPane pane, CursorPos cursor, const GridContext& ctx) noexcept;
+    void resnapCursorToGrid(FocusedPane pane, GridSnap newSnap, const GridContext& ctx) noexcept;
 
     InputMode mode() const noexcept { return mode_; }
     FocusedPane focusedPane() const noexcept { return focusedPane_; }
@@ -107,11 +121,15 @@ public:
     const PlaylistYankBuffer& playlistYankBuffer() const noexcept { return plYankBuffer_; }
     bool ctrlWPending() const noexcept { return ctrlWPending_; }
     bool gPrefixPending() const noexcept { return gPrefixPending_; }
+    bool zPrefixPending() const noexcept { return zPrefixPending_; }
     char bracketPrefix() const noexcept { return bracketPrefix_; }
+    GrabKind grabKind() const noexcept { return grabKind_; }
+    const std::string& grabStatusText() const noexcept { return grabStatusText_; }
     std::string pendingOperatorString() const
     {
         if (ctrlWPending_) return "Ctrl-w";
         if (gPrefixPending_) return "g";
+        if (zPrefixPending_) return "z";
         if (bracketPrefix_ != 0) return std::string(1, bracketPrefix_);
         return {};
     }
@@ -122,6 +140,7 @@ public:
         clearPendingCount();
         ctrlWPending_ = false;
         gPrefixPending_ = false;
+        zPrefixPending_ = false;
         bracketPrefix_ = 0;
         visual_.active = false;
         commandBuffer_.assign(text);
@@ -180,10 +199,13 @@ private:
     std::vector<ProjectCommand> handleNormal(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handleInsertStep(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handleVisual(const KeyInput& key, const GridContext& ctx);
+    std::vector<ProjectCommand> handlePlaylistGrab(const KeyInput& key, const GridContext& ctx);
     std::vector<ProjectCommand> handlePlayQwerty(const KeyInput& key);
     std::vector<ProjectCommand> handleCommandBar(const KeyInput& key);
     std::vector<ProjectCommand> handleFuzzyPalette(const KeyInput& key);
     std::vector<ProjectCommand> handleSamplePicker(const KeyInput& key);
+    std::optional<cmd::ViewportZoom> handleZoomPrefixOrCtrl(const KeyInput& key, int count);
+    void updateGrabStatusText();
 
     InputMode mode_ = InputMode::Normal;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
@@ -196,7 +218,18 @@ private:
     int pendingCount_ = 0;
     bool ctrlWPending_ = false;
     bool gPrefixPending_ = false;
+    bool zPrefixPending_ = false;
     char bracketPrefix_ = 0;
+
+    // Interactive Playlist Grab state
+    GrabKind grabKind_ = GrabKind::Move;
+    PlaylistGrabTarget grabTarget_{};
+    CursorPos grabPreCursor_{};
+    int64_t grabCurrentStartTick_ = 0;
+    int64_t grabCurrentEndTick_ = 0;
+    int grabCurrentTrack_ = 0;
+    float grabCurrentStretchRatio_ = 1.0f;
+    std::string grabStatusText_;
     static constexpr std::size_t kMaxCommandHistory = 64;
 
     std::string commandBuffer_;

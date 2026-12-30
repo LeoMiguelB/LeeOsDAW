@@ -25,10 +25,27 @@ enum class InputMode : uint8_t
     InsertStep,
     PlayQwerty,
     Visual,
+    PlaylistGrab,
     CommandBar,
     FuzzyPalette,
     SamplePicker,
     PathsManager
+};
+
+enum class GrabKind : uint8_t
+{
+    Move,
+    ResizeEnd,
+    StretchEnd
+};
+
+enum class ViewportZoomAction : uint8_t
+{
+    ZoomIn,
+    ZoomOut,
+    Reset,
+    Fit,
+    CenterOnCursor
 };
 
 inline const char* inputModeName(InputMode mode) noexcept
@@ -39,6 +56,7 @@ inline const char* inputModeName(InputMode mode) noexcept
     case InputMode::InsertStep:   return "INSERT";
     case InputMode::PlayQwerty:   return "PLAY";
     case InputMode::Visual:       return "VISUAL";
+    case InputMode::PlaylistGrab: return "GRAB";
     case InputMode::CommandBar:   return "COMMAND";
     case InputMode::FuzzyPalette: return "PALETTE";
     case InputMode::SamplePicker: return "PICKER";
@@ -835,6 +853,17 @@ struct CommitUndoTransaction
 {
 };
 
+struct CancelUndoTransaction
+{
+};
+
+struct ViewportZoom
+{
+    FocusedPane pane = FocusedPane::Playlist;
+    ViewportZoomAction action = ViewportZoomAction::ZoomIn;
+    int count = 1;
+};
+
 struct ReorderMixerFx
 {
     CommandTarget target;
@@ -1027,6 +1056,8 @@ using ProjectCommand = std::variant<
     cmd::SetPlayheadTick,
     cmd::BeginUndoTransaction,
     cmd::CommitUndoTransaction,
+    cmd::CancelUndoTransaction,
+    cmd::ViewportZoom,
     cmd::ReorderMixerFx,
     cmd::MovePianoRollNote,
     cmd::NudgePianoRollVelocityRange,

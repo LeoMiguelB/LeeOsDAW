@@ -129,6 +129,15 @@ sequenceDiagram
 
 ---
 
+## Keyboard Zoom, Beat/Octave Jumps & Visual `g`-Prefix
+
+- **Zoom**: `zi` / `Ctrl-=` / `Ctrl-+` (zoom in), `zo` / `Ctrl--` (zoom out), `z0` / `Ctrl-0` (reset to 1 bar), `zf` (fit pattern), `zz` (center on cursor).
+- **Mid-tier jumps (Normal & Visual, counted)**: `H` / `L` jump `±1 beat` (`960` ticks); `Ctrl-d` / `Ctrl-u` jump `±1 octave` (`±12` semitones).
+- **Visual `g`-prefix**: `gs` cycles grid snap and `gg` jumps to top inside Visual mode while extending the selection.
+- **Snap re-snapping**: changing snap via `gs` or `:snap` to any non-`none` division rounds `noteTick` to the nearest grid line; switching to `none` preserves the exact tick.
+
+---
+
 ## Quick Recipe: 2-Bar Chord Progression + Octave Transpose
 
 1. Set pattern length to 2 bars: `:steps 32`.

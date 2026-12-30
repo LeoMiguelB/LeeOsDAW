@@ -28,6 +28,7 @@ inline const juce::Colour kModeNormal      {0xff5c8cff};
 inline const juce::Colour kModeInsert      {0xff9ece6a};
 inline const juce::Colour kModePlay        {0xff7dcfff};
 inline const juce::Colour kModeVisual      {0xffbb9af7};
+inline const juce::Colour kModeGrab        {0xffff9e64};
 inline const juce::Colour kModeCommand     {0xffe0af68};
 inline const juce::Colour kModePalette     {0xff73daca};
 
@@ -46,6 +47,7 @@ inline juce::Colour modeColour(InputMode mode) noexcept
     case InputMode::InsertStep:   return kModeInsert;
     case InputMode::PlayQwerty:   return kModePlay;
     case InputMode::Visual:       return kModeVisual;
+    case InputMode::PlaylistGrab: return kModeGrab;
     case InputMode::CommandBar:   return kModeCommand;
     case InputMode::FuzzyPalette: return kModePalette;
     case InputMode::SamplePicker: return kModePalette;

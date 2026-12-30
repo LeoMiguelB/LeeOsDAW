@@ -48,6 +48,7 @@ public:
     PianoRollGridGeometry currentGridGeometry() const noexcept;
     VelocityLaneGeometry currentVelocityLaneGeometry() const noexcept;
     const PianoRollViewport& viewport() const noexcept { return viewport_; }
+    void applyViewportZoom(ViewportZoomAction action, int count, int cursorMidiNote, int64_t cursorTick);
     bool ghostNotesVisible() const noexcept { return ghostNotesEnabled_; }
     size_t ghostNoteCount() const noexcept { return ghostNotes_.size(); }
 

@@ -31,6 +31,9 @@ struct PianoRollViewport
     void scrollPitch(int deltaSemitones) noexcept;
     void scrollTicks(int64_t deltaTicks, int64_t patternTotalTicks) noexcept;
     void zoomTicks(int dir, int64_t patternTotalTicks) noexcept; // dir < 0 zooms in, dir > 0 zooms out
+    void resetZoom(int64_t patternTotalTicks) noexcept;
+    void fitRange(int64_t patternTotalTicks) noexcept;
+    void centerOnCursor(int midiNote, int64_t tick, int64_t patternTotalTicks) noexcept;
 };
 
 struct PianoRollGridGeometry

@@ -215,6 +215,11 @@ LeeOsDAW includes a built-in, zero-allocation **STFT phase-vocoder (`StftStretch
 
 > **Under the Hood:** Whenever you edit the Playlist, LeeOsDAW compiles an immutable `CompiledPlaylistPlan` off the audio thread—pre-allocating every clip's `StftStretcher` buffers—and swaps it lock-free into `AudioEngine`. Live playback stays 100% glitch-free.
 
+### Extended Zoom (`{1, 2, 4, 8, 16, 32}` Bars), Stopped-Only Slice Seek & Interactive Grab Mode
+- **Zoom levels**: Playlist zooms horizontally across `{1, 2, 4, 8, 16, 32}` bars using `zi`/`zo`/`z0`/`zf`/`zz` or `Ctrl-=`/`Ctrl--`/`Ctrl-0`. At fine snaps (`1/32` and `none`), sub-bar grid lines render adaptively whenever pixel spacing is legible (`>= 6 px`), and mouse right-edge dragging respects fine snaps down to `15` ticks (`kNoneSnapMicroStepTicks`).
+- **Stopped-only slice seek (`S`)**: slicing a clip while transport is stopped seeks the playhead directly to the cut tick so `Ctrl+Space` auditions immediately from the cut; slicing during active playback leaves the playhead undisturbed.
+- **Interactive `PlaylistGrab` (`GRAB` mode)**: press `t` (Grab-Stretch Audio clip), `r` (Grab-Resize; `T` flips Trim ↔ Stretch live), or `M` (Grab-Move across tracks & timeline). Drive with Vim motions and `gs` mid-grab, then `Enter` to commit as 1 undo step or `Esc` to roll back cleanly. `:fit <bars>` remains available for exact numeric bar fitting.
+
 > **Deferred FL-Parity Items:** The following are intentionally out of scope for the current pass and planned separately: sidechain routing into real CLAP/VST3/LV2 plugins, sample-accurate and plugin-parameter automation, swing/metronome/loop-region transport controls, and a per-step Graph Editor.
 
 ---

@@ -548,14 +548,6 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     {
         openDirectoryPickerModal(dirReq->purpose, dirReq->initialDir, false);
     }
-    if (auto pmReq = state_.consumePathsManagerRequest())
-    {
-        openPathsManagerModal(pmReq->initialTab);
-    }
-    if (auto dirReq = state_.consumeDirectoryPickerRequest())
-    {
-        openDirectoryPickerModal(dirReq->purpose, dirReq->initialDir, false);
-    }
 
     if (auto dlgReq = state_.consumeFileDialogRequest())
     {
@@ -595,6 +587,17 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
         return;
     }
 
+    if (const auto* zoom = std::get_if<cmd::ViewportZoom>(&cmd))
+    {
+        const auto cur = router_.cursor();
+        if (zoom->pane == FocusedPane::Playlist)
+            playlistPane_.applyViewportZoom(zoom->action, zoom->count, state_.playlist().songEndTick(), cur.playlistTrack, cur.playlistTick);
+        else if (zoom->pane == FocusedPane::PianoRoll)
+            pianoRollPane_.applyViewportZoom(zoom->action, zoom->count, cur.midiNote, cur.noteTick);
+        refreshViews();
+        return;
+    }
+
     const bool prevPr = state_.pianoRollVisible();
     const bool prevBr = state_.browserVisible();
     const bool prevPl = state_.playlistVisible();
@@ -618,6 +621,17 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
             const int previewNote = std::clamp(router_.cursor().midiNote, 0, 127);
             scheduleAuditionNote(tr->channel, previewNote, 0.8f);
         }
+    }
+
+    if (const auto* snapCmd = std::get_if<cmd::SetGridSnap>(&cmd))
+    {
+        const FocusedPane targetPane = (snapCmd->targetPane == 1) ? FocusedPane::PianoRoll
+                                     : (snapCmd->targetPane == 2) ? FocusedPane::Playlist
+                                     : router_.focusedPane();
+        const GridSnap newSnap = (targetPane == FocusedPane::Playlist)
+            ? state_.playlistSnap()
+            : state_.pianoRollSnap();
+        router_.resnapCursorToGrid(targetPane, newSnap, makeGridContext());
     }
 
     if (std::holds_alternative<cmd::DeleteChannel>(cmd) || router_.cursor().channel >= state_.channelCount())
@@ -1422,6 +1436,21 @@ GridContext WorkspaceComponent::makeGridContext() const
     ctx.playlistSnapTicks = gridSnapTicks(state_.playlistSnap());
     ctx.songEndTick = state_.playlist().songEndTick();
     ctx.browserItemCount = browserPane_.itemCount();
+    ctx.browserVisibleRows = std::max(1, (browserPane_.getHeight() - 32) / 20);
+    ctx.channelRackVisibleRows = std::max(1, (channelRackPane_.getHeight() - 32) / 28);
+    ctx.findPlaylistClipAt = [this](int track, int64_t tick) -> std::optional<PlaylistGrabTarget> {
+        const auto* clip = state_.playlist().findClipAt(track, tick);
+        if (clip == nullptr)
+            return std::nullopt;
+        PlaylistGrabTarget t;
+        t.clipId = clip->id;
+        t.kind = clip->kind;
+        t.trackIndex = clip->trackIndex;
+        t.startTick = clip->startTick;
+        t.durationTicks = clip->durationTicks;
+        t.stretchRatio = clip->stretchRatio;
+        return t;
+    };
     ctx.channelShowsPianoRollPreview = [this](int ch) {
         return !state_.stepViewOverride()
             && ch >= 0

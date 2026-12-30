@@ -32,7 +32,7 @@ uint32_t PlaylistModel::addClip(PlaylistClip clip)
     clip.id = nextId_++;
     clip.trackIndex = std::clamp(clip.trackIndex, 0, kMaxPlaylistTracks - 1);
     clip.startTick = std::max<int64_t>(0, clip.startTick);
-    clip.durationTicks = std::max<int64_t>(240, clip.durationTicks);
+    clip.durationTicks = std::max<int64_t>(kNoneSnapMicroStepTicks, clip.durationTicks);
     clip.stretchRatio = std::clamp(clip.stretchRatio, 0.25f, 4.0f);
     clip.pitchSemitones = std::clamp(clip.pitchSemitones, -24.0f, 24.0f);
     if (!clip.autoPoints.empty())
@@ -167,6 +167,43 @@ void PlaylistViewport::zoomBars(int dir) noexcept
     clamp();
 }
 
+void PlaylistViewport::resetZoom() noexcept
+{
+    visibleBars = 8;
+    clamp();
+}
+
+void PlaylistViewport::fitRange(int64_t songEndTick) noexcept
+{
+    const int64_t clampedEnd = std::max<int64_t>(kTicksPerBar, songEndTick);
+    const int neededBars = static_cast<int>((clampedEnd + kTicksPerBar - 1) / kTicksPerBar);
+    int chosen = kZoomBarLevels.back();
+    for (int z : kZoomBarLevels)
+    {
+        if (z >= neededBars)
+        {
+            chosen = z;
+            break;
+        }
+    }
+    firstVisibleBar = 0;
+    visibleBars = chosen;
+    clamp();
+}
+
+void PlaylistViewport::centerOnCursor(int track, int64_t tick) noexcept
+{
+    clamp();
+    const int clampedTrack = std::clamp(track, 0, kMaxPlaylistTracks - 1);
+    firstVisibleTrack = clampedTrack - visibleTracks / 2;
+    const int cursorBar = std::clamp(
+        static_cast<int>(std::max<int64_t>(0, tick) / kTicksPerBar),
+        0,
+        kMaxBars - 1);
+    firstVisibleBar = cursorBar - visibleBars / 2;
+    clamp();
+}
+
 std::optional<PlaylistSlot> PlaylistGridGeometry::pointToSlot(int px, int py, int64_t snapTicks) const noexcept
 {
     if (width <= 0 || height <= 0 || visibleTracks <= 0 || visibleBars <= 0)
@@ -283,7 +320,7 @@ bool PlaylistModel::resizeClipAt(int trackIndex, int64_t tick, int64_t deltaTick
     auto* c = findClipAt(trackIndex, tick);
     if (c == nullptr)
         return false;
-    c->durationTicks = std::max<int64_t>(240, c->durationTicks + deltaTicks);
+    c->durationTicks = std::max<int64_t>(kNoneSnapMicroStepTicks, c->durationTicks + deltaTicks);
     c->durationManuallyEdited = true;
     return true;
 }
@@ -346,8 +383,8 @@ bool PlaylistModel::stretchAudioClipToDuration(PlaylistClip& clip, int64_t targe
     if (clip.kind != PlaylistClipKind::Audio)
         return false;
 
-    const int64_t oldDur = std::max<int64_t>(240, clip.durationTicks);
-    const int64_t clampedTarget = std::max<int64_t>(240, targetDurationTicks);
+    const int64_t oldDur = std::max<int64_t>(kNoneSnapMicroStepTicks, clip.durationTicks);
+    const int64_t clampedTarget = std::max<int64_t>(kNoneSnapMicroStepTicks, targetDurationTicks);
     const double currentRatio = clip.stretchEnabled
         ? std::clamp(static_cast<double>(clip.stretchRatio), 0.25, 4.0)
         : 1.0;
@@ -355,7 +392,7 @@ bool PlaylistModel::stretchAudioClipToDuration(PlaylistClip& clip, int64_t targe
     const double rawNewRatio = currentRatio * (static_cast<double>(clampedTarget) / static_cast<double>(oldDur));
     const double clampedRatio = std::clamp(rawNewRatio, 0.25, 4.0);
     const int64_t achievableDur = std::max<int64_t>(
-        240,
+        kNoneSnapMicroStepTicks,
         static_cast<int64_t>(std::llround(static_cast<double>(oldDur) * (clampedRatio / currentRatio))));
 
     clip.stretchEnabled = true;
@@ -405,7 +442,7 @@ int PlaylistModel::resizeRange(int minTrack, int maxTrack, int64_t minTick, int6
     const int hiT = std::max(minTrack, maxTrack);
     const int64_t loTick = std::min(minTick, maxTick);
     const int64_t hiTick = std::max(minTick, maxTick);
-    const int64_t clampedMin = std::max<int64_t>(240, minDuration);
+    const int64_t clampedMin = std::max<int64_t>(kNoneSnapMicroStepTicks, minDuration);
 
     int affected = 0;
     for (auto& c : clips_)

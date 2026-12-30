@@ -245,6 +245,8 @@ void SamplePickerModel::selectRow(int index)
 
 void SamplePickerModel::ensureVisible(int visibleRows) noexcept
 {
+    if (visibleRows > 0)
+        lastVisibleRows_ = visibleRows;
     if (visibleRows <= 0 || rows_.empty())
     {
         scrollOffset_ = 0;
@@ -260,6 +262,8 @@ void SamplePickerModel::ensureVisible(int visibleRows) noexcept
 
 void SamplePickerModel::scrollBy(int deltaRows, int visibleRows) noexcept
 {
+    if (visibleRows > 0)
+        lastVisibleRows_ = visibleRows;
     if (visibleRows <= 0 || rows_.empty())
     {
         scrollOffset_ = 0;
@@ -528,7 +532,23 @@ SamplePickerKeyResult SamplePickerModel::handleKey(const KeyInput& key)
             res.selectionChanged = (selectedIndex_ != prevIndex || selectedAudioPath() != prevAudio);
             return res;
         }
+        if (lower == 'd')
+        {
+            const int half = std::max(1, lastVisibleRows_ / 2);
+            selectRow(selectedIndex_ + half);
+            ensureVisible(lastVisibleRows_);
+            res.selectionChanged = (selectedIndex_ != prevIndex || selectedAudioPath() != prevAudio);
+            return res;
+        }
         if (lower == 'u')
+        {
+            const int half = std::max(1, lastVisibleRows_ / 2);
+            selectRow(selectedIndex_ - half);
+            ensureVisible(lastVisibleRows_);
+            res.selectionChanged = (selectedIndex_ != prevIndex || selectedAudioPath() != prevAudio);
+            return res;
+        }
+        if (lower == 'x')
         {
             if (mode_ == SamplePickerMode::Fuzzy)
                 fuzzyQuery_.clear();
