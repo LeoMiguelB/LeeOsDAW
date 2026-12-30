@@ -170,6 +170,9 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
             grabKeyboardFocus();
         refreshViews();
     });
+    state_.setEditorAttachedChangedCallback([this](bool attached) {
+        applyPluginEditorAttached(attached);
+    });
 
     transportBar_.setOnRequestPatternRename([this]() {
         router_.openCommandBarWithText("patrename ");
@@ -196,6 +199,7 @@ WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
     closePluginEditorWindow(nullptr);
+    state_.setEditorAttachedChangedCallback(nullptr);
     state_.setExternalEditorClosedCallback(nullptr);
     state_.setCloseEditorCallback(nullptr);
     state_.setOpenEditorCallback(nullptr);
@@ -244,6 +248,8 @@ void WorkspaceComponent::resized()
     samplePickerOverlay_.toFront(false);
     pathsManagerOverlay_.setBounds(getLocalBounds());
     pathsManagerOverlay_.toFront(false);
+
+    notifyHostWindowMovedOrResized();
 }
 
 void WorkspaceComponent::paint(juce::Graphics& g)
@@ -829,6 +835,9 @@ void WorkspaceComponent::rebuildFuzzyEntries()
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo", "Edit", "action:undo", "u"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo", "Edit", "action:redo", "Ctrl-r"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins", "Plugins", "action:scan", ":scan"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "editor_toggle_attach",
+            state_.pluginEditorAttached() ? "Plugin Editor: Detach Window" : "Plugin Editor: Attach Overlay",
+            "Plugins", "action:editor_toggle_attach", ":editor toggle"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "paths", "Manage Directories & Plugin Paths", "System", "action:paths", ":paths"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps", "Steps", "action:fill2", "F"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps", "Steps", "action:fill4", "4F"});
@@ -915,6 +924,8 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::Redo{});
     else if (entry.payload == "action:scan")
         dispatchCommand(cmd::ScanPlugins{});
+    else if (entry.payload == "action:editor_toggle_attach")
+        dispatchCommand(cmd::SetPluginEditorAttached{cmd::EditorAttachAction::Toggle});
     else if (entry.payload == "action:paths")
         dispatchCommand(cmd::OpenPathsManager{0});
     else if (entry.payload == "action:fill2")
@@ -1301,34 +1312,105 @@ void WorkspaceComponent::launchOsExportWavDialog(ExportFormat format)
     });
 }
 
+EditorHostBounds WorkspaceComponent::currentHostEditorBounds() const
+{
+    const auto* top = getTopLevelComponent();
+    const auto rect = (top != nullptr) ? top->getScreenBounds() : getScreenBounds();
+    EditorHostBounds b{};
+    b.x = static_cast<int32_t>(rect.getX());
+    b.y = static_cast<int32_t>(rect.getY());
+    b.width = static_cast<int32_t>(rect.getWidth());
+    b.height = static_cast<int32_t>(rect.getHeight());
+    return b;
+}
+
+uint64_t WorkspaceComponent::currentNativeParentHandle() const noexcept
+{
+    if (auto* peer = getPeer())
+    {
+        if (void* native = peer->getNativeHandle())
+            return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native));
+    }
+    return 0u;
+}
+
+void WorkspaceComponent::notifyHostWindowMovedOrResized()
+{
+    if (!state_.pluginEditorAttached())
+        return;
+    const auto bounds = currentHostEditorBounds();
+    if (!bounds.valid())
+        return;
+
+    if (activeExternalEditorPlugin_ != nullptr)
+        (void)activeExternalEditorPlugin_->setExternalEditorBounds(bounds);
+    if (editorWindow_ != nullptr && editorWindow_->isAttached())
+        editorWindow_->setHostBounds(bounds);
+}
+
+void WorkspaceComponent::applyPluginEditorAttached(bool attached)
+{
+    const auto bounds = currentHostEditorBounds();
+    const uint64_t parentHandle = currentNativeParentHandle();
+    if (activeExternalEditorPlugin_ != nullptr)
+        (void)activeExternalEditorPlugin_->setExternalEditorAttached(attached, bounds, parentHandle);
+    if (editorWindow_ != nullptr)
+        editorWindow_->setAttached(attached, bounds, parentHandle, false);
+}
+
 void WorkspaceComponent::openPluginEditorWindow(IPluginNode* plugin, const std::string& title)
 {
     closePluginEditorWindow(nullptr);
+    const auto hostBounds = currentHostEditorBounds();
+    const bool attached = state_.pluginEditorAttached();
+    const uint64_t parentHandle = currentNativeParentHandle();
+
     if (plugin != nullptr && plugin->usesExternalEditorWindow())
     {
-        if (plugin->openExternalEditor(title))
+        if (plugin->openExternalEditor(title, hostBounds, attached, parentHandle))
         {
             activeExternalEditorPlugin_ = plugin;
             return;
         }
+        std::string err = plugin->lastEditorError();
+        if (err.empty())
+            err = plugin->lastCrashReason();
+        if (err.empty())
+            err = "Failed to open plugin editor: " + title;
         state_.pollPluginHealth();
+        state_.applyCommand(cmd::ShowStatusMessage{"Editor error: " + err, true});
         refreshViews();
         return;
     }
 
     activeEditorPlugin_ = plugin;
     auto safeThis = juce::Component::SafePointer<WorkspaceComponent>(this);
-    editorWindow_ = std::make_unique<PluginEditorWindow>(plugin, title, [safeThis]() {
-        juce::MessageManager::callAsync([safeThis]() {
-            if (safeThis != nullptr)
-            {
-                safeThis->closePluginEditorWindow(nullptr);
-                safeThis->router_.closeFuzzyPalette();
-                safeThis->grabKeyboardFocus();
-                safeThis->refreshViews();
-            }
+    editorWindow_ = std::make_unique<PluginEditorWindow>(
+        plugin,
+        title,
+        [safeThis]() {
+            juce::MessageManager::callAsync([safeThis]() {
+                if (safeThis != nullptr)
+                {
+                    safeThis->closePluginEditorWindow(nullptr);
+                    safeThis->router_.closeFuzzyPalette();
+                    safeThis->grabKeyboardFocus();
+                    safeThis->refreshViews();
+                }
+            });
+        },
+        hostBounds,
+        attached,
+        parentHandle,
+        [safeThis](bool nowAttached) {
+            juce::MessageManager::callAsync([safeThis, nowAttached]() {
+                if (safeThis != nullptr)
+                {
+                    safeThis->state_.setPluginEditorAttachedFromWindow(nowAttached);
+                    safeThis->refreshViews();
+                }
+            });
         });
-    });
 }
 
 void WorkspaceComponent::closePluginEditorWindow(IPluginNode* onlyIfMatching)
@@ -1417,6 +1499,12 @@ void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)
 
 void WorkspaceComponent::pollPluginHealth()
 {
+    if (activeExternalEditorPlugin_ != nullptr)
+    {
+        bool nowAttached = state_.pluginEditorAttached();
+        if (activeExternalEditorPlugin_->pollExternalEditorAttachedChanged(nowAttached))
+            state_.setPluginEditorAttachedFromWindow(nowAttached);
+    }
     state_.pollPluginHealth();
     refreshViews();
 }

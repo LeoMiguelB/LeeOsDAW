@@ -1539,3 +1539,30 @@ TEST_CASE("PlaylistGrab interactive lifecycle: t/r/M, T flip, gs, Enter commit, 
     router.handleKey(kEnter(), ctx);
     REQUIRE(router.mode() == InputMode::Normal);
 }
+
+TEST_CASE("CommandParser parses :editor attach, detach, toggle, and rejects invalid args", "[parser][editor]")
+{
+    auto pAttach = CommandParser::parse("editor attach");
+    REQUIRE(pAttach.ok());
+    REQUIRE(std::holds_alternative<cmd::SetPluginEditorAttached>(*pAttach.command));
+    REQUIRE(std::get<cmd::SetPluginEditorAttached>(*pAttach.command).action == cmd::EditorAttachAction::Attach);
+
+    auto pDetach = CommandParser::parse("editor detach");
+    REQUIRE(pDetach.ok());
+    REQUIRE(std::holds_alternative<cmd::SetPluginEditorAttached>(*pDetach.command));
+    REQUIRE(std::get<cmd::SetPluginEditorAttached>(*pDetach.command).action == cmd::EditorAttachAction::Detach);
+
+    auto pToggle = CommandParser::parse("editor TOGGLE");
+    REQUIRE(pToggle.ok());
+    REQUIRE(std::holds_alternative<cmd::SetPluginEditorAttached>(*pToggle.command));
+    REQUIRE(std::get<cmd::SetPluginEditorAttached>(*pToggle.command).action == cmd::EditorAttachAction::Toggle);
+
+    auto pMissing = CommandParser::parse("editor");
+    REQUIRE_FALSE(pMissing.ok());
+    REQUIRE(pMissing.error.find("Usage: :editor") != std::string::npos);
+
+    auto pBad = CommandParser::parse("editor float");
+    REQUIRE_FALSE(pBad.ok());
+    REQUIRE(pBad.error.find("attach, detach, or toggle") != std::string::npos);
+}
+

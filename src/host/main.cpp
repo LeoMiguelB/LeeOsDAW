@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <dlfcn.h>
 #include <filesystem>
 #include <linux/futex.h>
 #include <memory>
@@ -160,43 +161,292 @@ int parseTestLatency(const PluginDescriptor& desc)
     return 0;
 }
 
+void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindowHandle) noexcept
+{
+#if defined(__linux__)
+    if (peer == nullptr)
+        return;
+    void* childPtr = peer->getNativeHandle();
+    if (childPtr == nullptr)
+        return;
+    const unsigned long childWin = static_cast<unsigned long>(reinterpret_cast<uintptr_t>(childPtr));
+    if (childWin == 0ul)
+        return;
+
+    void* x11 = ::dlopen("libX11.so.6", RTLD_NOLOAD | RTLD_LAZY);
+    bool shouldCloseLib = false;
+    if (x11 == nullptr)
+    {
+        x11 = ::dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+        shouldCloseLib = (x11 != nullptr);
+    }
+    if (x11 == nullptr)
+        return;
+
+    using OpenDisplayFn = void* (*)(const char*);
+    using CloseDisplayFn = int (*)(void*);
+    using SetTransientFn = int (*)(void*, unsigned long, unsigned long);
+    using InternAtomFn = unsigned long (*)(void*, const char*, int);
+    using DeletePropFn = int (*)(void*, unsigned long, unsigned long);
+    using FlushFn = int (*)(void*);
+
+    auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
+    auto closeDisplay = reinterpret_cast<CloseDisplayFn>(::dlsym(x11, "XCloseDisplay"));
+    auto setTransient = reinterpret_cast<SetTransientFn>(::dlsym(x11, "XSetTransientForHint"));
+    auto internAtom = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
+    auto deleteProp = reinterpret_cast<DeletePropFn>(::dlsym(x11, "XDeleteProperty"));
+    auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
+
+    if (openDisplay != nullptr && closeDisplay != nullptr)
+    {
+        if (void* dpy = openDisplay(nullptr))
+        {
+            if (parentWindowHandle != 0u && setTransient != nullptr)
+            {
+                setTransient(dpy, childWin, static_cast<unsigned long>(parentWindowHandle));
+            }
+            else if (parentWindowHandle == 0u && internAtom != nullptr && deleteProp != nullptr)
+            {
+                const unsigned long atom = internAtom(dpy, "WM_TRANSIENT_FOR", 1);
+                if (atom != 0ul)
+                    deleteProp(dpy, childWin, atom);
+            }
+            if (flushFn != nullptr)
+                flushFn(dpy);
+            closeDisplay(dpy);
+        }
+    }
+
+    if (shouldCloseLib)
+        ::dlclose(x11);
+#else
+    (void)peer;
+    (void)parentWindowHandle;
+#endif
+}
+
+class WorkerEditorHeader final : public juce::Component
+{
+public:
+    static constexpr int kHeight = 28;
+
+    WorkerEditorHeader(const juce::String& title,
+                       bool initialAttached,
+                       std::function<void()> onToggleAttach,
+                       std::function<void()> onClose)
+        : title_(title)
+        , attached_(initialAttached)
+        , onToggleAttach_(std::move(onToggleAttach))
+        , onClose_(std::move(onClose))
+    {
+        attachBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2B2D38));
+        attachBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFE6E8F0));
+        attachBtn_.onClick = [this]() {
+            if (onToggleAttach_)
+                onToggleAttach_();
+        };
+        addAndMakeVisible(attachBtn_);
+
+        closeBtn_.setButtonText("Close");
+        closeBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF4A252B));
+        closeBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFFD6DB));
+        closeBtn_.onClick = [this]() {
+            if (onClose_)
+                onClose_();
+        };
+        addAndMakeVisible(closeBtn_);
+
+        setAttached(initialAttached);
+    }
+
+    void setAttached(bool attached)
+    {
+        attached_ = attached;
+        attachBtn_.setButtonText(attached_ ? "Detach" : "Attach");
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(0xFF181A22));
+        g.setColour(juce::Colour(0xFF2F3342));
+        g.drawHorizontalLine(getHeight() - 1, 0.0f, static_cast<float>(getWidth()));
+
+        auto textArea = getLocalBounds().reduced(8, 0).withTrimmedRight(146);
+        g.setColour(juce::Colour(0xFFE6E8F0));
+        g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
+        const juce::String modeTag = attached_ ? " [ATTACHED]" : " [DETACHED]";
+        g.drawText(title_ + modeTag, textArea, juce::Justification::centredLeft, true);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(6, 4);
+        closeBtn_.setBounds(area.removeFromRight(62));
+        area.removeFromRight(6);
+        attachBtn_.setBounds(area.removeFromRight(68));
+    }
+
+private:
+    juce::String title_;
+    bool attached_ = true;
+    juce::TextButton attachBtn_;
+    juce::TextButton closeBtn_;
+    std::function<void()> onToggleAttach_;
+    std::function<void()> onClose_;
+};
+
+class WorkerEditorContainer final : public juce::Component
+{
+public:
+    WorkerEditorContainer(const juce::String& title,
+                          bool initialAttached,
+                          std::unique_ptr<juce::Component> editorComp,
+                          std::function<void()> onToggleAttach,
+                          std::function<void()> onClose)
+        : header_(title, initialAttached, std::move(onToggleAttach), std::move(onClose))
+        , editor_(std::move(editorComp))
+    {
+        addAndMakeVisible(header_);
+        const int ew = (editor_ != nullptr) ? std::max(240, editor_->getWidth()) : 420;
+        const int eh = (editor_ != nullptr) ? std::max(140, editor_->getHeight()) : 240;
+        if (editor_ != nullptr)
+        {
+            editor_->setSize(ew, eh);
+            addAndMakeVisible(*editor_);
+        }
+        setSize(ew, eh + WorkerEditorHeader::kHeight);
+    }
+
+    juce::Component* editorComponent() const noexcept { return editor_.get(); }
+
+    void setAttached(bool attached)
+    {
+        header_.setAttached(attached);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        header_.setBounds(area.removeFromTop(WorkerEditorHeader::kHeight));
+        if (editor_ != nullptr)
+            editor_->setBounds(area);
+    }
+
+    void childBoundsChanged(juce::Component* child) override
+    {
+        if (child != nullptr && child == editor_.get() && !inResize_)
+        {
+            inResize_ = true;
+            const int targetW = std::max(240, child->getWidth());
+            const int targetH = std::max(140, child->getHeight()) + WorkerEditorHeader::kHeight;
+            setSize(targetW, targetH);
+            if (auto* top = findParentComponentOfClass<juce::ResizableWindow>())
+                top->setContentComponentSize(targetW, targetH);
+            inResize_ = false;
+        }
+    }
+
+private:
+    WorkerEditorHeader header_;
+    std::unique_ptr<juce::Component> editor_;
+    bool inResize_ = false;
+};
+
 class WorkerEditorWindow final : public juce::DocumentWindow,
                                  private juce::KeyListener
 {
 public:
     WorkerEditorWindow(const juce::String& title,
                        juce::Component* editorComp,
-                       std::function<void()> onClosed)
+                       const EditorHostBounds& hostBounds,
+                       bool initialAttached,
+                       uint64_t parentWindowHandle,
+                       std::function<void()> onClosed,
+                       std::function<void(bool)> onAttachedChanged)
         : DocumentWindow(title,
                          juce::Colour(0xFF1E1E24),
                          DocumentWindow::closeButton)
+        , hostBounds_(hostBounds)
+        , parentWindowHandle_(parentWindowHandle)
+        , attached_(initialAttached)
         , onClosed_(std::move(onClosed))
+        , onAttachedChanged_(std::move(onAttachedChanged))
     {
         setUsingNativeTitleBar(true);
+
+        bool allowResize = true;
         if (editorComp != nullptr)
         {
-            const int w = std::max(200, editorComp->getWidth());
-            const int h = std::max(120, editorComp->getHeight());
-            editorComp->setSize(w, h);
-            setContentOwned(editorComp, true);
-
-            bool allowResize = false;
             if (auto* ape = dynamic_cast<juce::AudioProcessorEditor*>(editorComp))
                 allowResize = ape->isResizable();
-            setResizable(allowResize, allowResize);
             editorComp->addKeyListener(this);
         }
+
+        auto* container = new WorkerEditorContainer(
+            title,
+            attached_,
+            std::unique_ptr<juce::Component>(editorComp),
+            [this]() { setAttached(!attached_, hostBounds_, parentWindowHandle_, true); },
+            [this]() { notifyClosed(); });
+        container_ = container;
+
+        setContentOwned(container, true);
+        setResizable(allowResize, allowResize);
         addKeyListener(this);
-        centreWithSize(getWidth(), getHeight());
+
+        setAlwaysOnTop(attached_);
+        if (attached_ && hostBounds_.valid())
+            recenterOverHost();
+        else
+            centreWithSize(getWidth(), getHeight());
+
         setVisible(true);
+        applyTransientParentHintX11(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+        if (attached_ && hostBounds_.valid())
+            recenterOverHost();
         toFront(true);
     }
 
     ~WorkerEditorWindow() override
     {
         removeKeyListener(this);
-        if (auto* content = getContentComponent())
-            content->removeKeyListener(this);
+        if (container_ != nullptr && container_->editorComponent() != nullptr)
+            container_->editorComponent()->removeKeyListener(this);
+    }
+
+    void setHostBounds(const EditorHostBounds& bounds)
+    {
+        if (!bounds.valid())
+            return;
+        hostBounds_ = bounds;
+        if (attached_)
+            recenterOverHost();
+    }
+
+    void setAttached(bool attached,
+                     const EditorHostBounds& bounds,
+                     uint64_t parentWindowHandle,
+                     bool notifyHost)
+    {
+        if (bounds.valid())
+            hostBounds_ = bounds;
+        if (parentWindowHandle != 0u)
+            parentWindowHandle_ = parentWindowHandle;
+
+        const bool changed = (attached_ != attached);
+        attached_ = attached;
+
+        if (container_ != nullptr)
+            container_->setAttached(attached_);
+
+        setAlwaysOnTop(attached_);
+        applyTransientParentHintX11(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+        if (attached_ && hostBounds_.valid())
+            recenterOverHost();
+
+        if (notifyHost && changed && onAttachedChanged_)
+            onAttachedChanged_(attached_);
     }
 
     void closeButtonPressed() override
@@ -206,25 +456,40 @@ public:
 
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override
     {
-        if (key.getKeyCode() == juce::KeyPress::escapeKey && key.getModifiers().isCtrlDown())
-        {
-            notifyClosed();
-            return true;
-        }
-        return false;
+        return handleShortcut(key);
     }
 
     bool keyPressed(const juce::KeyPress& key) override
+    {
+        return handleShortcut(key);
+    }
+
+private:
+    bool handleShortcut(const juce::KeyPress& key)
     {
         if (key.getKeyCode() == juce::KeyPress::escapeKey && key.getModifiers().isCtrlDown())
         {
             notifyClosed();
             return true;
         }
+        if ((key.getKeyCode() == 'd' || key.getKeyCode() == 'D') &&
+            key.getModifiers().isCtrlDown() &&
+            key.getModifiers().isShiftDown())
+        {
+            setAttached(!attached_, hostBounds_, parentWindowHandle_, true);
+            return true;
+        }
         return false;
     }
 
-private:
+    void recenterOverHost()
+    {
+        if (!hostBounds_.valid())
+            return;
+        const auto pos = computeCenteredOverlayPosition(hostBounds_, getWidth(), getHeight());
+        setTopLeftPosition(pos.x, pos.y);
+    }
+
     void notifyClosed()
     {
         if (closed_)
@@ -234,8 +499,13 @@ private:
             onClosed_();
     }
 
+    WorkerEditorContainer* container_ = nullptr;
+    EditorHostBounds hostBounds_{};
+    uint64_t parentWindowHandle_ = 0u;
+    bool attached_ = true;
     bool closed_ = false;
     std::function<void()> onClosed_;
+    std::function<void(bool)> onAttachedChanged_;
 };
 
 struct SlotRuntime
@@ -654,27 +924,46 @@ private:
 
                 if (rt.pluginOwner == nullptr)
                 {
-                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1);
+                    const char* err = "No plugin loaded in worker slot";
+                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1, err, std::strlen(err));
+                    return;
+                }
+
+                OpenEditorRequest openReq{};
+                if (!decodeOpenEditorPayload(payload, openReq))
+                {
+                    const char* err = "Malformed OpenEditor payload";
+                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1, err, std::strlen(err));
                     return;
                 }
 
                 if (rt.editorWindow != nullptr)
                 {
+                    rt.editorWindow->setAttached(
+                        openReq.attached, openReq.hostBounds, openReq.parentWindowHandle, false);
                     rt.editorWindow->toFront(true);
                     state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, 0);
                     return;
                 }
 
-                std::string title = rt.pluginOwner->descriptor().name;
-                size_t offset = 0;
-                std::string decodedTitle;
-                if (!payload.empty() && readString(payload, offset, decodedTitle) && !decodedTitle.empty())
-                    title = decodedTitle;
+                std::string title = openReq.title.empty() ? rt.pluginOwner->descriptor().name : openReq.title;
+
+                if (!rt.pluginOwner->hasEditor())
+                {
+                    std::string err = rt.pluginOwner->lastEditorError();
+                    if (err.empty())
+                        err = "Plugin '" + rt.pluginOwner->descriptor().name + "' has no native editor GUI";
+                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1, err.data(), err.size());
+                    return;
+                }
 
                 void* rawComp = rt.pluginOwner->createJuceEditorComponent();
                 if (rawComp == nullptr)
                 {
-                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1);
+                    std::string err = rt.pluginOwner->lastEditorError();
+                    if (err.empty())
+                        err = "Plugin '" + rt.pluginOwner->descriptor().name + "' failed to create editor component";
+                    state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, -1, err.data(), err.size());
                     return;
                 }
 
@@ -683,12 +972,20 @@ private:
                 rt.editorWindow = std::make_unique<WorkerEditorWindow>(
                     juce::String(title),
                     comp,
+                    openReq.hostBounds,
+                    openReq.attached,
+                    openReq.parentWindowHandle,
                     [this, slotIdx]() {
                         state_.sendMessage(ControlMsgKind::EditorClosed, slotIdx, 0);
                         juce::MessageManager::callAsync([this, slotIdx]() {
                             if (slotIdx < state_.slots.size())
                                 state_.slots[slotIdx]->editorWindow.reset();
                         });
+                    },
+                    [this, slotIdx](bool nowAttached) {
+                        EditorAttachedChangedPayload ev{};
+                        ev.attached = nowAttached ? 1u : 0u;
+                        state_.sendMessage(ControlMsgKind::EditorAttachedChanged, slotIdx, 0, &ev, sizeof(ev));
                     });
 
                 state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, 0);
@@ -698,6 +995,21 @@ private:
                 rt.editorWindow.reset();
                 state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, 0);
                 return;
+            case ControlMsgKind::SetEditorBounds:
+            {
+                EditorHostBounds bounds{};
+                if (decodeSetEditorBoundsPayload(payload, bounds) && rt.editorWindow != nullptr)
+                    rt.editorWindow->setHostBounds(bounds);
+                return;
+            }
+            case ControlMsgKind::SetEditorAttached:
+            {
+                SetEditorAttachedPayload p{};
+                if (decodeSetEditorAttachedPayload(payload, p) && rt.editorWindow != nullptr)
+                    rt.editorWindow->setAttached(p.attached != 0u, p.hostBounds, p.parentWindowHandle, false);
+                state_.sendMessage(ControlMsgKind::Ack, hdr.slotIndex, 0);
+                return;
+            }
             case ControlMsgKind::SetParam:
             {
                 SetParamMsgPayload p{};

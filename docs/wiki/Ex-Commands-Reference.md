@@ -86,6 +86,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Remove FX** | `:rmfx <strip> <slot>` | `strip`: `ins1..ins16` or `master`; `slot`: `1..8` (also `x` in Mixer; `J`/`K` reorder via `cmd::ReorderMixerFx`) |
 | **Set Plugin Param** | `:param <target> <slot> <param> <val>` | `slot`: `0` (instrument) or `1..8` (FX); `val`: `0.0` .. `1.0` (selecting a `param:` item in `/` prefills this command) |
 | **Plugin Sandbox Mode** | `:sandbox <per-plugin\|shared\|off>` | Default `per-plugin` (applies to newly loaded plugins) |
+| **Plugin Editor Mode** | `:editor <attach\|detach\|toggle>` | Default `attach` (centered overlay following DAW); `detach` makes a normal top-level window |
 | **Reload Plugin** | `:reload [target [slot]]` | Focused target if omitted, or `<ch>`, `ins1..ins16`, `master` |
 
 ### Panes, Project Files & App
@@ -674,6 +675,24 @@ Sets the isolation policy for newly loaded live plugins:
 :sandbox per-plugin
 :sandbox shared
 :sandbox off
+```
+
+---
+
+### `:editor` — Switch Plugin GUI Attached (Overlay) vs. Detached Mode
+```text
+:editor <attach | detach | toggle>
+```
+Controls how plugin editor windows (CLAP, VST3, LV2 — both sandboxed and in-process) are positioned and managed:
+- **`attach` (default)**: Centers the plugin editor over the DAW window, follows DAW moves/resizes via `SetEditorBounds` IPC, keeps `alwaysOnTop`, and sets OS transient-parent hints (`WM_TRANSIENT_FOR` on X11, `GWLP_HWNDPARENT` on Windows).
+- **`detach`**: Clears transient-parent hints and `alwaysOnTop` so the plugin GUI becomes a normal movable/tilable top-level window.
+- **`toggle`**: Switches between Attached and Detached (same as `Ctrl-Shift-d` or the plugin window's **Detach/Attach** header button).
+
+**Examples:**
+```text
+:editor attach
+:editor detach
+:editor toggle
 ```
 
 ---

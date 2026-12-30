@@ -176,8 +176,9 @@ public:
 
     RtWaitStatus signalAndWaitRt(uint32_t slotIndex,
                                  uint32_t reqSeq,
-                                 uint64_t /*timeoutNs*/) noexcept LEEOS_NONBLOCKING override
+                                 uint64_t timeoutNs) noexcept LEEOS_NONBLOCKING override
     {
+        lastRtTimeoutNs_.store(timeoutNs, std::memory_order_relaxed);
         if (!alive_.load(std::memory_order_acquire) || crashed_.load(std::memory_order_acquire))
             return RtWaitStatus::Crashed;
 
@@ -298,6 +299,22 @@ public:
                     lastError_ = "Injected GUI crash";
                     return false;
                 }
+                if (!openEditorError_.empty())
+                {
+                    const std::string err = openEditorError_;
+                    std::vector<uint8_t> errBytes(err.begin(), err.end());
+                    pushReplyLocked(ControlMsgKind::Ack, idx, -1, std::move(errBytes));
+                    return true;
+                }
+                {
+                    OpenEditorRequest req{};
+                    if (decodeOpenEditorPayload(msg.payload, req))
+                    {
+                        lastOpenEditorRequest_ = req;
+                        lastEditorBounds_ = req.hostBounds;
+                        lastEditorAttached_ = req.attached;
+                    }
+                }
                 editorOpen_ = true;
                 pushReplyLocked(ControlMsgKind::Ack, idx, 0, {});
                 return true;
@@ -305,6 +322,28 @@ public:
                 editorOpen_ = false;
                 pushReplyLocked(ControlMsgKind::Ack, idx, 0, {});
                 return true;
+            case ControlMsgKind::SetEditorBounds:
+            {
+                EditorHostBounds b{};
+                if (decodeSetEditorBoundsPayload(msg.payload, b))
+                {
+                    lastEditorBounds_ = b;
+                    ++editorBoundsUpdateCount_;
+                }
+                return true;
+            }
+            case ControlMsgKind::SetEditorAttached:
+            {
+                SetEditorAttachedPayload p{};
+                if (decodeSetEditorAttachedPayload(msg.payload, p))
+                {
+                    lastEditorAttached_ = (p.attached != 0u);
+                    if (p.hostBounds.valid())
+                        lastEditorBounds_ = p.hostBounds;
+                }
+                pushReplyLocked(ControlMsgKind::Ack, idx, 0, {});
+                return true;
+            }
             case ControlMsgKind::SetParam:
             {
                 SetParamMsgPayload p{};
@@ -391,6 +430,52 @@ public:
         pushReplyLocked(ControlMsgKind::EditorClosed, slotIndex, 0, {});
     }
 
+    void injectEditorAttachedChanged(uint32_t slotIndex, bool attached)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        lastEditorAttached_ = attached;
+        EditorAttachedChangedPayload p{};
+        p.attached = attached ? 1u : 0u;
+        std::vector<uint8_t> bytes(sizeof(p));
+        std::memcpy(bytes.data(), &p, sizeof(p));
+        pushReplyLocked(ControlMsgKind::EditorAttachedChanged, slotIndex, 0, std::move(bytes));
+    }
+
+    void injectOpenEditorError(std::string errorMessage)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        openEditorError_ = std::move(errorMessage);
+    }
+
+    uint64_t lastRtTimeoutNs() const noexcept
+    {
+        return lastRtTimeoutNs_.load(std::memory_order_relaxed);
+    }
+
+    OpenEditorRequest lastOpenEditorRequest() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return lastOpenEditorRequest_;
+    }
+
+    EditorHostBounds lastEditorBounds() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return lastEditorBounds_;
+    }
+
+    bool lastEditorAttached() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return lastEditorAttached_;
+    }
+
+    int editorBoundsUpdateCount() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return editorBoundsUpdateCount_;
+    }
+
     void setSimulatedLatency(int32_t samples, uint32_t slotIndex = 0u)
     {
         simulatedLatency_ = samples;
@@ -450,6 +535,7 @@ private:
     std::atomic<int32_t> exitStatus_{0};
     std::atomic<int> timeoutNextCount_{0};
     std::atomic<bool> crashOnNextAudio_{false};
+    std::atomic<uint64_t> lastRtTimeoutNs_{0ull};
     bool crashOnNextGui_ = false;
     bool failNextSpawn_ = false;
     bool editorOpen_ = false;
@@ -460,6 +546,11 @@ private:
     mutable std::mutex mutex_;
     std::queue<ControlMessage> inboundQueue_;
     std::string lastError_;
+    std::string openEditorError_;
+    OpenEditorRequest lastOpenEditorRequest_{};
+    EditorHostBounds lastEditorBounds_{};
+    bool lastEditorAttached_ = true;
+    int editorBoundsUpdateCount_ = 0;
     std::vector<PluginDescriptor> loadedSlots_;
     std::vector<bool> slotHasPlugin_;
     std::vector<std::vector<uint8_t>> slotStates_;

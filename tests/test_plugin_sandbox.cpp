@@ -17,6 +17,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -886,3 +887,148 @@ TEST_CASE("Real subprocess crash mid-playback recovers audio cleanly after reloa
     engine.clearActivePlanForTeardown();
 }
 #endif
+
+TEST_CASE("Dynamic RT worker deadline scales with buffer size and respects overrides and offline mode",
+          "[plugin_sandbox][rt_deadline]")
+{
+    using namespace leeos;
+
+    // Pure formula checks across buffer sizes at 48 kHz
+    REQUIRE(computeLiveRtTimeoutNs(48000.0, 64) == 2'000'000ull);    // 1.0 ms -> clamped to 2 ms floor
+    REQUIRE(computeLiveRtTimeoutNs(48000.0, 128) == 2'000'000ull);   // 2.0 ms
+    REQUIRE(computeLiveRtTimeoutNs(48000.0, 512) == 8'000'000ull);   // 8.0 ms
+    REQUIRE(computeLiveRtTimeoutNs(48000.0, 1024) == 16'000'000ull); // 16.0 ms
+    REQUIRE(computeLiveRtTimeoutNs(48000.0, 2048) == 18'000'000ull); // 32.0 ms -> clamped to 18 ms cap
+
+    auto mock = std::make_shared<MockPluginHostTransport>();
+    REQUIRE(mock->spawn({}, 1u, {}));
+    auto session = std::make_shared<SandboxWorkerSession>(mock, 1u);
+    REQUIRE(session->allocateSlot() == 0);
+
+    OutOfProcessPluginNode node(makeTestPluginDesc("test:deadline", "DeadlineTest", false), session, 0u);
+    std::string err;
+    REQUIRE(node.loadRemote(48000.0, 128, err));
+    REQUIRE(node.effectiveLiveRtTimeoutNs() == 2'000'000ull);
+
+    std::vector<float> l(128, 0.25f), r(128, 0.25f);
+    node.processBlock(l.data(), r.data(), 128, {});
+    REQUIRE(mock->lastRtTimeoutNs() == 2'000'000ull);
+
+    // Scaling up to 1024-sample buffer raises deadline to 16 ms
+    node.prepare(48000.0, 1024);
+    REQUIRE(node.effectiveLiveRtTimeoutNs() == 16'000'000ull);
+    node.processBlock(l.data(), r.data(), 128, {});
+    REQUIRE(mock->lastRtTimeoutNs() == 16'000'000ull);
+
+    // Explicit test override takes precedence over dynamic live deadline
+    node.setLiveRtTimeoutOverrideNsForTest(3'500'000ull);
+    REQUIRE(node.effectiveLiveRtTimeoutNs() == 3'500'000ull);
+    node.processBlock(l.data(), r.data(), 128, {});
+    REQUIRE(mock->lastRtTimeoutNs() == 3'500'000ull);
+
+    // Offline bounce mode preserves 500 ms deadline regardless of live override
+    node.setOfflineBounceMode(true);
+    node.processBlock(l.data(), r.data(), 128, {});
+    REQUIRE(mock->lastRtTimeoutNs() == kOfflineRtTimeoutNs);
+
+    node.unloadRemote();
+}
+
+TEST_CASE("PluginHostProtocol editor overlay payloads round-trip and OpenEditor errors log non-silently",
+          "[plugin_sandbox][protocol][editor]")
+{
+    using namespace leeos;
+
+    // 1. OpenEditorRequest round-trip
+    OpenEditorRequest req{};
+    req.title = "Chopper";
+    req.hostBounds = EditorHostBounds{100, 80, 1280, 720};
+    req.parentWindowHandle = 0x12345678ull;
+    req.attached = true;
+
+    const auto encodedOpen = encodeOpenEditorPayload(req);
+    OpenEditorRequest decodedOpen{};
+    REQUIRE(decodeOpenEditorPayload(encodedOpen, decodedOpen));
+    REQUIRE(decodedOpen.title == "Chopper");
+    REQUIRE(decodedOpen.hostBounds.x == 100);
+    REQUIRE(decodedOpen.hostBounds.y == 80);
+    REQUIRE(decodedOpen.hostBounds.width == 1280);
+    REQUIRE(decodedOpen.hostBounds.height == 720);
+    REQUIRE(decodedOpen.parentWindowHandle == 0x12345678ull);
+    REQUIRE(decodedOpen.attached == true);
+
+    // Legacy title-only payload remains decodable
+    std::vector<uint8_t> legacyPayload;
+    appendString(legacyPayload, "LegacyTitle");
+    OpenEditorRequest decodedLegacy{};
+    REQUIRE(decodeOpenEditorPayload(legacyPayload, decodedLegacy));
+    REQUIRE(decodedLegacy.title == "LegacyTitle");
+    REQUIRE(decodedLegacy.attached == true);
+
+    // 2. SetEditorBounds & SetEditorAttached round-trip + centered position calculation
+    const EditorHostBounds newBounds{200, 150, 1600, 900};
+    EditorHostBounds decodedBounds{};
+    REQUIRE(decodeSetEditorBoundsPayload(encodeSetEditorBoundsPayload(newBounds), decodedBounds));
+    REQUIRE(decodedBounds.x == 200);
+    REQUIRE(decodedBounds.width == 1600);
+
+    const auto pos = computeCenteredOverlayPosition(newBounds, 600, 400);
+    REQUIRE(pos.x == 700);
+    REQUIRE(pos.y == 400);
+
+    SetEditorAttachedPayload attPayload{};
+    attPayload.hostBounds = newBounds;
+    attPayload.parentWindowHandle = 0xCAFEBABEull;
+    attPayload.attached = 0u;
+    SetEditorAttachedPayload decodedAtt{};
+    REQUIRE(decodeSetEditorAttachedPayload(encodeSetEditorAttachedPayload(attPayload), decodedAtt));
+    REQUIRE(decodedAtt.attached == 0u);
+    REQUIRE(decodedAtt.parentWindowHandle == 0xCAFEBABEull);
+    REQUIRE(decodedAtt.hostBounds.height == 900);
+
+    // 3. Non-silent OpenEditor error logging and bounds/attach IPC via MockPluginHostTransport
+    TempDirGuard logGuard("open_editor_err");
+    REQUIRE(Logger::instance().init(logGuard.dir, 2));
+
+    auto mock = std::make_shared<MockPluginHostTransport>();
+    REQUIRE(mock->spawn({}, 1u, {}));
+    auto session = std::make_shared<SandboxWorkerSession>(mock, 1u);
+    REQUIRE(session->allocateSlot() == 0);
+
+    OutOfProcessPluginNode node(makeTestPluginDesc("test:clap_err", "Chopper", false), session, 0u);
+    std::string err;
+    REQUIRE(node.loadRemote(48000.0, 128, err));
+
+    mock->injectOpenEditorError("CLAP GUI API 'x11' unsupported by 'Chopper'");
+    REQUIRE_FALSE(node.openExternalEditor("Chopper", newBounds, true, 0x1111ull));
+    REQUIRE(node.lastEditorError().find("CLAP GUI API 'x11' unsupported") != std::string::npos);
+
+    const auto logPath = Logger::instance().logFilePath();
+    std::ifstream logIn(logPath);
+    const std::string logText((std::istreambuf_iterator<char>(logIn)), std::istreambuf_iterator<char>());
+    REQUIRE(logText.find("ERROR") != std::string::npos);
+    REQUIRE(logText.find("[plugin]") != std::string::npos);
+    REQUIRE(logText.find("CLAP GUI API 'x11' unsupported") != std::string::npos);
+
+    // Clear error and verify OpenEditor, SetEditorBounds, SetEditorAttached, and unsolicited EditorAttachedChanged
+    mock->injectOpenEditorError({});
+    REQUIRE(node.openExternalEditor("Chopper", newBounds, true, 0x2222ull));
+    REQUIRE(mock->lastOpenEditorRequest().attached == true);
+    REQUIRE(mock->lastOpenEditorRequest().parentWindowHandle == 0x2222ull);
+
+    REQUIRE(node.setExternalEditorBounds(EditorHostBounds{50, 60, 1000, 700}));
+    REQUIRE(mock->lastEditorBounds().x == 50);
+    REQUIRE(mock->editorBoundsUpdateCount() == 1);
+
+    REQUIRE(node.setExternalEditorAttached(false, newBounds, 0x2222ull));
+    REQUIRE_FALSE(mock->lastEditorAttached());
+
+    mock->injectEditorAttachedChanged(0u, true);
+    bool nowAttached = false;
+    REQUIRE(node.pollExternalEditorAttachedChanged(nowAttached));
+    REQUIRE(nowAttached == true);
+
+    node.unloadRemote();
+    Logger::instance().shutdown();
+}
+

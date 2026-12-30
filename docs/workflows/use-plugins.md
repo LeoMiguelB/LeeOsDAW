@@ -19,7 +19,8 @@ Host **CLAP, VST3, and LV2** instruments (in the Channel Rack) and effects (up t
 | Append FX to a mixer strip | Anywhere (`COMMAND`) | `:fx <insN\|master> <query>` |
 | Bypass / remove FX slot | Anywhere (`COMMAND`) | `:bypass <strip> <1..8>` / `:rmfx <strip> <1..8>` |
 | Tweak a parameter headlessly | Anywhere (`COMMAND`) | `:param <target> <slot> <nameOrIdx> <0..1>` |
-| Open native plugin GUI | Rack or Mixer (`NORMAL`) | `go` (`Ctrl-Esc` or close returns focus) |
+| Open native plugin GUI | Rack or Mixer (`NORMAL`) | `go` (`Ctrl-Esc` closes; `Ctrl-Shift-d` toggles Attached ↔ Detached) |
+| Attach / detach plugin GUI | Anywhere (`COMMAND`) / Palette | `:editor <attach\|detach\|toggle>` or `/` → **Plugin Editor: Detach/Attach** |
 | Set isolation mode | Anywhere (`COMMAND`) | `:sandbox <per-plugin\|shared\|off>` |
 | Reload crashed/active plugin | Rack or Mixer (`NORMAL`) | `gr` or `:reload [target [slot]]` |
 
@@ -53,7 +54,8 @@ There is no single-key shortcut that directly inserts a plugin—use either **`/
   ```
 
 ### 3. Open the GUI or tweak parameters headlessly
-- **Open native GUI:** Focus the channel or mixer strip and press **`go`**. Close the window or press **`Ctrl-Esc`** to return focus to `NORMAL` mode.
+- **Open native GUI (CLAP, VST3, LV2):** Focus the channel or mixer strip and press **`go`**. By default, editors open in **Attached (Overlay)** mode — centered over the DAW with `alwaysOnTop` and OS transient-parent hints (`WM_TRANSIENT_FOR` on X11, `GWLP_HWNDPARENT` on Windows), automatically re-centering as you move or resize LeeOsDAW.
+- **Detach / re-attach:** Click **Detach / Attach** in the editor header bar, press **`Ctrl-Shift-d`**, run **`:editor <attach|detach|toggle>`**, or use the **`/`** palette. Close the window or press **`Ctrl-Esc`** to return focus to `NORMAL` mode.
 - **No GUI needed (`:param`):** Use `slot = 0` for a channel instrument, or `1..8` for a mixer FX slot:
   ```text
   :param 5 0 Cutoff 0.65
@@ -67,14 +69,14 @@ There is no single-key shortcut that directly inserts a plugin—use either **`/
   ```
 
 ### 4. Recover a crashed sandboxed plugin
-Live plugins run in isolated `leeos_plugin_host` workers (`:sandbox per-plugin` by default; also `shared` or `off`).
+Live plugins run in isolated `leeos_plugin_host` workers (`:sandbox per-plugin` by default; also `shared` or `off`) with a buffer-scaled RT audio deadline (`clamp(0.75 * blockDuration, 2 ms, 18 ms)` live; `500 ms` offline export).
 - If a plugin crashes, only that slot outputs silence and shows a red **`CRASHED`** badge (Channel Rack) or `!` (Mixer).
 - Focus the slot and press **`gr`** (or run `:reload` / `:reload ins1 1`) to respawn a fresh worker from its last cached state.
 
 ---
 
 ## Tips
-- **Logs for troubleshooting:** `~/.local/share/LeeOsDAW/logs/leeosdaw.log` and `crash.log`.
+- **Logs for troubleshooting:** `~/.local/share/LeeOsDAW/logs/leeosdaw.log` (including `ERROR [plugin]` entries if a plugin editor fails to open) and `crash.log`.
 - **Change sandbox policy:** `:sandbox shared` reduces RAM; `:sandbox off` runs in-process (only applies to newly loaded plugins).
 
 ## Related

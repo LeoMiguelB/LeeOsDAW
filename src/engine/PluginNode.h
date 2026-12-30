@@ -113,6 +113,16 @@ inline const char* sandboxModeName(SandboxMode mode) noexcept
     return "per-plugin";
 }
 
+struct EditorHostBounds
+{
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+
+    bool valid() const noexcept { return width > 0 && height > 0; }
+};
+
 class IPluginNode
 {
 public:
@@ -140,12 +150,21 @@ public:
 
     virtual bool hasEditor() const noexcept { return false; }
     virtual void* createJuceEditorComponent() { return nullptr; }
+    virtual std::string lastEditorError() const { return {}; }
 
     virtual PluginHealthState healthState() const noexcept { return PluginHealthState::Healthy; }
     virtual bool usesExternalEditorWindow() const noexcept { return false; }
-    virtual bool openExternalEditor(const std::string& /*title*/) { return false; }
+    virtual bool openExternalEditor(const std::string& /*title*/,
+                                    const EditorHostBounds& /*hostBounds*/ = {},
+                                    bool /*attached*/ = true,
+                                    uint64_t /*parentWindowHandle*/ = 0) { return false; }
     virtual void closeExternalEditor() {}
+    virtual bool setExternalEditorBounds(const EditorHostBounds& /*hostBounds*/) { return false; }
+    virtual bool setExternalEditorAttached(bool /*attached*/,
+                                           const EditorHostBounds& /*hostBounds*/ = {},
+                                           uint64_t /*parentWindowHandle*/ = 0) { return false; }
     virtual bool pollExternalEditorClosed() { return false; }
+    virtual bool pollExternalEditorAttachedChanged(bool& /*outAttached*/) { return false; }
     virtual void setOfflineBounceMode(bool /*offline*/) noexcept {}
     virtual std::string lastCrashReason() const { return {}; }
 };

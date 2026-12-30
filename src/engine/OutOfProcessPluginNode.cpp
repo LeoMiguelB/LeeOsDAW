@@ -34,6 +34,8 @@ SandboxWorkerSession::SandboxWorkerSession(std::shared_ptr<IPluginHostTransport>
     for (uint32_t i = 0; i < kMaxSandboxSlotsPerWorker; ++i)
     {
         editorClosed_[i].store(false, std::memory_order_relaxed);
+        pendingAttached_[i].store(true, std::memory_order_relaxed);
+        hasPendingAttached_[i].store(false, std::memory_order_relaxed);
         pendingLatency_[i].store(0, std::memory_order_relaxed);
         hasPendingLatency_[i].store(false, std::memory_order_relaxed);
     }
@@ -54,6 +56,7 @@ int SandboxWorkerSession::allocateSlot()
         {
             slotUsed_[i] = true;
             editorClosed_[i].store(false, std::memory_order_relaxed);
+            hasPendingAttached_[i].store(false, std::memory_order_relaxed);
             hasPendingLatency_[i].store(false, std::memory_order_relaxed);
             return static_cast<int>(i);
         }
@@ -97,6 +100,15 @@ void SandboxWorkerSession::handleUnsolicitedLocked(const ControlMessage& msg)
     if (msg.header.kind == ControlMsgKind::EditorClosed && idx < kMaxSandboxSlotsPerWorker)
     {
         editorClosed_[idx].store(true, std::memory_order_release);
+    }
+    else if (msg.header.kind == ControlMsgKind::EditorAttachedChanged &&
+             idx < kMaxSandboxSlotsPerWorker &&
+             msg.payload.size() >= sizeof(EditorAttachedChangedPayload))
+    {
+        EditorAttachedChangedPayload p{};
+        std::memcpy(&p, msg.payload.data(), sizeof(p));
+        pendingAttached_[idx].store(p.attached != 0u, std::memory_order_release);
+        hasPendingAttached_[idx].store(true, std::memory_order_release);
     }
     else if (msg.header.kind == ControlMsgKind::LatencyChanged &&
              idx < kMaxSandboxSlotsPerWorker &&
@@ -176,6 +188,16 @@ bool SandboxWorkerSession::takeEditorClosed(uint32_t slotIndex) noexcept
     return editorClosed_[slotIndex].exchange(false, std::memory_order_acq_rel);
 }
 
+bool SandboxWorkerSession::takeEditorAttachedChanged(uint32_t slotIndex, bool& outAttached) noexcept
+{
+    if (slotIndex >= kMaxSandboxSlotsPerWorker)
+        return false;
+    if (!hasPendingAttached_[slotIndex].exchange(false, std::memory_order_acq_rel))
+        return false;
+    outAttached = pendingAttached_[slotIndex].load(std::memory_order_acquire);
+    return true;
+}
+
 bool SandboxWorkerSession::takeLatencyUpdate(uint32_t slotIndex, int32_t& outLatency) noexcept
 {
     if (slotIndex >= kMaxSandboxSlotsPerWorker)
@@ -247,8 +269,11 @@ bool OutOfProcessPluginNode::loadIntoCurrentSession(double sampleRate,
     }
 
     const uint32_t slotIdx = slotIndex_.load(std::memory_order_acquire);
-    sampleRate_.store(sampleRate > 0.0 ? sampleRate : 48000.0, std::memory_order_relaxed);
-    maxBlockSize_.store(std::clamp(maxBlockSize, 16, kDefaultMaxBlockSize), std::memory_order_relaxed);
+    const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+    const int bs = std::clamp(maxBlockSize, 16, kDefaultMaxBlockSize);
+    sampleRate_.store(sr, std::memory_order_relaxed);
+    maxBlockSize_.store(bs, std::memory_order_relaxed);
+    liveRtTimeoutNs_.store(computeLiveRtTimeoutNs(sr, bs), std::memory_order_relaxed);
 
     ControlMessage loadReq{};
     loadReq.header.kind = ControlMsgKind::LoadPlugin;
@@ -493,10 +518,26 @@ const PluginDescriptor& OutOfProcessPluginNode::descriptor() const noexcept
     return descriptor_;
 }
 
+uint64_t OutOfProcessPluginNode::effectiveLiveRtTimeoutNs() const noexcept
+{
+    const uint64_t overrideNs = testRtTimeoutOverrideNs_.load(std::memory_order_relaxed);
+    if (overrideNs > 0ull)
+        return overrideNs;
+    return liveRtTimeoutNs_.load(std::memory_order_relaxed);
+}
+
+void OutOfProcessPluginNode::setLiveRtTimeoutOverrideNsForTest(uint64_t overrideNs) noexcept
+{
+    testRtTimeoutOverrideNs_.store(overrideNs, std::memory_order_relaxed);
+}
+
 void OutOfProcessPluginNode::prepare(double sampleRate, int maxBlockSize)
 {
-    sampleRate_.store(sampleRate > 0.0 ? sampleRate : 48000.0, std::memory_order_relaxed);
-    maxBlockSize_.store(std::clamp(maxBlockSize, 16, kDefaultMaxBlockSize), std::memory_order_relaxed);
+    const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+    const int bs = std::clamp(maxBlockSize, 16, kDefaultMaxBlockSize);
+    sampleRate_.store(sr, std::memory_order_relaxed);
+    maxBlockSize_.store(bs, std::memory_order_relaxed);
+    liveRtTimeoutNs_.store(computeLiveRtTimeoutNs(sr, bs), std::memory_order_relaxed);
 
     auto sess = session();
     if (!sess || health_.load(std::memory_order_acquire) != PluginHealthState::Healthy)
@@ -512,8 +553,8 @@ void OutOfProcessPluginNode::prepare(double sampleRate, int maxBlockSize)
     req.header.kind = ControlMsgKind::Prepare;
     req.header.slotIndex = slotIdx;
     PrepareMsgPayload payload{};
-    payload.sampleRate = sampleRate_.load(std::memory_order_relaxed);
-    payload.maxBlockSize = maxBlockSize_.load(std::memory_order_relaxed);
+    payload.sampleRate = sr;
+    payload.maxBlockSize = bs;
     appendPod(req.payload, &payload, sizeof(payload));
 
     ControlMessage ack{};
@@ -557,7 +598,7 @@ void OutOfProcessPluginNode::processBlock(float* left,
     }
 
     const bool offline = offlineBounceMode_.load(std::memory_order_relaxed);
-    const uint64_t timeoutNs = offline ? kOfflineRtTimeoutNs : kLiveRtTimeoutNs;
+    const uint64_t timeoutNs = offline ? kOfflineRtTimeoutNs : effectiveLiveRtTimeoutNs();
     const double sr = sampleRate_.load(std::memory_order_relaxed);
     const int maxBlock = maxBlockSize_.load(std::memory_order_relaxed);
     const uint32_t numParams = paramCount_.load(std::memory_order_relaxed);
@@ -796,27 +837,81 @@ bool OutOfProcessPluginNode::hasEditor() const noexcept
     return hasEditor_.load(std::memory_order_acquire);
 }
 
-bool OutOfProcessPluginNode::openExternalEditor(const std::string& title)
+std::string OutOfProcessPluginNode::lastEditorError() const
 {
+    std::lock_guard<std::mutex> lock(metaMutex_);
+    return lastEditorError_;
+}
+
+bool OutOfProcessPluginNode::openExternalEditor(const std::string& title,
+                                                const EditorHostBounds& hostBounds,
+                                                bool attached,
+                                                uint64_t parentWindowHandle)
+{
+    auto recordEditorError = [this](const std::string& msg) {
+        {
+            std::lock_guard<std::mutex> lock(metaMutex_);
+            lastEditorError_ = msg;
+        }
+        if (logger_ != nullptr)
+            logger_->logError("plugin", "OpenEditor failed (" + descriptor_.name + "): " + msg);
+    };
+
+    {
+        std::lock_guard<std::mutex> lock(metaMutex_);
+        lastEditorError_.clear();
+    }
+
     auto sess = session();
-    if (!sess || health_.load(std::memory_order_acquire) != PluginHealthState::Healthy)
+    if (!sess)
+    {
+        recordEditorError("No sandbox worker session attached");
         return false;
+    }
+    if (health_.load(std::memory_order_acquire) != PluginHealthState::Healthy)
+    {
+        const std::string reason = lastCrashReason();
+        recordEditorError(reason.empty() ? "Plugin worker is not healthy" : reason);
+        return false;
+    }
 
     const uint32_t slotIdx = slotIndex_.load(std::memory_order_acquire);
+    OpenEditorRequest openReq{};
+    openReq.title = title;
+    openReq.hostBounds = hostBounds;
+    openReq.parentWindowHandle = parentWindowHandle;
+    openReq.attached = attached;
+
     ControlMessage req{};
     req.header.kind = ControlMsgKind::OpenEditor;
     req.header.slotIndex = slotIdx;
-    appendString(req.payload, title);
+    req.payload = encodeOpenEditorPayload(openReq);
 
     ControlMessage ack{};
-    if (!sess->sendAndWaitReply(req, ControlMsgKind::Ack, ack, 5000) || ack.header.statusCode != 0)
+    if (!sess->sendAndWaitReply(req, ControlMsgKind::Ack, ack, 5000))
     {
+        std::string err = sess->lastError().empty()
+                              ? "Timed out waiting for plugin worker OpenEditor Ack"
+                              : sess->lastError();
         if (!sess->transport().isProcessAlive())
         {
-            markCrashed(sess->lastError().empty()
-                            ? "Plugin worker crashed while opening editor"
-                            : sess->lastError());
+            err = sess->lastError().empty()
+                      ? "Plugin worker crashed while opening editor"
+                      : sess->lastError();
+            markCrashed(err);
         }
+        recordEditorError(err);
+        return false;
+    }
+
+    if (ack.header.statusCode != 0)
+    {
+        std::string err = stringFromPayload(ack.payload);
+        if (err.empty())
+            err = "Worker rejected OpenEditor (status " + std::to_string(ack.header.statusCode) + ")";
+        if (!sess->transport().isProcessAlive())
+            markCrashed(err);
+        recordEditorError(err);
         return false;
     }
 
@@ -842,6 +937,52 @@ void OutOfProcessPluginNode::closeExternalEditor()
     (void)sess->sendAndWaitReply(req, ControlMsgKind::Ack, ack, 2000);
 }
 
+bool OutOfProcessPluginNode::setExternalEditorBounds(const EditorHostBounds& hostBounds)
+{
+    if (!editorOpen_.load(std::memory_order_acquire) || !hostBounds.valid())
+        return false;
+
+    auto sess = session();
+    if (!sess || health_.load(std::memory_order_acquire) != PluginHealthState::Healthy ||
+        !sess->transport().isProcessAlive())
+    {
+        return false;
+    }
+
+    ControlMessage req{};
+    req.header.kind = ControlMsgKind::SetEditorBounds;
+    req.header.slotIndex = slotIndex_.load(std::memory_order_acquire);
+    req.payload = encodeSetEditorBoundsPayload(hostBounds);
+    return sess->sendControlOnly(req);
+}
+
+bool OutOfProcessPluginNode::setExternalEditorAttached(bool attached,
+                                                       const EditorHostBounds& hostBounds,
+                                                       uint64_t parentWindowHandle)
+{
+    if (!editorOpen_.load(std::memory_order_acquire))
+        return false;
+
+    auto sess = session();
+    if (!sess || health_.load(std::memory_order_acquire) != PluginHealthState::Healthy ||
+        !sess->transport().isProcessAlive())
+    {
+        return false;
+    }
+
+    SetEditorAttachedPayload p{};
+    p.hostBounds = hostBounds;
+    p.parentWindowHandle = parentWindowHandle;
+    p.attached = attached ? 1u : 0u;
+
+    ControlMessage req{};
+    req.header.kind = ControlMsgKind::SetEditorAttached;
+    req.header.slotIndex = slotIndex_.load(std::memory_order_acquire);
+    req.payload = encodeSetEditorAttachedPayload(p);
+    ControlMessage ack{};
+    return sess->sendAndWaitReply(req, ControlMsgKind::Ack, ack, 2000) && ack.header.statusCode == 0;
+}
+
 bool OutOfProcessPluginNode::pollExternalEditorClosed()
 {
     auto sess = session();
@@ -861,6 +1002,15 @@ bool OutOfProcessPluginNode::pollExternalEditorClosed()
         return true;
     }
     return false;
+}
+
+bool OutOfProcessPluginNode::pollExternalEditorAttachedChanged(bool& outAttached)
+{
+    auto sess = session();
+    if (!sess)
+        return false;
+    sess->drainUnsolicited();
+    return sess->takeEditorAttachedChanged(slotIndex_.load(std::memory_order_acquire), outAttached);
 }
 
 void OutOfProcessPluginNode::setOfflineBounceMode(bool offline) noexcept

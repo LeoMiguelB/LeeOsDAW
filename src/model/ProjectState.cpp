@@ -161,6 +161,15 @@ ProjectState::~ProjectState()
     sandboxManager_.shutdownAll();
 }
 
+void ProjectState::setPluginEditorAttachedFromWindow(bool attached)
+{
+    pluginEditorAttached_ = attached;
+    lastError_.clear();
+    lastStatusMessage_ = pluginEditorAttached_
+        ? "Plugin editor mode: attached (overlay)"
+        : "Plugin editor mode: detached";
+}
+
 void ProjectState::pushChannelParams(int ch)
 {
     if (ch < 0 || ch >= static_cast<int>(channels_.size()))
@@ -307,6 +316,7 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::ExportAudio>(cmd)
         && !std::holds_alternative<cmd::OpenFuzzyPalette>(cmd)
         && !std::holds_alternative<cmd::SetSandboxMode>(cmd)
+        && !std::holds_alternative<cmd::SetPluginEditorAttached>(cmd)
         && !std::holds_alternative<cmd::ReloadPlugin>(cmd)
         && !std::holds_alternative<cmd::TogglePause>(cmd)
         && !std::holds_alternative<cmd::SetGridSnap>(cmd)
@@ -1892,6 +1902,22 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             sandboxManager_.setMode(c.mode);
             lastStatusMessage_ = std::string("Sandbox mode: ") + sandboxModeName(c.mode);
             Logger::instance().logInfo("plugin", lastStatusMessage_);
+        },
+        [this](const cmd::SetPluginEditorAttached& c)
+        {
+            switch (c.action)
+            {
+                case cmd::EditorAttachAction::Attach: pluginEditorAttached_ = true; break;
+                case cmd::EditorAttachAction::Detach: pluginEditorAttached_ = false; break;
+                case cmd::EditorAttachAction::Toggle: pluginEditorAttached_ = !pluginEditorAttached_; break;
+            }
+            lastError_.clear();
+            lastStatusMessage_ = pluginEditorAttached_
+                ? "Plugin editor mode: attached (overlay)"
+                : "Plugin editor mode: detached";
+            Logger::instance().logInfo("plugin", lastStatusMessage_);
+            if (editorAttachedChangedCallback_)
+                editorAttachedChangedCallback_(pluginEditorAttached_);
         },
         [this](const cmd::ReloadPlugin& c)
         {

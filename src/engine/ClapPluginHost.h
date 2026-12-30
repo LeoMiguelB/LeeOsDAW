@@ -28,7 +28,8 @@ public:
     ClapPluginNode(PluginDescriptor desc,
                    void* libraryHandle,
                    const clap_plugin_entry_t* entry,
-                   const clap_plugin_t* plugin);
+                   const clap_plugin_t* plugin,
+                   std::unique_ptr<clap_host_t> host = nullptr);
     ~ClapPluginNode() override;
 
     ClapPluginNode(const ClapPluginNode&) = delete;
@@ -55,12 +56,23 @@ public:
     bool loadStateBytes(const std::vector<uint8_t>& bytes) override;
 
     bool hasEditor() const noexcept override;
+    void* createJuceEditorComponent() override;
+    std::string lastEditorError() const override;
+
+    static const char* selectClapGuiApi() noexcept;
 
     // Called by clap_host_t callbacks
     void onLatencyChanged() noexcept;
     void refreshParams();
+    void onGuiResizeHintsChanged() noexcept;
+    bool onGuiRequestResize(uint32_t width, uint32_t height) noexcept;
+    bool onGuiRequestShow() noexcept;
+    bool onGuiRequestHide() noexcept;
+    void onGuiClosed(bool wasDestroyed) noexcept;
 
 private:
+    struct GuiBridge;
+
     struct ParamMeta
     {
         uint32_t id = 0;
@@ -84,16 +96,21 @@ private:
 
     double normalizedToPlain(uint32_t paramId, float normalized) const noexcept;
     float plainToNormalized(uint32_t paramId, double plain) const noexcept;
+    void teardownGuiLockedOrSafe() noexcept;
 
     PluginDescriptor descriptor_;
     void* libraryHandle_ = nullptr;
     const clap_plugin_entry_t* entry_ = nullptr;
     const clap_plugin_t* plugin_ = nullptr;
+    std::unique_ptr<clap_host_t> host_;
 
     const clap_plugin_params_t* extParams_ = nullptr;
     const clap_plugin_latency_t* extLatency_ = nullptr;
     const clap_plugin_state_t* extState_ = nullptr;
     const clap_plugin_gui_t* extGui_ = nullptr;
+
+    std::shared_ptr<GuiBridge> guiBridge_;
+    std::string lastEditorError_;
 
     bool isActivated_ = false;
     bool isProcessing_ = false;

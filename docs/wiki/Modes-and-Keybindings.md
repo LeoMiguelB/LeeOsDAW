@@ -73,7 +73,7 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `gf` | Open the floating Neovim-style **Sample Picker** modal targeting the focused Channel Rack channel, or the focused **Playlist** track & bar when Playlist is focused |
 | `gb` | Toggle and focus the docked **Browser** pane |
 | `ga` | Toggle and focus the docked **Playlist** (Arrangement) pane |
-| `go` | Open the pop-out native **Plugin Editor GUI** (worker-owned floating window when sandboxed; `Ctrl-Esc`/close returns focus) |
+| `go` | Open the native **Plugin Editor GUI** (CLAP/VST3/LV2; defaults to Attached overlay centered over the DAW; `Ctrl-Shift-d` or `:editor toggle` switches Attached ↔ Detached; `Ctrl-Esc` or close returns focus in `NORMAL` mode) |
 | `gr` | **Reload** a crashed or active sandboxed plugin on the focused Channel Rack channel or Mixer FX slot from cached state |
 | `gs` | Cycle timeline **Grid Snap** (`bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none`) on the active pane |
 | `gv` | Toggle **Channel Rack** Piano Roll mini-preview vs. raw step-button grid (`:stepview`) |

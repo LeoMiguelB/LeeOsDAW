@@ -39,6 +39,7 @@ public:
         {
             setUsingNativeTitleBar(true);
             auto* workspace = new WorkspaceComponent(engine, state, &deviceController, &pluginCatalog);
+            workspace_ = workspace;
             workspace->setOnQuitCallback([]() { juce::JUCEApplication::getInstance()->quit(); });
             setContentOwned(workspace, true);
             setResizable(true, true);
@@ -47,10 +48,27 @@ public:
             workspace->grabKeyboardFocus();
         }
 
+        void moved() override
+        {
+            DocumentWindow::moved();
+            if (workspace_ != nullptr)
+                workspace_->notifyHostWindowMovedOrResized();
+        }
+
+        void resized() override
+        {
+            DocumentWindow::resized();
+            if (workspace_ != nullptr)
+                workspace_->notifyHostWindowMovedOrResized();
+        }
+
         void closeButtonPressed() override
         {
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
         }
+
+    private:
+        WorkspaceComponent* workspace_ = nullptr;
     };
 
     const juce::String getApplicationName() override { return "LeeOsDAW"; }

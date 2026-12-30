@@ -81,6 +81,7 @@ public:
     using PluginScanCallback = std::function<std::string(const std::string& directory)>;
     using OpenEditorCallback = std::function<void(IPluginNode* plugin, const std::string& title)>;
     using CloseEditorCallback = std::function<void(IPluginNode* plugin)>;
+    using EditorAttachedChangedCallback = std::function<void(bool attached)>;
 
     ProjectState(AudioEngine& engine, SampleLoader& loader, bool createDefaultChannels = true);
     ~ProjectState();
@@ -94,6 +95,10 @@ public:
     void setOpenEditorCallback(OpenEditorCallback cb) { openEditorCallback_ = std::move(cb); }
     void setCloseEditorCallback(CloseEditorCallback cb) { closeEditorCallback_ = std::move(cb); }
     void setExternalEditorClosedCallback(CloseEditorCallback cb) { externalEditorClosedCallback_ = std::move(cb); }
+    void setEditorAttachedChangedCallback(EditorAttachedChangedCallback cb) { editorAttachedChangedCallback_ = std::move(cb); }
+
+    bool pluginEditorAttached() const noexcept { return pluginEditorAttached_; }
+    void setPluginEditorAttachedFromWindow(bool attached);
 
     PluginSandboxManager& sandboxManager() noexcept { return sandboxManager_; }
     const PluginSandboxManager& sandboxManager() const noexcept { return sandboxManager_; }
@@ -372,6 +377,8 @@ private:
     OpenEditorCallback openEditorCallback_;
     CloseEditorCallback closeEditorCallback_;
     CloseEditorCallback externalEditorClosedCallback_;
+    EditorAttachedChangedCallback editorAttachedChangedCallback_;
+    bool pluginEditorAttached_ = true;
     PluginSandboxManager sandboxManager_;
     CursorPos focusedCursor_{};
 

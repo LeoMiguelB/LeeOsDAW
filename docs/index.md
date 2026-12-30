@@ -21,7 +21,7 @@ LeeOsDAW is a keyboard-first, mouse-friendly Digital Audio Workstation. Use the 
 | Turn patterns into a full track | [Arrange a Song](workflows/arrange-a-song.md) | `playlist`, `cliproute`, `clipgain`, `scroll`, `zoom`, `seek`, `ruler`, `g<Space>`, `pattern`, `patclone`, `patdel`, `patrename`, `song`, `clip`, `drag and drop`, `move clip`, `waveform`, `gf`, `slice`, `automation`, `breakpoints`, `fade` |
 | Fit a loop to your project tempo | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) | `stretch`, `fit`, `T`, `{`, `}`, `bpm lock`, `pitch`, `half-time`, `stft` |
 | Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `pan drag`, `reset`, `rmsend`, `badges`, `fx inspector`, `reorder`, `undo coalesce`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |
-| Add synths, FX & recover crashes | [Use & Recover Plugins](workflows/use-plugins.md) | `scan`, `vst3`, `clap`, `lv2`, `fx`, `param`, `sandbox`, `reload` |
+| Add synths, FX & recover crashes | [Use & Recover Plugins](workflows/use-plugins.md) | `scan`, `vst3`, `clap`, `lv2`, `fx`, `param`, `editor`, `attach`, `detach`, `sandbox`, `reload` |
 | Record a mic/line take or bounce WAV | [Record & Export](workflows/record-and-export.md) | `arm`, `rec`, `record`, `export`, `export!`, `bounce`, `32f`, `16b`, `dither` |
 | Move fast, resize panes & save | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) | `ctrl-w`, `arrows`, `speed`, `SPD`, `f`, `gg`, `G`, `history`, `showcmd`, `resize`, `palette`, `browser`, `picker`, `paste`, `roots`, `rename`, `undo`, `save`, `w!`, `e!`, `pause` |
 

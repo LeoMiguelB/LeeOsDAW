@@ -45,10 +45,11 @@ flowchart LR
 | Remove FX slot (`1..8`) | `:rmfx <insN\|master> <slot>` | `:rmfx ins1 1` |
 | Set parameter headlessly (`0.0..1.0`) | `:param <target> <slot> <nameOrIdx> <val>` | `:param 5 0 Cutoff 0.65` |
 | Open native plugin GUI | `go` (in `NORMAL` mode) | Focus channel or mixer strip, press `go` |
+| Attach / detach plugin GUI | `:editor <attach\|detach\|toggle>`, `Ctrl-Shift-d`, header **Detach/Attach** button, or `/` palette | `:editor toggle` |
 | Set plugin sandbox mode | `:sandbox <per-plugin\|shared\|off>` | `:sandbox per-plugin` |
 | Reload crashed/active plugin | `gr` or `:reload [target [slot]]` | `:reload ins1 1` |
 
-> **Tip — Native Plugin GUIs & Focus:** Pressing **`go`** opens a sandboxed plugin's native editor in a **worker-owned floating window** (avoiding cross-process XEmbed focus bugs on tiling WMs and Wayland while mapping directly to Windows top-level HWNDs). Closing the window or pressing **`Ctrl-Esc`** sends `EditorClosed` IPC back to LeeOsDAW and restores keyboard focus in `NORMAL` mode. Because every parameter is also exposed via `:param` and the `/` Fuzzy Palette, you never *have* to touch a plugin GUI if you prefer staying on the keyboard.
+> **Tip — Native CLAP/VST3/LV2 GUIs, Attached Overlay vs. Detached Mode & Focus:** Pressing **`go`** opens a plugin's native editor (including native `clap_plugin_gui_t` on X11/Win32) in a **worker-owned top-level window** (preserving 100% crash isolation with zero cross-process XEmbed). By default, editors open in **Attached (Overlay)** mode: centered over the DAW window, auto-recentering when the DAW moves/resizes (`SetEditorBounds` IPC), `alwaysOnTop`, and OS transient-parent hinted (`WM_TRANSIENT_FOR` on X11 / `GWLP_HWNDPARENT` on Windows) so tiling WMs float it centered above the DAW. Click **Detach**, press **`Ctrl-Shift-d`**, run **`:editor detach`**, or use the **`/`** palette to switch to a normal movable/tilable top-level window (**Detached** mode). Closing the window or pressing **`Ctrl-Esc`** sends `EditorClosed` IPC back to LeeOsDAW and restores keyboard focus in `NORMAL` mode. Any failure opening an editor logs `ERROR [plugin]` to `leeosdaw.log` and displays in the Statusline.
 
 ### V2 Out-of-Process Live Plugin Sandboxing (`leeos_plugin_host`)
 
@@ -58,16 +59,16 @@ In addition to crash-isolated scanning (`:scan`), LeeOsDAW runs live CLAP, VST3,
 flowchart LR
     subgraph DAW["LeeOsDAW Process"]
         AE["AudioEngine (RT Thread)"]:::daw
-        OPN["OutOfProcessPluginNode<br/>(State Cache + 2 ms Deadline)"]:::daw
+        OPN["OutOfProcessPluginNode<br/>(State Cache + Dynamic 2..18 ms Deadline)"]:::daw
         PSM["PluginSandboxManager<br/>(per-plugin / shared / off)"]:::daw
     end
     subgraph IPC["Cross-Platform Transport Seam"]
         SHM["Shared Memory + Futex<br/>(Win32: CreateFileMappingW / WaitOnAddress)"]:::ipc
-        CTRL["Control Socket + Crash Detect<br/>(Win32: Named Pipe / WaitForSingleObject)"]:::ipc
+        CTRL["Control Socket + Bounds/Attach/Errors<br/>(Win32: Named Pipe / WaitForSingleObject)"]:::ipc
     end
     subgraph Worker["leeos_plugin_host Subprocess"]
         WRT["Worker RT Audio Thread<br/>(SCHED_FIFO fallback SCHED_OTHER)"]:::work
-        WUI["Floating Native Plugin GUI<br/>(EditorClosed / Ctrl-Esc IPC)"]:::work
+        WUI["Attached/Detached Native Plugin GUI<br/>(CLAP/VST3/LV2, Ctrl-Shift-d / Ctrl-Esc)"]:::work
     end
 
     AE --> OPN
@@ -85,7 +86,8 @@ flowchart LR
 
 - **`per-plugin` (default):** One `leeos_plugin_host` process per plugin instance. A crashing or hung plugin outputs silence only on its own slot while every sibling plugin and the DAW keep playing.
 - **`shared`:** One `leeos_plugin_host` process shared across all sandboxed plugins (lower RAM usage; a crash affects plugins inside that shared worker while keeping the DAW alive).
-- **`off`:** Legacy in-process hosting (zero IPC overhead, useful for debugging).
+- **`off`:** Legacy in-process hosting (zero IPC overhead, useful for debugging; supports the same Attached/Detached header bar and `:editor` controls).
+- **Dynamic RT deadline:** `OutOfProcessPluginNode` scales its live RT wait deadline automatically on `prepare(sampleRate, maxBlockSize)` via `clamp(0.75 * (maxBlockSize / sampleRate), 2 ms, 18 ms)` (`2 ms` at 128 samples, `8 ms` at 512 samples, `16 ms` at 1024 samples at 48 kHz) to prevent false `PluginWorkerTimeout` warnings at larger buffers.
 - **Crash recovery:** Valid plugin state bytes are cached host-side on load, editor close, and `:w` save. Crashed slots display red **`CRASHED`** badges in the Channel Rack, `!` in the Mixer, and an alert in the Statusline. Press **`gr`** in `NORMAL` mode (or run **`:reload`**) to respawn a fresh worker from cached state.
 - **Offline export determinism:** `:export` runs sandboxed plugins with a generous `500 ms` per-block deadline and fails explicitly instead of silently dropping frames if a worker crashes mid-bounce.
 

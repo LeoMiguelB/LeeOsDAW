@@ -54,6 +54,7 @@ public:
     void drainUnsolicited();
 
     bool takeEditorClosed(uint32_t slotIndex) noexcept;
+    bool takeEditorAttachedChanged(uint32_t slotIndex, bool& outAttached) noexcept;
     bool takeLatencyUpdate(uint32_t slotIndex, int32_t& outLatency) noexcept;
     std::string lastError() const;
     void setLastError(std::string err);
@@ -73,6 +74,8 @@ private:
     std::vector<bool> slotUsed_;
 
     std::array<std::atomic<bool>, kMaxSandboxSlotsPerWorker> editorClosed_{};
+    std::array<std::atomic<bool>, kMaxSandboxSlotsPerWorker> pendingAttached_{};
+    std::array<std::atomic<bool>, kMaxSandboxSlotsPerWorker> hasPendingAttached_{};
     std::array<std::atomic<int32_t>, kMaxSandboxSlotsPerWorker> pendingLatency_{};
     std::array<std::atomic<bool>, kMaxSandboxSlotsPerWorker> hasPendingLatency_{};
     std::atomic<bool> crashLogged_{false};
@@ -85,7 +88,7 @@ private:
  * @brief Proxy IPluginNode executing a plugin inside an isolated worker subprocess.
  *
  * All RT calls in processBlock() run lock-free and allocation-free over shared memory
- * with a bounded monotonic wait deadline (2 ms live, 500 ms offline bounce).
+ * with a bounded monotonic wait deadline (dynamically scaled 2..18 ms live, 500 ms offline bounce).
  * Valid plugin state bytes are cached host-side for crash-recovery reloads.
  */
 class OutOfProcessPluginNode final : public IPluginNode
@@ -115,6 +118,10 @@ public:
     std::vector<uint8_t> cachedStateBytes() const;
     void setCachedStateBytes(std::vector<uint8_t> bytes);
 
+    // Dynamic RT deadline inspection & deterministic test override (0 = use dynamic deadline)
+    uint64_t effectiveLiveRtTimeoutNs() const noexcept;
+    void setLiveRtTimeoutOverrideNsForTest(uint64_t overrideNs) noexcept;
+
     // IPluginNode interface
     const PluginDescriptor& descriptor() const noexcept override;
     void prepare(double sampleRate, int maxBlockSize) override;
@@ -138,12 +145,21 @@ public:
 
     bool hasEditor() const noexcept override;
     void* createJuceEditorComponent() override { return nullptr; }
+    std::string lastEditorError() const override;
 
     PluginHealthState healthState() const noexcept override;
     bool usesExternalEditorWindow() const noexcept override { return true; }
-    bool openExternalEditor(const std::string& title) override;
+    bool openExternalEditor(const std::string& title,
+                            const EditorHostBounds& hostBounds = {},
+                            bool attached = true,
+                            uint64_t parentWindowHandle = 0) override;
     void closeExternalEditor() override;
+    bool setExternalEditorBounds(const EditorHostBounds& hostBounds) override;
+    bool setExternalEditorAttached(bool attached,
+                                   const EditorHostBounds& hostBounds = {},
+                                   uint64_t parentWindowHandle = 0) override;
     bool pollExternalEditorClosed() override;
+    bool pollExternalEditorAttachedChanged(bool& outAttached) override;
     void setOfflineBounceMode(bool offline) noexcept override;
     std::string lastCrashReason() const override;
 
@@ -166,6 +182,8 @@ private:
     std::atomic<int> latencySamples_{0};
     std::atomic<uint32_t> seqCounter_{0u};
     std::atomic<bool> offlineBounceMode_{false};
+    std::atomic<uint64_t> liveRtTimeoutNs_{kMinLiveRtTimeoutNs};
+    std::atomic<uint64_t> testRtTimeoutOverrideNs_{0ull};
     std::atomic<int> consecutiveTimeouts_{0};
     std::atomic<bool> needsReset_{false};
     std::atomic<bool> hasEditor_{false};
@@ -182,6 +200,7 @@ private:
     std::vector<PluginParamInfo> paramInfos_;
     std::vector<uint8_t> lastKnownStateBytes_;
     std::string lastCrashReason_;
+    std::string lastEditorError_;
 };
 
 } // namespace leeos

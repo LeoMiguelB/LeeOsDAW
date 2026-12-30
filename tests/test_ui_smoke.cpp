@@ -6,6 +6,7 @@
 #include "engine/OutOfProcessPluginNode.h"
 #include "engine/SampleLoader.h"
 #include "engine/TestPluginNode.h"
+#include "model/CommandParser.h"
 #include "model/PaneLayout.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectState.h"
@@ -1479,3 +1480,93 @@ TEST_CASE("FX/Instrument picker, window-aware transport, Playlist INSERT, and sp
 
     engine.clearActivePlanForTeardown();
 }
+
+TEST_CASE("Plugin editor attach/detach Ex command, Fuzzy Palette action, bounds IPC, and statusline error",
+          "[ui][editor][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    std::vector<std::shared_ptr<leeos::MockPluginHostTransport>> mocks;
+    state.sandboxManager().setTransportFactory([&mocks]() -> std::shared_ptr<leeos::IPluginHostTransport> {
+        auto m = std::make_shared<leeos::MockPluginHostTransport>();
+        mocks.push_back(m);
+        return m;
+    });
+    state.sandboxManager().setSandboxTestPlugins(true);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto paintCheck = [&]() {
+        workspace.refreshViews();
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    };
+
+    // Load a sandboxed plugin backed by MockPluginHostTransport (zero real X11 windows)
+    leeos::PluginDescriptor desc{};
+    desc.id = "test:clap_ui";
+    desc.name = "Chopper";
+    desc.format = leeos::PluginFormat::Test;
+    desc.isInstrument = true;
+    auto loaded = state.sandboxManager().loadPlugin(desc, 48000.0, 128);
+    REQUIRE(loaded.ok());
+    REQUIRE(mocks.size() == 1u);
+    REQUIRE(state.setChannelInstrumentPlugin(0, loaded.plugin));
+
+    // Default mode is Attached (overlay)
+    REQUIRE(state.pluginEditorAttached());
+
+    // Open external editor via cmd::OpenPluginEditor -> mock receives attached=true + bounds
+    workspace.dispatchCommand(leeos::cmd::OpenPluginEditor{
+        leeos::CommandTarget{leeos::TargetKind::Channel, 0}, 0});
+    REQUIRE(mocks[0]->isEditorOpen());
+    REQUIRE(mocks[0]->lastOpenEditorRequest().attached == true);
+    REQUIRE(mocks[0]->lastOpenEditorRequest().hostBounds.width == 1280);
+
+    // Resizing workspace forwards SetEditorBounds while attached
+    workspace.setBounds(0, 0, 1440, 810);
+    workspace.resized();
+    REQUIRE(mocks[0]->editorBoundsUpdateCount() >= 1);
+    REQUIRE(mocks[0]->lastEditorBounds().width == 1440);
+
+    // :editor detach updates state and sends SetEditorAttached(false)
+    auto detachParsed = leeos::CommandParser::parse("editor detach");
+    REQUIRE(detachParsed.ok());
+    workspace.dispatchCommand(*detachParsed.command);
+    REQUIRE_FALSE(state.pluginEditorAttached());
+    REQUIRE_FALSE(mocks[0]->lastEditorAttached());
+
+    // :editor toggle flips back to attached
+    auto toggleParsed = leeos::CommandParser::parse("editor toggle");
+    REQUIRE(toggleParsed.ok());
+    workspace.dispatchCommand(*toggleParsed.command);
+    REQUIRE(state.pluginEditorAttached());
+    REQUIRE(mocks[0]->lastEditorAttached());
+
+    // Fuzzy Palette exposes "Plugin Editor: Detach Window" action
+    workspace.handleKeyInput(leeos::KeyInput{'/'});
+    for (char ch : std::string("Plugin Editor"))
+        workspace.handleKeyInput(leeos::KeyInput{ch});
+    REQUIRE(workspace.activateFuzzyPaletteSelection());
+    REQUIRE_FALSE(state.pluginEditorAttached());
+    paintCheck();
+
+    // Non-silent OpenEditor error surfaces in statusline
+    mocks[0]->injectOpenEditorError("CLAP GUI API 'x11' unsupported by 'Chopper'");
+    workspace.dispatchCommand(leeos::cmd::OpenPluginEditor{
+        leeos::CommandTarget{leeos::TargetKind::Channel, 0}, 0});
+    REQUIRE(state.lastError().find("CLAP GUI API 'x11' unsupported") != std::string::npos);
+    paintCheck();
+
+    engine.clearActivePlanForTeardown();
+}
+

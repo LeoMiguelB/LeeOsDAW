@@ -43,7 +43,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `delete` / `clear` | `x` (single item), `v` -> `d`/`x` (block), `:fill clear` (steps), `:clearpr [<ch>]` (PR notes) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `duck` / `sidechain` | `:sidechain <insU> <insV>` (zero-bleed key input) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `duplicate` / `repeat` | `v` -> `y` -> `3p` | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md) |
-| `editor` / `gui` / `window` | `go` — open plugin native floating GUI (`Ctrl-Esc` closes) | [Use & Recover Plugins](workflows/use-plugins.md) |
+| `editor` / `gui` / `window` / `attach` / `detach` | `go` opens native CLAP/VST3/LV2 GUI in Attached overlay mode (`Ctrl-Shift-d` or `:editor <attach\|detach\|toggle>` switches Attached ↔ Detached; `Ctrl-Esc` closes) | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `esc` / `cancel` / `stuck note` | `Esc` — return to `NORMAL`, All Notes Off | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `exit pane` / `close pane` / `hide pane` | `gp` / `ga` / `gb` (hide) or `Ctrl-w w/h/j/k/l` (leave focus) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `insert plugin` / `decent sampler` | `/` Fuzzy Palette, `:plugin <ch> <query>`, or `:fx <strip> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |

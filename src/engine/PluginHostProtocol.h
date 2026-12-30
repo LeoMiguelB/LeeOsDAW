@@ -20,10 +20,25 @@ inline constexpr uint32_t kPluginHostProtocolVersion = 1u;
 inline constexpr uint32_t kMaxSandboxSlotsPerWorker = 32u;
 inline constexpr uint32_t kMaxSandboxParams = 256u;
 inline constexpr uint32_t kMaxSandboxEvents = 128u;
-inline constexpr uint64_t kLiveRtTimeoutNs = 2'000'000ull;       // 2 ms
+inline constexpr uint64_t kLiveRtTimeoutNs = 2'000'000ull;       // 2 ms (default floor)
+inline constexpr uint64_t kMinLiveRtTimeoutNs = 2'000'000ull;    // 2 ms
+inline constexpr uint64_t kMaxLiveRtTimeoutNs = 18'000'000ull;   // 18 ms
 inline constexpr uint64_t kOfflineRtTimeoutNs = 500'000'000ull;  // 500 ms
 inline constexpr int kMaxConsecutiveRtTimeouts = 5;
 inline constexpr uint32_t kMaxControlPayloadBytes = 64u * 1024u * 1024u; // 64 MiB safety cap
+
+inline uint64_t computeLiveRtTimeoutNs(double sampleRate, int maxBlockSize) noexcept
+{
+    const double sr = (sampleRate > 0.0) ? sampleRate : 48000.0;
+    const int bs = (maxBlockSize > 0) ? maxBlockSize : 128;
+    const double budgetNs = (static_cast<double>(bs) / sr) * 1'000'000'000.0;
+    const uint64_t scaled = static_cast<uint64_t>(budgetNs * 0.75);
+    if (scaled < kMinLiveRtTimeoutNs)
+        return kMinLiveRtTimeoutNs;
+    if (scaled > kMaxLiveRtTimeoutNs)
+        return kMaxLiveRtTimeoutNs;
+    return scaled;
+}
 
 enum class ShmSlotState : uint32_t
 {
@@ -133,7 +148,10 @@ enum class ControlMsgKind : uint32_t
     Shutdown = 18,
     EditorClosed = 19,
     WorkerError = 20,
-    LatencyChanged = 21
+    LatencyChanged = 21,
+    SetEditorBounds = 22,
+    SetEditorAttached = 23,
+    EditorAttachedChanged = 24
 };
 
 struct ControlMsgHeader
@@ -181,10 +199,51 @@ struct LatencyChangedPayload
     int32_t latencySamples = 0;
 };
 
+struct SetEditorAttachedPayload
+{
+    EditorHostBounds hostBounds{};
+    uint64_t parentWindowHandle = 0u;
+    uint8_t attached = 1u;
+    uint8_t reserved[7]{};
+};
+
+struct EditorAttachedChangedPayload
+{
+    uint8_t attached = 1u;
+    uint8_t reserved[3]{};
+};
+
+struct OpenEditorRequest
+{
+    std::string title;
+    EditorHostBounds hostBounds{};
+    uint64_t parentWindowHandle = 0u;
+    bool attached = true;
+};
+
+struct OverlayWindowPos
+{
+    int32_t x = 0;
+    int32_t y = 0;
+};
+
+inline OverlayWindowPos computeCenteredOverlayPosition(const EditorHostBounds& hostBounds,
+                                                       int32_t windowWidth,
+                                                       int32_t windowHeight) noexcept
+{
+    OverlayWindowPos pos{};
+    pos.x = hostBounds.x + (hostBounds.width - windowWidth) / 2;
+    pos.y = hostBounds.y + (hostBounds.height - windowHeight) / 2;
+    return pos;
+}
+
 static_assert(std::is_trivially_copyable_v<PrepareMsgPayload>);
 static_assert(std::is_trivially_copyable_v<SetParamMsgPayload>);
 static_assert(std::is_trivially_copyable_v<LoadPluginReplyPayload>);
 static_assert(std::is_trivially_copyable_v<LatencyChangedPayload>);
+static_assert(std::is_trivially_copyable_v<EditorHostBounds>);
+static_assert(std::is_trivially_copyable_v<SetEditorAttachedPayload>);
+static_assert(std::is_trivially_copyable_v<EditorAttachedChangedPayload>);
 
 inline void appendPod(std::vector<uint8_t>& dst, const void* src, size_t size)
 {
@@ -310,6 +369,72 @@ inline bool decodeParamInfosPayload(const std::vector<uint8_t>& data,
         out.push_back(std::move(info));
     }
     return true;
+}
+
+inline std::vector<uint8_t> encodeOpenEditorPayload(const OpenEditorRequest& req)
+{
+    std::vector<uint8_t> out;
+    out.reserve(64 + req.title.size());
+    appendString(out, req.title);
+    appendPod(out, &req.hostBounds, sizeof(EditorHostBounds));
+    appendPod(out, &req.parentWindowHandle, sizeof(uint64_t));
+    const uint8_t att = req.attached ? 1u : 0u;
+    appendPod(out, &att, sizeof(att));
+    return out;
+}
+
+inline bool decodeOpenEditorPayload(const std::vector<uint8_t>& data, OpenEditorRequest& out)
+{
+    out = OpenEditorRequest{};
+    if (data.empty())
+        return true;
+
+    size_t offset = 0;
+    if (!readString(data, offset, out.title))
+        return false;
+
+    // Backwards-compatible with legacy title-only payloads
+    if (offset == data.size())
+        return true;
+
+    uint8_t att = 1u;
+    if (!readPod(data, offset, &out.hostBounds, sizeof(EditorHostBounds)) ||
+        !readPod(data, offset, &out.parentWindowHandle, sizeof(uint64_t)) ||
+        !readPod(data, offset, &att, sizeof(att)))
+    {
+        return false;
+    }
+    out.attached = (att != 0u);
+    return true;
+}
+
+inline std::vector<uint8_t> encodeSetEditorBoundsPayload(const EditorHostBounds& bounds)
+{
+    std::vector<uint8_t> out;
+    out.reserve(sizeof(EditorHostBounds));
+    appendPod(out, &bounds, sizeof(EditorHostBounds));
+    return out;
+}
+
+inline bool decodeSetEditorBoundsPayload(const std::vector<uint8_t>& data, EditorHostBounds& out) noexcept
+{
+    size_t offset = 0;
+    return readPod(data, offset, &out, sizeof(EditorHostBounds));
+}
+
+inline std::vector<uint8_t> encodeSetEditorAttachedPayload(const SetEditorAttachedPayload& p)
+{
+    std::vector<uint8_t> out;
+    out.reserve(sizeof(SetEditorAttachedPayload));
+    appendPod(out, &p, sizeof(SetEditorAttachedPayload));
+    return out;
+}
+
+inline bool decodeSetEditorAttachedPayload(const std::vector<uint8_t>& data,
+                                           SetEditorAttachedPayload& out) noexcept
+{
+    size_t offset = 0;
+    return readPod(data, offset, &out, sizeof(SetEditorAttachedPayload));
 }
 
 } // namespace leeos

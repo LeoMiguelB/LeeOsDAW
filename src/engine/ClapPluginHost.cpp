@@ -1,11 +1,14 @@
 #include "engine/ClapPluginHost.h"
 
+#include <juce_gui_basics/juce_gui_basics.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -111,11 +114,38 @@ const clap_host_state_t kHostStateExt = {
     &hostStateMarkDirty
 };
 
-void CLAP_ABI hostGuiResizeHintsChanged(const clap_host_t* /*host*/) noexcept {}
-bool CLAP_ABI hostGuiRequestResize(const clap_host_t* /*host*/, uint32_t /*width*/, uint32_t /*height*/) noexcept { return false; }
-bool CLAP_ABI hostGuiRequestShow(const clap_host_t* /*host*/) noexcept { return false; }
-bool CLAP_ABI hostGuiRequestHide(const clap_host_t* /*host*/) noexcept { return false; }
-void CLAP_ABI hostGuiClosed(const clap_host_t* /*host*/, bool /*wasDestroyed*/) noexcept {}
+void CLAP_ABI hostGuiResizeHintsChanged(const clap_host_t* host) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        static_cast<ClapPluginNode*>(host->host_data)->onGuiResizeHintsChanged();
+}
+
+bool CLAP_ABI hostGuiRequestResize(const clap_host_t* host, uint32_t width, uint32_t height) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onGuiRequestResize(width, height);
+    return false;
+}
+
+bool CLAP_ABI hostGuiRequestShow(const clap_host_t* host) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onGuiRequestShow();
+    return false;
+}
+
+bool CLAP_ABI hostGuiRequestHide(const clap_host_t* host) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onGuiRequestHide();
+    return false;
+}
+
+void CLAP_ABI hostGuiClosed(const clap_host_t* host, bool wasDestroyed) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        static_cast<ClapPluginNode*>(host->host_data)->onGuiClosed(wasDestroyed);
+}
 
 const clap_host_gui_t kHostGuiExt = {
     &hostGuiResizeHintsChanged,
@@ -211,18 +241,219 @@ int64_t CLAP_ABI vectorRead(const clap_istream_t* stream, void* buffer, uint64_t
 } // namespace
 
 // ============================================================================
+// ClapPluginNode::GuiBridge & ClapGuiComponent
+// ============================================================================
+
+struct ClapPluginNode::GuiBridge
+{
+    std::mutex mutex;
+    const clap_plugin_t* plugin = nullptr;
+    const clap_plugin_gui_t* extGui = nullptr;
+    juce::Component* component = nullptr;
+    bool guiCreated = false;
+    bool guiShown = false;
+    bool attachedToPeer = false;
+    bool canResize = false;
+    bool inHostResize = false;
+    std::string lastError;
+};
+
+namespace
+{
+
+void destroyClapGuiSafely(const std::shared_ptr<ClapPluginNode::GuiBridge>& bridge,
+                          juce::Component* expectedComp = nullptr,
+                          bool clearPluginRefs = false) noexcept
+{
+    if (!bridge)
+        return;
+
+    const clap_plugin_t* plugin = nullptr;
+    const clap_plugin_gui_t* extGui = nullptr;
+    bool shouldDestroy = false;
+    bool wasShown = false;
+
+    {
+        std::lock_guard<std::mutex> lock(bridge->mutex);
+        if (expectedComp != nullptr && bridge->component == expectedComp)
+            bridge->component = nullptr;
+
+        if (bridge->guiCreated && bridge->plugin != nullptr && bridge->extGui != nullptr)
+        {
+            plugin = bridge->plugin;
+            extGui = bridge->extGui;
+            wasShown = bridge->guiShown;
+            shouldDestroy = true;
+            bridge->guiCreated = false;
+            bridge->guiShown = false;
+            bridge->attachedToPeer = false;
+        }
+
+        if (clearPluginRefs)
+        {
+            bridge->plugin = nullptr;
+            bridge->extGui = nullptr;
+        }
+    }
+
+    if (shouldDestroy)
+    {
+        if (wasShown && extGui->hide != nullptr)
+            extGui->hide(plugin);
+        if (extGui->destroy != nullptr)
+            extGui->destroy(plugin);
+    }
+}
+
+class ClapGuiComponent final : public juce::Component
+{
+public:
+    ClapGuiComponent(std::shared_ptr<ClapPluginNode::GuiBridge> bridge,
+                     const char* api,
+                     int initialWidth,
+                     int initialHeight)
+        : bridge_(std::move(bridge))
+        , api_(api)
+    {
+        setOpaque(true);
+        setSize(std::max(100, initialWidth), std::max(80, initialHeight));
+    }
+
+    ~ClapGuiComponent() override
+    {
+        destroyClapGuiSafely(bridge_, this, false);
+    }
+
+    void parentHierarchyChanged() override
+    {
+        tryAttachToPeer();
+    }
+
+    void visibilityChanged() override
+    {
+        tryAttachToPeer();
+    }
+
+    void resized() override
+    {
+        if (!bridge_)
+            return;
+
+        const clap_plugin_t* plugin = nullptr;
+        const clap_plugin_gui_t* extGui = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge_->mutex);
+            if (!bridge_->guiCreated || !bridge_->attachedToPeer || bridge_->inHostResize ||
+                bridge_->plugin == nullptr || bridge_->extGui == nullptr)
+            {
+                return;
+            }
+            plugin = bridge_->plugin;
+            extGui = bridge_->extGui;
+        }
+
+        if (extGui->set_size == nullptr)
+            return;
+
+        const int curW = getWidth();
+        const int curH = getHeight();
+        if (curW <= 0 || curH <= 0)
+            return;
+
+        uint32_t w = static_cast<uint32_t>(curW);
+        uint32_t h = static_cast<uint32_t>(curH);
+        if (extGui->adjust_size != nullptr)
+            extGui->adjust_size(plugin, &w, &h);
+        extGui->set_size(plugin, w, h);
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colour(0xFF141418));
+    }
+
+private:
+    void tryAttachToPeer()
+    {
+        if (!bridge_ || api_ == nullptr)
+            return;
+
+        auto* peer = getPeer();
+        if (peer == nullptr)
+            return;
+        void* nativeHandle = peer->getNativeHandle();
+        if (nativeHandle == nullptr)
+            return;
+
+        const clap_plugin_t* plugin = nullptr;
+        const clap_plugin_gui_t* extGui = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge_->mutex);
+            if (!bridge_->guiCreated || bridge_->attachedToPeer ||
+                bridge_->plugin == nullptr || bridge_->extGui == nullptr)
+            {
+                return;
+            }
+            plugin = bridge_->plugin;
+            extGui = bridge_->extGui;
+        }
+
+        clap_window_t win{};
+        win.api = api_;
+#if defined(_WIN32)
+        win.win32 = nativeHandle;
+#elif defined(__linux__)
+        win.x11 = static_cast<clap_xwnd>(reinterpret_cast<uintptr_t>(nativeHandle));
+#else
+        win.ptr = nativeHandle;
+#endif
+
+        if (extGui->set_parent != nullptr && !extGui->set_parent(plugin, &win))
+        {
+            std::lock_guard<std::mutex> lock(bridge_->mutex);
+            bridge_->lastError = "CLAP extGui->set_parent() failed";
+            return;
+        }
+
+        if (extGui->set_size != nullptr && getWidth() > 0 && getHeight() > 0)
+            extGui->set_size(plugin, static_cast<uint32_t>(getWidth()), static_cast<uint32_t>(getHeight()));
+
+        bool shown = false;
+        if (extGui->show != nullptr)
+            shown = extGui->show(plugin);
+
+        {
+            std::lock_guard<std::mutex> lock(bridge_->mutex);
+            bridge_->attachedToPeer = true;
+            bridge_->guiShown = shown || (extGui->show == nullptr);
+        }
+    }
+
+    std::shared_ptr<ClapPluginNode::GuiBridge> bridge_;
+    const char* api_ = nullptr;
+};
+
+} // namespace
+
+// ============================================================================
 // ClapPluginNode
 // ============================================================================
 
 ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
                                void* libraryHandle,
                                const clap_plugin_entry_t* entry,
-                               const clap_plugin_t* plugin)
+                               const clap_plugin_t* plugin,
+                               std::unique_ptr<clap_host_t> host)
     : descriptor_(std::move(desc))
     , libraryHandle_(libraryHandle)
     , entry_(entry)
     , plugin_(plugin)
+    , host_(std::move(host))
+    , guiBridge_(std::make_shared<GuiBridge>())
 {
+    if (host_ != nullptr)
+        host_->host_data = this;
+
     inputEvents_.ctx = this;
     inputEvents_.size = &ClapPluginNode::inputEventsSize;
     inputEvents_.get = &ClapPluginNode::inputEventsGet;
@@ -244,6 +475,11 @@ ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
 
 ClapPluginNode::~ClapPluginNode()
 {
+    teardownGuiLockedOrSafe();
+
+    if (host_ != nullptr)
+        host_->host_data = nullptr;
+
     if (plugin_ != nullptr)
     {
         if (isProcessing_ && plugin_->stop_processing != nullptr)
@@ -668,9 +904,255 @@ bool ClapPluginNode::loadStateBytes(const std::vector<uint8_t>& bytes)
     return ok;
 }
 
+const char* ClapPluginNode::selectClapGuiApi() noexcept
+{
+#if defined(_WIN32)
+    return CLAP_WINDOW_API_WIN32;
+#elif defined(__linux__)
+    return CLAP_WINDOW_API_X11;
+#else
+    return nullptr;
+#endif
+}
+
 bool ClapPluginNode::hasEditor() const noexcept
 {
-    return plugin_ != nullptr && extGui_ != nullptr;
+    if (plugin_ == nullptr || extGui_ == nullptr)
+        return false;
+    const char* api = selectClapGuiApi();
+    if (api == nullptr || extGui_->is_api_supported == nullptr)
+        return false;
+    return extGui_->is_api_supported(plugin_, api, false);
+}
+
+void* ClapPluginNode::createJuceEditorComponent()
+{
+    lastEditorError_.clear();
+    if (guiBridge_)
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        guiBridge_->lastError.clear();
+    }
+
+    if (plugin_ == nullptr)
+    {
+        lastEditorError_ = "CLAP plugin instance is not loaded";
+        return nullptr;
+    }
+
+    if (extGui_ == nullptr)
+    {
+        lastEditorError_ = "CLAP plugin '" + descriptor_.name + "' does not provide clap.gui extension";
+        return nullptr;
+    }
+
+    const char* api = selectClapGuiApi();
+    if (api == nullptr)
+    {
+        lastEditorError_ = "CLAP GUI window API unsupported on this platform";
+        return nullptr;
+    }
+
+    if (extGui_->is_api_supported == nullptr || !extGui_->is_api_supported(plugin_, api, false))
+    {
+        lastEditorError_ = "CLAP GUI API '" + std::string(api) + "' unsupported by '" + descriptor_.name + "'";
+        return nullptr;
+    }
+
+    // Tear down any previous GUI instance before creating a fresh one.
+    destroyClapGuiSafely(guiBridge_, nullptr, false);
+
+    if (extGui_->create == nullptr || !extGui_->create(plugin_, api, false))
+    {
+        lastEditorError_ = "CLAP extGui->create() failed for '" + descriptor_.name + "' (api=" + api + ")";
+        return nullptr;
+    }
+
+    uint32_t width = 640u;
+    uint32_t height = 480u;
+    if (extGui_->get_size != nullptr)
+    {
+        uint32_t queriedW = 0u;
+        uint32_t queriedH = 0u;
+        if (extGui_->get_size(plugin_, &queriedW, &queriedH) && queriedW > 0u && queriedH > 0u)
+        {
+            width = queriedW;
+            height = queriedH;
+        }
+    }
+
+    const bool canResize = (extGui_->can_resize != nullptr) ? extGui_->can_resize(plugin_) : false;
+    auto* comp = new ClapGuiComponent(guiBridge_, api, static_cast<int>(width), static_cast<int>(height));
+
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        guiBridge_->plugin = plugin_;
+        guiBridge_->extGui = extGui_;
+        guiBridge_->component = comp;
+        guiBridge_->guiCreated = true;
+        guiBridge_->guiShown = false;
+        guiBridge_->attachedToPeer = false;
+        guiBridge_->canResize = canResize;
+        guiBridge_->inHostResize = false;
+    }
+
+    return static_cast<void*>(comp);
+}
+
+std::string ClapPluginNode::lastEditorError() const
+{
+    if (!lastEditorError_.empty())
+        return lastEditorError_;
+    if (guiBridge_)
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        return guiBridge_->lastError;
+    }
+    return {};
+}
+
+void ClapPluginNode::teardownGuiLockedOrSafe() noexcept
+{
+    destroyClapGuiSafely(guiBridge_, nullptr, true);
+}
+
+void ClapPluginNode::onGuiResizeHintsChanged() noexcept
+{
+    // No-op: resize bounds are negotiated dynamically via adjust_size / set_size.
+}
+
+bool ClapPluginNode::onGuiRequestResize(uint32_t width, uint32_t height) noexcept
+{
+    if (width == 0u || height == 0u || !guiBridge_)
+        return false;
+
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        if (!guiBridge_->guiCreated || guiBridge_->component == nullptr)
+            return false;
+    }
+
+    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr)
+        return true;
+
+    std::weak_ptr<GuiBridge> weak = guiBridge_;
+    juce::MessageManager::callAsync([weak, width, height]() {
+        auto bridge = weak.lock();
+        if (!bridge)
+            return;
+        juce::Component* comp = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge->mutex);
+            if (!bridge->guiCreated || bridge->component == nullptr)
+                return;
+            bridge->inHostResize = true;
+            comp = bridge->component;
+        }
+        comp->setSize(static_cast<int>(width), static_cast<int>(height));
+        {
+            std::lock_guard<std::mutex> lock(bridge->mutex);
+            bridge->inHostResize = false;
+        }
+    });
+    return true;
+}
+
+bool ClapPluginNode::onGuiRequestShow() noexcept
+{
+    if (!guiBridge_)
+        return false;
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        if (!guiBridge_->guiCreated || guiBridge_->component == nullptr)
+            return false;
+    }
+    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr)
+        return true;
+
+    std::weak_ptr<GuiBridge> weak = guiBridge_;
+    juce::MessageManager::callAsync([weak]() {
+        auto bridge = weak.lock();
+        if (!bridge)
+            return;
+        juce::Component* comp = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge->mutex);
+            comp = bridge->component;
+        }
+        if (comp != nullptr)
+        {
+            comp->setVisible(true);
+            if (auto* top = comp->getTopLevelComponent())
+                top->toFront(true);
+        }
+    });
+    return true;
+}
+
+bool ClapPluginNode::onGuiRequestHide() noexcept
+{
+    if (!guiBridge_)
+        return false;
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        if (!guiBridge_->guiCreated || guiBridge_->component == nullptr)
+            return false;
+    }
+    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr)
+        return true;
+
+    std::weak_ptr<GuiBridge> weak = guiBridge_;
+    juce::MessageManager::callAsync([weak]() {
+        auto bridge = weak.lock();
+        if (!bridge)
+            return;
+        juce::Component* comp = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge->mutex);
+            comp = bridge->component;
+        }
+        if (comp != nullptr)
+            comp->setVisible(false);
+    });
+    return true;
+}
+
+void ClapPluginNode::onGuiClosed(bool wasDestroyed) noexcept
+{
+    if (!guiBridge_)
+        return;
+    {
+        std::lock_guard<std::mutex> lock(guiBridge_->mutex);
+        if (wasDestroyed)
+        {
+            guiBridge_->guiCreated = false;
+            guiBridge_->guiShown = false;
+            guiBridge_->attachedToPeer = false;
+        }
+        else
+        {
+            guiBridge_->guiShown = false;
+        }
+    }
+    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr)
+        return;
+
+    std::weak_ptr<GuiBridge> weak = guiBridge_;
+    juce::MessageManager::callAsync([weak]() {
+        auto bridge = weak.lock();
+        if (!bridge)
+            return;
+        juce::Component* comp = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(bridge->mutex);
+            comp = bridge->component;
+        }
+        if (comp != nullptr)
+        {
+            if (auto* docWin = comp->findParentComponentOfClass<juce::DocumentWindow>())
+                docWin->closeButtonPressed();
+        }
+    });
 }
 
 // ============================================================================
@@ -802,9 +1284,9 @@ PluginLoadResult ClapPluginHost::loadPlugin(const PluginDescriptor& desc,
         return result;
     }
 
-    // Create a stable heap-allocated host struct for the plugin instance
-    static clap_host_t defaultHost = makeClapHost(nullptr);
-    const clap_plugin_t* plugin = factory->create_plugin(factory, &defaultHost, desc.id.c_str());
+    // Create a stable per-instance heap-allocated host struct owned by ClapPluginNode
+    auto host = std::make_unique<clap_host_t>(makeClapHost(nullptr));
+    const clap_plugin_t* plugin = factory->create_plugin(factory, host.get(), desc.id.c_str());
     if (plugin == nullptr)
     {
         result.error = "CLAP factory failed to create plugin id '" + desc.id + "' from: " + desc.path;
@@ -825,7 +1307,7 @@ PluginLoadResult ClapPluginHost::loadPlugin(const PluginDescriptor& desc,
         return result;
     }
 
-    auto node = std::make_shared<ClapPluginNode>(desc, handle, entry, plugin);
+    auto node = std::make_shared<ClapPluginNode>(desc, handle, entry, plugin, std::move(host));
     node->prepare(sampleRate, maxBlockSize);
     result.plugin = std::move(node);
     return result;

@@ -1228,6 +1228,20 @@ ParseResult CommandParser::parse(std::string_view input)
         return {std::nullopt, "Sandbox mode must be per-plugin, shared, or off"};
     }
 
+    if (cmdName == "editor")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :editor <attach|detach|toggle>"};
+        const std::string arg = toLowerAscii(tokens[1]);
+        if (arg == "attach")
+            return {cmd::SetPluginEditorAttached{cmd::EditorAttachAction::Attach}, {}};
+        if (arg == "detach")
+            return {cmd::SetPluginEditorAttached{cmd::EditorAttachAction::Detach}, {}};
+        if (arg == "toggle")
+            return {cmd::SetPluginEditorAttached{cmd::EditorAttachAction::Toggle}, {}};
+        return {std::nullopt, "Editor mode must be attach, detach, or toggle"};
+    }
+
     if (cmdName == "reload")
     {
         if (tokens.size() == 1)

@@ -75,6 +75,7 @@ public:
 
     void refreshViews();
     void pollPluginHealth();
+    void notifyHostWindowMovedOrResized();
     void setOnQuitCallback(std::function<void()> cb);
 
     const ModalInputRouter& router() const noexcept { return router_; }
@@ -117,6 +118,9 @@ private:
     void launchOsExportWavDialog(ExportFormat format);
     std::string formatTargetChannelLabel(int ch) const;
     std::string formatSamplePickerTargetLabel() const;
+    EditorHostBounds currentHostEditorBounds() const;
+    uint64_t currentNativeParentHandle() const noexcept;
+    void applyPluginEditorAttached(bool attached);
     void openPluginEditorWindow(IPluginNode* plugin, const std::string& title);
     void closePluginEditorWindow(IPluginNode* onlyIfMatching = nullptr);
     void scheduleAuditionNote(int channel, int midiNote, float velocity);

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -340,3 +341,111 @@ TEST_CASE("PluginCatalog::scanDirectory traverses recursively, prunes bundles, g
 
     std::filesystem::remove_all(tempRoot, ec);
 }
+
+TEST_CASE("ClapPluginNode GUI wrapper lifecycle, unsupported API error, and safe teardown guards",
+          "[plugins][clap][gui]")
+{
+    struct FakeClapGuiState
+    {
+        bool apiSupported = true;
+        bool createSucceeds = true;
+        uint32_t width = 720u;
+        uint32_t height = 420u;
+        int createCalls = 0;
+        int destroyCalls = 0;
+        int hideCalls = 0;
+    };
+
+    static FakeClapGuiState gState;
+    gState = FakeClapGuiState{};
+
+    static const clap_plugin_gui_t kFakeGuiExt = {
+        /* is_api_supported */ [](const clap_plugin_t*, const char* api, bool isFloating) -> bool {
+            if (isFloating || api == nullptr)
+                return false;
+            return gState.apiSupported;
+        },
+        /* get_preferred_api */ [](const clap_plugin_t*, const char**, bool*) -> bool { return false; },
+        /* create */ [](const clap_plugin_t*, const char*, bool) -> bool {
+            ++gState.createCalls;
+            return gState.createSucceeds;
+        },
+        /* destroy */ [](const clap_plugin_t*) {
+            ++gState.destroyCalls;
+        },
+        /* set_scale */ [](const clap_plugin_t*, double) -> bool { return true; },
+        /* get_size */ [](const clap_plugin_t*, uint32_t* w, uint32_t* h) -> bool {
+            *w = gState.width;
+            *h = gState.height;
+            return true;
+        },
+        /* can_resize */ [](const clap_plugin_t*) -> bool { return true; },
+        /* get_resize_hints */ [](const clap_plugin_t*, clap_gui_resize_hints_t*) -> bool { return false; },
+        /* adjust_size */ [](const clap_plugin_t*, uint32_t*, uint32_t*) -> bool { return true; },
+        /* set_size */ [](const clap_plugin_t*, uint32_t, uint32_t) -> bool { return true; },
+        /* set_parent */ [](const clap_plugin_t*, const clap_window_t*) -> bool { return true; },
+        /* set_transient */ [](const clap_plugin_t*, const clap_window_t*) -> bool { return false; },
+        /* suggest_title */ [](const clap_plugin_t*, const char*) {},
+        /* show */ [](const clap_plugin_t*) -> bool { return true; },
+        /* hide */ [](const clap_plugin_t*) -> bool {
+            ++gState.hideCalls;
+            return true;
+        }
+    };
+
+    clap_plugin_t fakePlugin{};
+    fakePlugin.get_extension = [](const clap_plugin_t*, const char* id) -> const void* {
+        if (id != nullptr && std::strcmp(id, CLAP_EXT_GUI) == 0)
+            return &kFakeGuiExt;
+        return nullptr;
+    };
+
+    REQUIRE(ClapPluginNode::selectClapGuiApi() != nullptr);
+
+    PluginDescriptor desc{};
+    desc.id = "test.clap.gui";
+    desc.name = "FakeClapGui";
+    desc.format = PluginFormat::Clap;
+
+    // 1. Unsupported API returns nullptr with descriptive lastEditorError()
+    gState.apiSupported = false;
+    {
+        ClapPluginNode node(desc, nullptr, nullptr, &fakePlugin);
+        REQUIRE_FALSE(node.hasEditor());
+        REQUIRE(node.createJuceEditorComponent() == nullptr);
+        REQUIRE(node.lastEditorError().find("unsupported") != std::string::npos);
+    }
+
+    // 2. Supported API creates JUCE Component with queried size and destroys cleanly before peer attachment
+    gState.apiSupported = true;
+    gState.createCalls = 0;
+    gState.destroyCalls = 0;
+    {
+        ClapPluginNode node(desc, nullptr, nullptr, &fakePlugin);
+        REQUIRE(node.hasEditor());
+        auto* comp = static_cast<juce::Component*>(node.createJuceEditorComponent());
+        REQUIRE(comp != nullptr);
+        REQUIRE(comp->getWidth() == 720);
+        REQUIRE(comp->getHeight() == 420);
+        REQUIRE(gState.createCalls == 1);
+        REQUIRE(gState.destroyCalls == 0);
+        delete comp;
+        REQUIRE(gState.destroyCalls == 1);
+    }
+
+    // 3. Destroying ClapPluginNode while editor component is still alive tears down GUI once without double-destroy
+    gState.createCalls = 0;
+    gState.destroyCalls = 0;
+    std::unique_ptr<juce::Component> orphanComp;
+    {
+        ClapPluginNode node(desc, nullptr, nullptr, &fakePlugin);
+        orphanComp.reset(static_cast<juce::Component*>(node.createJuceEditorComponent()));
+        REQUIRE(orphanComp != nullptr);
+        REQUIRE(gState.createCalls == 1);
+        REQUIRE(gState.destroyCalls == 0);
+    }
+    REQUIRE(gState.destroyCalls == 1);
+    orphanComp.reset();
+    REQUIRE(gState.destroyCalls == 1);
+}
+

@@ -728,6 +728,18 @@ struct SetSandboxMode
     SandboxMode mode = SandboxMode::PerPlugin;
 };
 
+enum class EditorAttachAction : uint8_t
+{
+    Attach,
+    Detach,
+    Toggle
+};
+
+struct SetPluginEditorAttached
+{
+    EditorAttachAction action = EditorAttachAction::Toggle;
+};
+
 struct ReloadPlugin
 {
     CommandTarget target{};
@@ -1043,6 +1055,7 @@ using ProjectCommand = std::variant<
     cmd::ToggleRecording,
     cmd::ExportAudio,
     cmd::SetSandboxMode,
+    cmd::SetPluginEditorAttached,
     cmd::ReloadPlugin,
     cmd::TogglePause,
     cmd::SetGridSnap,
