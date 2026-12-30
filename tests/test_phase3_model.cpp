@@ -329,3 +329,101 @@ TEST_CASE("ProjectSerializer persists isStepOneShot and migrates legacy v1/v2 st
     REQUIRE(oneShotCount == 1);
 }
 
+TEST_CASE("ProjectState SetBpm updates unstretched audio clip durationTicks and FitAudioClipBars computes true stretchRatio",
+          "[phase3][state][stretch][bpm]")
+{
+    constexpr double kSr = 48000.0;
+    constexpr int kLoopSeconds = 8;
+    constexpr int kFrames = static_cast<int>(kSr) * kLoopSeconds;
+
+    SampleData sample;
+    sample.sampleRate = kSr;
+    sample.numFrames = kFrames;
+    sample.left.resize(static_cast<std::size_t>(kFrames));
+    sample.right.resize(static_cast<std::size_t>(kFrames));
+    for (int i = 0; i < kFrames; ++i)
+    {
+        const float v = 0.5f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 220.0 * static_cast<double>(i) / kSr));
+        sample.left[static_cast<std::size_t>(i)] = v;
+        sample.right[static_cast<std::size_t>(i)] = v;
+    }
+
+    AudioEngine engine;
+    engine.prepareToPlay(kSr, 512);
+    SampleLoader loader;
+    ProjectState state(engine, loader);
+    state.applyCommand(cmd::SetBpm{120.0});
+
+    // Drop 8.0 s loop at 120 BPM -> 15360 ticks (4 bars)
+    PlaylistClip audio;
+    audio.kind = PlaylistClipKind::Audio;
+    audio.trackIndex = 0;
+    audio.startTick = 0;
+    audio.durationTicks = kTicksPerBar * 4;
+    audio.sample = &sample;
+    audio.targetInsert = 1;
+    audio.stretchEnabled = false;
+    audio.stretchRatio = 1.0f;
+    audio.originalBpm = 0.0;
+    audio.durationManuallyEdited = false;
+    const uint32_t id = state.playlistMutable().addClip(audio);
+
+    CursorPos cur;
+    cur.playlistTrack = 0;
+    cur.playlistTick = 0;
+    state.setFocusedCursorForReload(cur);
+
+    // Lower BPM from 120 -> 80: 8.0 s is now 10240 ticks (2.67 bars)
+    state.applyCommand(cmd::SetBpm{80.0});
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE_FALSE(c->stretchEnabled);
+        REQUIRE(c->durationTicks == 10240);
+    }
+
+    // Fit to 4 bars (15360 ticks) at 80 BPM -> stretchRatio must be 1.5x (not 1.0x), originalBpm = 80
+    state.applyCommand(cmd::FitAudioClipBars{4.0});
+    {
+        const auto* c = state.playlist().findClipById(id);
+        REQUIRE(c != nullptr);
+        REQUIRE(c->stretchEnabled);
+        REQUIRE(c->stretchRatio == Catch::Approx(1.5f).margin(1e-3f));
+        REQUIRE(c->originalBpm == Catch::Approx(80.0));
+        REQUIRE(c->durationTicks == kTicksPerBar * 4);
+    }
+
+    // Render Song mode audio through 4 bars at 80 BPM (12.0 s = 576000 frames) and verify bar 3.75..3.95 is non-silent
+    state.applyCommand(cmd::SetTransportMode{TransportMode::Song});
+    state.applyCommand(cmd::TogglePlay{});
+
+    constexpr int kTotalFrames = 576000;
+    constexpr int kCheckStart = static_cast<int>(kTotalFrames * 0.9375); // bar 3.75
+    constexpr int kCheckEnd = static_cast<int>(kTotalFrames * 0.9875);   // bar 3.95
+    std::vector<float> bufL(512, 0.0f);
+    std::vector<float> bufR(512, 0.0f);
+    double sumSq = 0.0;
+    int count = 0;
+    for (int off = 0; off < kTotalFrames; off += 512)
+    {
+        const int n = std::min(512, kTotalFrames - off);
+        engine.processBlock(bufL.data(), bufR.data(), n);
+        for (int i = 0; i < n; ++i)
+        {
+            const int absIdx = off + i;
+            if (absIdx >= kCheckStart && absIdx < kCheckEnd)
+            {
+                const double v = static_cast<double>(bufL[static_cast<std::size_t>(i)]);
+                sumSq += v * v;
+                ++count;
+            }
+        }
+    }
+    REQUIRE(count > 0);
+    const double tailRms = std::sqrt(sumSq / static_cast<double>(count));
+    REQUIRE(tailRms > 0.1);
+
+    engine.clearActivePlanForTeardown();
+}
+
+

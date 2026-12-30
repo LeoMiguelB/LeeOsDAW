@@ -198,3 +198,96 @@ TEST_CASE("StftStretcher re-primes deterministically across multi-loop wraps", "
         maxDiff = std::max(maxDiff, std::abs(iter1L[static_cast<std::size_t>(i)] - iter2L[static_cast<std::size_t>(i)]));
     REQUIRE(maxDiff < 1e-6f);
 }
+
+TEST_CASE("StftStretcher::primeFromSample aligns startFrame without skipping ahead or truncating EOF tail",
+          "[phase3][stretch][preroll]")
+{
+    constexpr double sr = 48000.0;
+    constexpr int frames = 48000;
+    SampleData sample;
+    sample.sampleRate = sr;
+    sample.numFrames = frames;
+    sample.left.resize(static_cast<std::size_t>(frames), 0.0f);
+    sample.right.resize(static_cast<std::size_t>(frames), 0.0f);
+
+    // Put a clear tone burst right at startFrame=4096 and another right before EOF (frames-2048..frames)
+    constexpr int burstStart = 4096;
+    constexpr int tailBurstStart = frames - 2048;
+    for (int i = burstStart; i < burstStart + 512; ++i)
+    {
+        const float v = 0.8f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<double>(i) / sr));
+        sample.left[static_cast<std::size_t>(i)] = v;
+        sample.right[static_cast<std::size_t>(i)] = v;
+    }
+    for (int i = tailBurstStart; i < frames; ++i)
+    {
+        const float v = 0.8f * static_cast<float>(std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<double>(i) / sr));
+        sample.left[static_cast<std::size_t>(i)] = v;
+        sample.right[static_cast<std::size_t>(i)] = v;
+    }
+
+    // Prime directly at burstStart with 1.0x stretch: energy must appear immediately near output frame 0.
+    StftStretcher stretcher(sr);
+    stretcher.primeFromSample(sample, static_cast<double>(burstStart), 1.0, 0.0f);
+
+    const int renderFrames = frames - burstStart;
+    std::vector<float> outL(static_cast<std::size_t>(renderFrames), 0.0f);
+    std::vector<float> outR(static_cast<std::size_t>(renderFrames), 0.0f);
+    for (int off = 0; off < renderFrames; off += 256)
+    {
+        const int n = std::min(256, renderFrames - off);
+        stretcher.renderAdd(sample, 1.0, 0.0f, 1.0f, 1.0f, 1.0f, outL.data() + off, outR.data() + off, n);
+    }
+
+    float startPeak = 0.0f;
+    for (int i = 0; i < 512; ++i)
+        startPeak = std::max(startPeak, std::abs(outL[static_cast<std::size_t>(i)]));
+    REQUIRE(startPeak > 0.25f);
+
+    // Tail burst at end of sample must remain audible near the end of rendered output.
+    const int tailOutStart = tailBurstStart - burstStart;
+    float tailRmsSum = 0.0f;
+    int tailCount = 0;
+    for (int i = tailOutStart; i < renderFrames; ++i)
+    {
+        const float v = outL[static_cast<std::size_t>(i)];
+        tailRmsSum += v * v;
+        ++tailCount;
+    }
+    const float tailRms = std::sqrt(tailRmsSum / static_cast<float>(tailCount));
+    REQUIRE(tailRms > 0.15f);
+}
+
+TEST_CASE("StftStretcher converts 44.1 kHz sample rate on 48 kHz engine without early EOF",
+          "[phase3][stretch][sr]")
+{
+    constexpr double sampleSr = 44100.0;
+    constexpr double engineSr = 48000.0;
+    constexpr int sampleFrames = 44100; // exactly 1.0 s
+    const auto sample = makeSineSample(440.0, sampleSr, sampleFrames);
+
+    StftStretcher stretcher(engineSr);
+    stretcher.primeFromSample(sample, 0.0, 1.0, 0.0f);
+
+    constexpr int outFrames = 48000; // 1.0 s at engineSr
+    std::vector<float> outL(static_cast<std::size_t>(outFrames), 0.0f);
+    std::vector<float> outR(static_cast<std::size_t>(outFrames), 0.0f);
+    for (int off = 0; off < outFrames; off += 256)
+    {
+        const int n = std::min(256, outFrames - off);
+        stretcher.renderAdd(sample, 1.0, 0.0f, 1.0f, 1.0f, 1.0f, outL.data() + off, outR.data() + off, n);
+    }
+
+    // In the final 5% (45600..47600), audio would already be silent if srRatio were omitted (~8.1% early EOF).
+    double tailEnergy = 0.0;
+    constexpr int t0 = 45600;
+    constexpr int t1 = 47600;
+    for (int i = t0; i < t1; ++i)
+    {
+        const double v = static_cast<double>(outL[static_cast<std::size_t>(i)]);
+        tailEnergy += v * v;
+    }
+    const double tailRms = std::sqrt(tailEnergy / static_cast<double>(t1 - t0));
+    REQUIRE(tailRms > 0.2);
+}
+

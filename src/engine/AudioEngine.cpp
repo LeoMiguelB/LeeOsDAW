@@ -514,6 +514,9 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
 
                         if (ac.stretchEnabled && ac.stretcher != nullptr)
                         {
+                            const double srRatio = (ac.sample->sampleRate > 0.0 && sampleRate_ > 0.0)
+                                ? (ac.sample->sampleRate / sampleRate_)
+                                : 1.0;
                             double effStretch = static_cast<double>(ac.stretchRatio);
                             if (ac.originalBpm > 0.0 && currentBpm > 0.0)
                                 effStretch = std::clamp((ac.originalBpm / currentBpm) * static_cast<double>(ac.stretchRatio), 0.25, 4.0);
@@ -521,7 +524,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                             if (!ac.wasPlaying || ac.lastLoopIdx != loopIdx)
                             {
                                 const double startFrame = static_cast<double>(ac.sourceOffsetSamples)
-                                    + std::max(0.0, (startTotal - absClipStart) / tps) / effStretch;
+                                    + std::max(0.0, (startTotal - absClipStart) / tps) * srRatio / effStretch;
                                 ac.stretcher->primeFromSample(*ac.sample, startFrame, effStretch, ac.pitchSemitones);
                                 ac.wasPlaying = true;
                                 ac.lastLoopIdx = loopIdx;

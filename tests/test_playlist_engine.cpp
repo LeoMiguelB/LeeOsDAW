@@ -306,3 +306,85 @@ TEST_CASE("AudioEngine Song mode loops standard and STFT-stretched Audio clips i
         SECTION("STFT stretch blockSize=" + std::to_string(bs)) { runTest(true, bs); }
     }
 }
+
+TEST_CASE("AudioEngine stretches 44.1 kHz sample on 48 kHz engine through full clip duration",
+          "[phase3][playlist][engine][stretch][sr]")
+{
+    constexpr double kSampleSr = 44100.0;
+    constexpr double kEngineSr = 48000.0;
+    constexpr double kBpm = 120.0; // 1 bar = 2.0 s = 96000 engine frames
+    constexpr int kSampleFrames = 88200; // 2.0 s at 44.1 kHz
+    constexpr float kStretchRatio = 1.5f; // stretched clip = 3.0 s = 144000 engine frames
+
+    SampleData sample;
+    sample.sampleRate = kSampleSr;
+    sample.numFrames = kSampleFrames;
+    sample.left.resize(static_cast<std::size_t>(kSampleFrames));
+    sample.right.resize(static_cast<std::size_t>(kSampleFrames));
+    for (int i = 0; i < kSampleFrames; ++i)
+    {
+        const float v = 0.6f * std::sin(2.0f * std::numbers::pi_v<float> * 330.0f * static_cast<float>(i) / static_cast<float>(kSampleSr));
+        sample.left[static_cast<std::size_t>(i)] = v;
+        sample.right[static_cast<std::size_t>(i)] = v;
+    }
+
+    AudioEngine engine;
+    engine.prepareToPlay(kEngineSr, 512);
+
+    std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+    std::vector<MixerEdgeSpec> edges;
+    for (int i = 0; i < kNumMixerNodes; ++i)
+        nodes[static_cast<std::size_t>(i)].nodeId = i;
+    for (int i = 1; i <= kNumMixerInserts; ++i)
+        edges.push_back(MixerEdgeSpec{i, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+    auto dag = MixerDag::compile(nodes, edges, 4096, kEngineSr);
+    REQUIRE(dag.ok());
+
+    std::vector<PatternData> patterns(1);
+    PlaylistModel pl;
+    PlaylistClip aClip;
+    aClip.kind = PlaylistClipKind::Audio;
+    aClip.trackIndex = 0;
+    aClip.startTick = 0;
+    aClip.durationTicks = static_cast<int64_t>(std::llround(static_cast<double>(kTicksPerBar) * kStretchRatio));
+    aClip.sample = &sample;
+    aClip.targetInsert = 1;
+    aClip.stretchEnabled = true;
+    aClip.stretchRatio = kStretchRatio;
+    aClip.originalBpm = kBpm;
+    pl.addClip(aClip);
+
+    auto compiledPl = compilePlaylistPlan(pl, patterns, 1);
+    REQUIRE(compiledPl != nullptr);
+
+    auto push = [&](const AudioCommand& c) { REQUIRE(engine.commandQueue().tryPush(c)); };
+    { AudioCommand c; c.type = AudioCommandType::SwapPlan; c.ptrValue = dag.plan.get(); push(c); }
+    { AudioCommand c; c.type = AudioCommandType::SwapPlaylistPlan; c.ptrValue = compiledPl.get(); push(c); }
+    { AudioCommand c; c.type = AudioCommandType::SetTransportMode; c.intValue = 1; push(c); }
+    { AudioCommand c; c.type = AudioCommandType::SetBpm; c.doubleValue = kBpm; push(c); }
+    { AudioCommand c; c.type = AudioCommandType::SetTransportPlaying; c.boolValue1 = true; push(c); }
+
+    constexpr int totalFrames = 144000;
+    std::vector<float> outL(static_cast<std::size_t>(totalFrames), 0.0f);
+    std::vector<float> outR(static_cast<std::size_t>(totalFrames), 0.0f);
+    for (int off = 0; off < totalFrames; off += 512)
+    {
+        const int n = std::min(512, totalFrames - off);
+        engine.processBlock(outL.data() + off, outR.data() + off, n);
+    }
+
+    // Measure final ~5% of the stretched clip (would be silent if 44.1/48 srRatio was missing).
+    constexpr int t0 = 136800; // 95% of 144000
+    constexpr int t1 = 142560; // 99% of 144000
+    double sumSq = 0.0;
+    for (int i = t0; i < t1; ++i)
+    {
+        const double v = static_cast<double>(outL[static_cast<std::size_t>(i)]);
+        sumSq += v * v;
+    }
+    const double tailRms = std::sqrt(sumSq / static_cast<double>(t1 - t0));
+    REQUIRE(tailRms > 0.1);
+
+    engine.clearActivePlanForTeardown();
+}
+

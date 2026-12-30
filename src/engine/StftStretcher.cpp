@@ -113,7 +113,10 @@ void StftStretcher::primeFromSample(const SampleData& sample,
         return;
 
     const double clampedStretch = std::clamp(stretchRatio, 0.25, 4.0);
-    const double playbackRate = 1.0 / clampedStretch;
+    const double srRatio = (sample.sampleRate > 0.0 && sampleRate_ > 0.0)
+        ? (sample.sampleRate / sampleRate_)
+        : 1.0;
+    const double playbackRate = srRatio / clampedStretch;
     const float clampedPitch = std::clamp(pitchSemitones, -24.0f, 24.0f);
     impl_->stretch.setTransposeSemitones(clampedPitch);
 
@@ -121,10 +124,11 @@ void StftStretcher::primeFromSample(const SampleData& sample,
     // so the very first emitted sample aligns with startFrame (0 ms effective clip latency).
     const int outLat = std::max(0, impl_->stretch.outputLatency());
     const int inLat = std::max(0, impl_->stretch.inputLatency());
-    analysisPos_ = startFrame;
+    analysisPos_ = startFrame - static_cast<double>(inLat) - static_cast<double>(outLat) * playbackRate;
 
-    // Synthesize and discard pipeline latency so frame 0 emits aligned full-amplitude audio.
-    int remainingDiscard = outLat + inLat + std::max(0, impl_->stretch.intervalSamples());
+    // Synthesize and discard exactly the pipeline latency output samples so output frame 0
+    // corresponds to startFrame without skipping into the sample or truncating the tail.
+    int remainingDiscard = outLat + static_cast<int>(std::ceil(static_cast<double>(inLat) / playbackRate));
     while (remainingDiscard > 0)
     {
         synthesizeOneChunk(sample, playbackRate);
@@ -150,7 +154,10 @@ bool StftStretcher::renderAdd(const SampleData& sample,
         return false;
 
     const double clampedStretch = std::clamp(stretchRatio, 0.25, 4.0);
-    const double playbackRate = 1.0 / clampedStretch;
+    const double srRatio = (sample.sampleRate > 0.0 && sampleRate_ > 0.0)
+        ? (sample.sampleRate / sampleRate_)
+        : 1.0;
+    const double playbackRate = srRatio / clampedStretch;
     const float clampedPitch = std::clamp(pitchSemitones, -24.0f, 24.0f);
     impl_->stretch.setTransposeSemitones(clampedPitch);
 
@@ -170,7 +177,8 @@ bool StftStretcher::renderAdd(const SampleData& sample,
         ++ringReadPos_;
     }
 
-    const double tailFrames = static_cast<double>(impl_->stretch.inputLatency() + impl_->stretch.outputLatency());
+    const double tailFrames = static_cast<double>(impl_->stretch.inputLatency())
+        + static_cast<double>(impl_->stretch.outputLatency()) * playbackRate;
     return analysisPos_ < static_cast<double>(sample.numFrames) + tailFrames;
 }
 

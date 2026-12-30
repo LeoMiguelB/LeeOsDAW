@@ -827,11 +827,49 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::SetBpm& c)
         {
+            const double oldBpm = bpm_;
             bpm_ = std::clamp(c.bpm, 20.0, 999.0);
             AudioCommand ac;
             ac.type = AudioCommandType::SetBpm;
             ac.doubleValue = bpm_;
             engine_.commandQueue().tryPush(ac);
+
+            if (bpm_ != oldBpm && oldBpm > 0.0)
+            {
+                bool anyClipChanged = false;
+                for (auto& clip : playlist_.clipsMutable())
+                {
+                    if (clip.kind != PlaylistClipKind::Audio || clip.stretchEnabled)
+                        continue;
+
+                    int64_t newDuration = clip.durationTicks;
+                    if (clip.sample != nullptr && clip.sample->sampleRate > 0.0 && !clip.durationManuallyEdited)
+                    {
+                        const int64_t remainingFrames = std::max<int64_t>(
+                            1,
+                            static_cast<int64_t>(clip.sample->numFrames) - clip.sourceOffsetSamples);
+                        const double remainingSeconds = static_cast<double>(remainingFrames) / clip.sample->sampleRate;
+                        newDuration = std::max<int64_t>(
+                            240,
+                            static_cast<int64_t>(std::llround(remainingSeconds * (bpm_ / 60.0) * kPpqn)));
+                    }
+                    else
+                    {
+                        newDuration = std::max<int64_t>(
+                            kNoneSnapMicroStepTicks,
+                            static_cast<int64_t>(std::llround(static_cast<double>(clip.durationTicks) * (bpm_ / oldBpm))));
+                    }
+
+                    if (newDuration != clip.durationTicks)
+                    {
+                        clip.durationTicks = newDuration;
+                        anyClipChanged = true;
+                    }
+                }
+                if (anyClipChanged)
+                    rebuildAndPushPlaylistPlan();
+            }
+
             lastStatusMessage_ = "BPM: " + formatBpm(bpm_);
         },
         [this](const cmd::SetPatternLength& c)
@@ -1546,6 +1584,33 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             clip->stretchRatio = std::clamp(c.stretchRatio, 0.25f, 4.0f);
             clip->pitchSemitones = std::clamp(c.pitchSemitones, -24.0f, 24.0f);
             clip->originalBpm = std::max(0.0, c.originalBpm);
+            if (clip->sample != nullptr && clip->sample->sampleRate > 0.0 && clip->sample->numFrames > 0)
+            {
+                const int64_t remainingFrames = std::max<int64_t>(
+                    1,
+                    static_cast<int64_t>(clip->sample->numFrames) - clip->sourceOffsetSamples);
+                const double naturalSeconds = static_cast<double>(remainingFrames) / clip->sample->sampleRate;
+                if (clip->stretchEnabled)
+                {
+                    if (clip->originalBpm <= 0.0 && bpm_ > 0.0)
+                        clip->originalBpm = bpm_;
+                    const double baseBpm = (clip->originalBpm > 0.0) ? clip->originalBpm : bpm_;
+                    if (baseBpm > 0.0)
+                    {
+                        const double naturalTicksAtBaseBpm =
+                            std::max(1.0, naturalSeconds * (baseBpm / 60.0) * kPpqn);
+                        clip->durationTicks = std::max<int64_t>(
+                            kNoneSnapMicroStepTicks,
+                            static_cast<int64_t>(std::llround(naturalTicksAtBaseBpm * static_cast<double>(clip->stretchRatio))));
+                    }
+                }
+                else if (bpm_ > 0.0)
+                {
+                    clip->durationTicks = std::max<int64_t>(
+                        kNoneSnapMicroStepTicks,
+                        static_cast<int64_t>(std::llround(naturalSeconds * (bpm_ / 60.0) * kPpqn)));
+                }
+            }
             lastStatusMessage_ = "Updated stretch on clip #" + std::to_string(clip->id);
             rebuildAndPushPlaylistPlan();
         },

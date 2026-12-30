@@ -383,8 +383,35 @@ bool PlaylistModel::stretchAudioClipToDuration(PlaylistClip& clip, int64_t targe
     if (clip.kind != PlaylistClipKind::Audio)
         return false;
 
-    const int64_t oldDur = std::max<int64_t>(kNoneSnapMicroStepTicks, clip.durationTicks);
     const int64_t clampedTarget = std::max<int64_t>(kNoneSnapMicroStepTicks, targetDurationTicks);
+
+    // When sample metadata is available, compute stretchRatio directly against the sample's
+    // true unstretched duration at currentBpm so stale durationTicks after BPM changes never skews fit/stretch.
+    if (clip.sample != nullptr && clip.sample->sampleRate > 0.0 && clip.sample->numFrames > 0 && currentBpm > 0.0)
+    {
+        const int64_t remainingFrames = std::max<int64_t>(
+            1,
+            static_cast<int64_t>(clip.sample->numFrames) - clip.sourceOffsetSamples);
+        const double naturalSeconds = static_cast<double>(remainingFrames) / clip.sample->sampleRate;
+        const double naturalTicksAtCurrentBpm = std::max(
+            1.0,
+            naturalSeconds * (currentBpm / 60.0) * kPpqn);
+
+        const double rawNewRatio = static_cast<double>(clampedTarget) / naturalTicksAtCurrentBpm;
+        const double clampedRatio = std::clamp(rawNewRatio, 0.25, 4.0);
+        const int64_t achievableDur = std::max<int64_t>(
+            kNoneSnapMicroStepTicks,
+            static_cast<int64_t>(std::llround(naturalTicksAtCurrentBpm * clampedRatio)));
+
+        clip.stretchEnabled = true;
+        clip.stretchRatio = static_cast<float>(clampedRatio);
+        clip.originalBpm = currentBpm;
+        clip.durationTicks = achievableDur;
+        clip.durationManuallyEdited = true;
+        return true;
+    }
+
+    const int64_t oldDur = std::max<int64_t>(kNoneSnapMicroStepTicks, clip.durationTicks);
     const double currentRatio = clip.stretchEnabled
         ? std::clamp(static_cast<double>(clip.stretchRatio), 0.25, 4.0)
         : 1.0;
