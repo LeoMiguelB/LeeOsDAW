@@ -901,7 +901,7 @@ TEST_CASE("Dynamic RT worker deadline scales with buffer size and respects overr
     REQUIRE(computeLiveRtTimeoutNs(48000.0, 2048) == 18'000'000ull); // 32.0 ms -> clamped to 18 ms cap
 
     auto mock = std::make_shared<MockPluginHostTransport>();
-    REQUIRE(mock->spawn({}, 1u, {}));
+    REQUIRE(mock->spawn(TransportSpawnConfig{}));
     auto session = std::make_shared<SandboxWorkerSession>(mock, 1u);
     REQUIRE(session->allocateSlot() == 0);
 
@@ -991,7 +991,7 @@ TEST_CASE("PluginHostProtocol editor overlay payloads round-trip and OpenEditor 
     REQUIRE(Logger::instance().init(logGuard.dir, 2));
 
     auto mock = std::make_shared<MockPluginHostTransport>();
-    REQUIRE(mock->spawn({}, 1u, {}));
+    REQUIRE(mock->spawn(TransportSpawnConfig{}));
     auto session = std::make_shared<SandboxWorkerSession>(mock, 1u);
     REQUIRE(session->allocateSlot() == 0);
 

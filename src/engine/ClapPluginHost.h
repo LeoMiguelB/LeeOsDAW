@@ -70,9 +70,9 @@ public:
     bool onGuiRequestHide() noexcept;
     void onGuiClosed(bool wasDestroyed) noexcept;
 
-private:
     struct GuiBridge;
 
+private:
     struct ParamMeta
     {
         uint32_t id = 0;
