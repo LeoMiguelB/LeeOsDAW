@@ -189,7 +189,7 @@ public:
 private:
     AudioEngine engine_;
     SampleLoader loader_;
-    ProjectState state_{engine_, loader_};
+    ProjectState state_{engine_, loader_, false};
     std::unique_ptr<PluginCatalog> pluginCatalog_;
     std::unique_ptr<DeviceController> deviceController_;
     std::unique_ptr<MainWindow> mainWindow_;

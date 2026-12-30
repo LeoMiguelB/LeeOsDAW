@@ -73,6 +73,7 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
     for (const auto& ch : state.channels())
     {
         ChannelSnapshot snap;
+        snap.kind = ch.kind;
         snap.name = ch.name;
         if (!ch.samplePath.empty())
             snap.sampleFileStem = std::filesystem::path(ch.samplePath).stem().string();
@@ -155,6 +156,14 @@ void ChannelRackPane::simulateStepClick(int channel, int step)
 
     if (onSyncFocus_)
         onSyncFocus_(FocusedPane::ChannelRack, CursorPos{channel, step, cursor_.mixerStrip});
+
+    if (channel >= 0 && channel < static_cast<int>(channels_.size())
+        && channels_[static_cast<std::size_t>(channel)].kind == ChannelKind::AudioClip)
+    {
+        if (onSyncFocus_)
+            onSyncFocus_(FocusedPane::Playlist, cursor_);
+        return;
+    }
 
     if (dispatchCommand_)
         dispatchCommand_(cmd::ToggleStep{channel, step});
@@ -329,6 +338,16 @@ void ChannelRackPane::paint(juce::Graphics& g)
                    juce::Justification::centredRight, true);
     }
 
+    if (channels_.empty())
+    {
+        g.setColour(theme::kTextMuted);
+        g.setFont(juce::FontOptions(13.0f));
+        g.drawText("Empty Channel Rack — :add, gf, or drop audio files here",
+                   0, kHeaderHeight, getWidth(), std::max(1, getHeight() - kHeaderHeight),
+                   juce::Justification::centred);
+        return;
+    }
+
     const int minVisCh = std::min(visual_.anchorChannel, visual_.endChannel);
     const int maxVisCh = std::max(visual_.anchorChannel, visual_.endChannel);
     const int minVisSt = std::min(visual_.anchorStep, visual_.endStep);
@@ -401,7 +420,23 @@ void ChannelRackPane::paint(juce::Graphics& g)
 
         drawToggle(muteButtonBounds(ch), "M", channel.mute, theme::kError);
         drawToggle(soloButtonBounds(ch), "S", channel.solo, theme::kCursorBorder);
-        drawToggle(cutButtonBounds(ch), "C", channel.cutSelf, theme::kModePlay);
+        if (channel.kind != ChannelKind::AudioClip)
+            drawToggle(cutButtonBounds(ch), "C", channel.cutSelf, theme::kModePlay);
+
+        if (channel.kind == ChannelKind::AudioClip)
+        {
+            const auto badge = previewBounds(ch);
+            g.setColour(theme::kBgWindow);
+            g.fillRoundedRectangle(badge.toFloat(), 4.0f);
+            g.setColour(isFocused_ && cursor_.channel == ch ? theme::kCursorBorder : theme::kAccent);
+            g.drawRoundedRectangle(badge.toFloat(), 4.0f,
+                                 (isFocused_ && cursor_.channel == ch) ? 2.0f : 1.0f);
+            g.setColour(theme::kAccent);
+            g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+            const std::string badgeText = "[AUDIO CLIP · " + insText + "]";
+            g.drawText(badgeText, badge, juce::Justification::centred);
+            continue;
+        }
 
         if (!stepViewOverride_ && !channel.miniNotes.empty())
         {

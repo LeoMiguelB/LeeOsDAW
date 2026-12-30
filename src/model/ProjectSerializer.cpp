@@ -83,6 +83,12 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
         chObj->setProperty("solo", ch.solo);
         chObj->setProperty("cutSelf", ch.cutSelf);
         chObj->setProperty("targetInsert", ch.targetInsert);
+        const char* kindStr = (ch.kind == ChannelKind::AudioClip) ? "audio_clip"
+                            : (ch.kind == ChannelKind::InstrumentPlugin) ? "instrument"
+                            : "sampler";
+        chObj->setProperty("kind", juce::String(kindStr));
+        chObj->setProperty("linkedAudioSamplePath", juce::String(ch.linkedAudioSamplePath));
+        chObj->setProperty("linkedAudioClipId", static_cast<int>(ch.linkedAudioClipId));
 
         juce::Array<juce::var> notesArr;
         for (const auto& n : ch.notes)
@@ -191,6 +197,7 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
         cObj->setProperty("samplePath", juce::String(cl.samplePath));
         cObj->setProperty("sourceOffsetSamples", static_cast<juce::int64>(cl.sourceOffsetSamples));
         cObj->setProperty("gainDb", static_cast<double>(cl.gainDb));
+        cObj->setProperty("pan", static_cast<double>(cl.pan));
         cObj->setProperty("targetInsert", cl.targetInsert);
         cObj->setProperty("stretchEnabled", cl.stretchEnabled);
         cObj->setProperty("stretchRatio", static_cast<double>(cl.stretchRatio));
@@ -325,6 +332,25 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
 
             if (chObj->hasProperty("instrumentPlugin"))
                 ch.instrumentPlugin = varToPlugin(chObj->getProperty("instrumentPlugin"));
+
+            if (chObj->hasProperty("kind"))
+            {
+                const juce::String k = chObj->getProperty("kind").toString();
+                if (k == "audio_clip")
+                    ch.kind = ChannelKind::AudioClip;
+                else if (k == "instrument")
+                    ch.kind = ChannelKind::InstrumentPlugin;
+                else
+                    ch.kind = ChannelKind::Sampler;
+            }
+            else
+            {
+                ch.kind = ch.instrumentPlugin.has_value() ? ChannelKind::InstrumentPlugin : ChannelKind::Sampler;
+            }
+            if (chObj->hasProperty("linkedAudioSamplePath"))
+                ch.linkedAudioSamplePath = chObj->getProperty("linkedAudioSamplePath").toString().toStdString();
+            if (chObj->hasProperty("linkedAudioClipId"))
+                ch.linkedAudioClipId = static_cast<uint32_t>(std::max(0, static_cast<int>(chObj->getProperty("linkedAudioClipId"))));
 
             snap.channels.push_back(std::move(ch));
         }
@@ -488,6 +514,9 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
             cl.samplePath = cObj->getProperty("samplePath").toString().toStdString();
             cl.sourceOffsetSamples = std::max<int64_t>(0, static_cast<int64_t>(static_cast<juce::int64>(cObj->getProperty("sourceOffsetSamples"))));
             cl.gainDb = std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("gainDb"))), -60.0f, 6.0f);
+            cl.pan = cObj->hasProperty("pan")
+                ? std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("pan"))), -1.0f, 1.0f)
+                : 0.0f;
             cl.targetInsert = std::clamp(static_cast<int>(cObj->getProperty("targetInsert")), 0, kNumMixerInserts);
             cl.stretchEnabled = static_cast<bool>(cObj->getProperty("stretchEnabled"));
             cl.stretchRatio = std::clamp(static_cast<float>(static_cast<double>(cObj->getProperty("stretchRatio"))), 0.25f, 4.0f);

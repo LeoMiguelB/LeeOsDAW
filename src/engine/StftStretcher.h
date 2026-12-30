@@ -5,7 +5,13 @@
 
 #include <array>
 #include <cstdint>
-#include <vector>
+#include <memory>
+
+namespace signalsmith::stretch
+{
+template <typename Sample, class RandomEngine>
+struct SignalsmithStretch;
+} // namespace signalsmith::stretch
 
 namespace leeos
 {
@@ -13,16 +19,24 @@ namespace leeos
 class StftStretcher
 {
 public:
-    static constexpr int kFftSize = 1024;
-    static constexpr int kHalfBins = kFftSize / 2 + 1;
-    static constexpr int kHopSize = 256; // 4x overlap-add
+    static constexpr int kInternalOutChunk = 256;
+    static constexpr int kMaxInputChunk = 2048; // supports up to 8x rate safely
     static constexpr int kOutputRingSize = 8192; // power of two
 
-    StftStretcher();
+    explicit StftStretcher(double sampleRate = 48000.0);
+    ~StftStretcher();
+
+    StftStretcher(const StftStretcher&) = delete;
+    StftStretcher& operator=(const StftStretcher&) = delete;
+    StftStretcher(StftStretcher&&) noexcept;
+    StftStretcher& operator=(StftStretcher&&) noexcept;
+
+    // Configures internal Signalsmith Stretch buffers off the audio thread.
+    void prepare(double sampleRate);
 
     void reset() noexcept;
 
-    // Pre-primes the phase vocoder from an in-RAM SampleData at startFrame so the very
+    // Pre-primes the stretcher from an in-RAM SampleData at startFrame so the very
     // first output sample aligns at 0 ms effective latency.
     void primeFromSample(const SampleData& sample,
                          double startFrame,
@@ -41,36 +55,30 @@ public:
                    float* outR,
                    int numSamples) noexcept;
 
+    double sampleRate() const noexcept { return sampleRate_; }
     double analysisPosition() const noexcept { return analysisPos_; }
     bool isPrimed() const noexcept { return primed_; }
 
 private:
-    struct ChannelVocoder
-    {
-        std::array<float, kFftSize> fftReal{};
-        std::array<float, kFftSize> fftImag{};
-        std::array<float, kHalfBins> prevAnalysisPhase{};
-        std::array<float, kHalfBins> sumSynthesisPhase{};
-        std::array<float, kFftSize> overlapAdd{};
-        std::array<float, kOutputRingSize> outRing{};
-    };
+    void synthesizeOneChunk(const SampleData& sample, double playbackRate) noexcept;
 
-    void synthesizeOneHop(const SampleData& sample, double analysisHop) noexcept;
-    void fftInPlace(float* real, float* imag, bool inverse) const noexcept;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 
-    std::array<float, kFftSize> window_{};
-    std::array<float, kFftSize / 2> twiddleCos_{};
-    std::array<float, kFftSize / 2> twiddleSin_{};
-    std::array<uint16_t, kFftSize> bitRev_{};
+    double sampleRate_ = 48000.0;
 
-    ChannelVocoder chL_;
-    ChannelVocoder chR_;
+    std::array<float, kMaxInputChunk> inBufL_{};
+    std::array<float, kMaxInputChunk> inBufR_{};
+    std::array<float, kInternalOutChunk> outChunkL_{};
+    std::array<float, kInternalOutChunk> outChunkR_{};
+
+    std::array<float, kOutputRingSize> outRingL_{};
+    std::array<float, kOutputRingSize> outRingR_{};
 
     double analysisPos_ = 0.0;
     uint64_t ringWritePos_ = 0;
-    double ringReadPos_ = 0.0;
+    uint64_t ringReadPos_ = 0;
     bool primed_ = false;
-    bool firstHop_ = true;
 };
 
 } // namespace leeos

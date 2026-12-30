@@ -66,6 +66,11 @@ struct ChannelModel
     std::string instrumentPluginName;
     std::string instrumentPluginPath;
     std::string instrumentPluginFormat;
+
+    // FL-style synced [AUDIO] Channel Rack rows
+    ChannelKind kind = ChannelKind::Sampler;
+    std::string linkedAudioSamplePath;
+    uint32_t linkedAudioClipId = 0;
 };
 
 class ProjectState

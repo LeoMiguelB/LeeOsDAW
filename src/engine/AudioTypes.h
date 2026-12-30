@@ -21,6 +21,13 @@ enum class TransportMode : uint8_t
     Song = 1
 };
 
+enum class ChannelKind : uint8_t
+{
+    Sampler = 0,
+    InstrumentPlugin = 1,
+    AudioClip = 2
+};
+
 enum class RetiredKind : uint8_t
 {
     CompiledPlan,

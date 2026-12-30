@@ -42,14 +42,12 @@ ctest --preset default
 
 ## 3. Your First Beat, Arrangement & WAV Bounce in 60 Seconds
 
-When LeeOsDAW opens, you start in **`NORMAL`** mode, **`Pattern`** transport mode, on **Pattern 1**, with 4 pre-wired channels:
+When LeeOsDAW opens as a fresh desktop session, you start in **`NORMAL`** mode, **`Pattern`** transport mode, on **Pattern 1**, with an **empty Channel Rack (0 channels)**.
 
-| Channel | Name | Default Mixer Insert | Cut Self |
-| :---: | :--- | :---: | :---: |
-| `1` | **Kick** | `I1` | Off |
-| `2` | **Snare** | `I2` | Off |
-| `3` | **Hat** | `I3` | Off |
-| `4` | **808** | `I4` | **On** |
+- Press **`:add <name>`** to create a new channel, press **`gf`** to pick a sample into a new channel, or **drag-and-drop** audio files (`.wav`, `.aiff`, `.flac`, `.ogg`) directly onto the Channel Rack or Playlist.
+- Adding an Audio clip to the Playlist automatically creates a synced **`[AUDIO]`** row in the Channel Rack (1 row per unique audio source path) for unified mixer routing, gain, stereo pan, mute, and solo control.
+
+> **Note:** Headless automated test sessions default to a 4-channel fixture (`Kick`, `Snare`, `Hat`, `808`) for deterministic regression testing.
 
 The pattern is 16 steps long (one 4/4 bar of 16th notes) at **120.0 BPM**.
 

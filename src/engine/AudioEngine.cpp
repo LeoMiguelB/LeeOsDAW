@@ -501,6 +501,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                         const int target = std::clamp(ac.targetInsert, 0, kNumMixerInserts);
                         float* dstL = plan->nodeInputL(target) + startOff;
                         float* dstR = plan->nodeInputR(target) + startOff;
+                        const PanGains pg = ConstantPowerPan::compute(ac.pan);
 
                         if (ac.stretchEnabled && ac.stretcher != nullptr)
                         {
@@ -517,7 +518,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                                 ac.lastLoopIdx = loopIdx;
                             }
                             ac.stretcher->renderAdd(*ac.sample, effStretch, ac.pitchSemitones, ac.gainLinear,
-                                                    1.0f, 1.0f, dstL, dstR, renderN);
+                                                    pg.left, pg.right, dstL, dstR, renderN);
                         }
                         else
                         {
@@ -543,8 +544,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                                         + frac * (srcL[static_cast<std::size_t>(idx1)] - srcL[static_cast<std::size_t>(idx0)]);
                                     const float r = srcR[static_cast<std::size_t>(idx0)]
                                         + frac * (srcR[static_cast<std::size_t>(idx1)] - srcR[static_cast<std::size_t>(idx0)]);
-                                    dstL[s] += l * ac.gainLinear;
-                                    dstR[s] += r * ac.gainLinear;
+                                    dstL[s] += l * ac.gainLinear * pg.left;
+                                    dstR[s] += r * ac.gainLinear * pg.right;
                                 }
                                 ac.readPos += step;
                             }

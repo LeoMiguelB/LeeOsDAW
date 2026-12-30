@@ -41,14 +41,12 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 
 **By path:**
 1. Press `:` to open the Command Bar (`Ctrl-v` pastes from the clipboard; `Ctrl-u` clears the line, `Ctrl-w` deletes a word).
-2. Load samples into the default channels (`1` Kick, `2` Snare, `3` Hat, `4` 808):
+2. Fresh desktop sessions open with an **empty Channel Rack** (`Empty Channel Rack — :add, gf, or drop audio files here`). Run `:add Kick` (or drop a sample onto the rack / press `gf`), then load samples into channels (`1`..`32`):
    ```text
+   :add Kick
    :load 1 /path/to/kick.wav
-   :load 2 /path/to/snare.wav
-   :load 3 /path/to/hihat.wav
-   :load 4 /path/to/808.wav
    ```
-   Wrap paths with spaces in `"double quotes"`.
+   Wrap paths with spaces in `"double quotes"`. Adding an Audio clip to the Playlist also automatically creates a synced **`[AUDIO]`** row in the Channel Rack (1 row per unique audio source path) with `[AUDIO CLIP · M/I#]` badge rendering and bidirectional routing/gain/pan/mute/solo sync. Deleting an `[AUDIO]` channel removes its linked Playlist clip(s) undoably.
 3. Need another channel? Run `:add Clap` (up to 32 channels).
 4. Want to rename a channel you already added (like after loading Decent Sampler)? Focus it and press **`R`** (`Shift+r`) to prefill `:rename <ch> `, or run `:rename 5 "Decent Sampler"`.
 

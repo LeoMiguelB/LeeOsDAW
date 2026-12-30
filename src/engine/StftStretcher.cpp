@@ -1,26 +1,16 @@
 #include "engine/StftStretcher.h"
 
+#include "signalsmith-stretch.h"
+
 #include <algorithm>
 #include <cmath>
-#include <numbers>
+#include <vector>
 
 namespace leeos
 {
 
 namespace
 {
-
-constexpr double kTwoPi = 2.0 * std::numbers::pi;
-constexpr float kTwoPiF = static_cast<float>(kTwoPi);
-constexpr float kPiF = static_cast<float>(std::numbers::pi);
-
-inline float wrapPhase(float phase) noexcept
-{
-    phase = std::fmod(phase + kPiF, kTwoPiF);
-    if (phase < 0.0f)
-        phase += kTwoPiF;
-    return phase - kPiF;
-}
 
 inline float sampleAtLinear(const std::vector<float>& buf, double pos) noexcept
 {
@@ -37,187 +27,80 @@ inline float sampleAtLinear(const std::vector<float>& buf, double pos) noexcept
 
 } // namespace
 
-StftStretcher::StftStretcher()
+struct StftStretcher::Impl
 {
-    // Precompute Hann window
-    for (int i = 0; i < kFftSize; ++i)
-    {
-        window_[static_cast<std::size_t>(i)] =
-            0.5f * (1.0f - std::cos(kTwoPiF * static_cast<float>(i) / static_cast<float>(kFftSize)));
-    }
+    signalsmith::stretch::SignalsmithStretch<float> stretch;
 
-    // Precompute bit-reversal table and twiddle factors
-    constexpr int log2N = 10; // log2(1024)
-    for (int i = 0; i < kFftSize; ++i)
+    explicit Impl(double sampleRate)
+        : stretch(0x5EED1E05L)
     {
-        int rev = 0;
-        int x = i;
-        for (int b = 0; b < log2N; ++b)
-        {
-            rev = (rev << 1) | (x & 1);
-            x >>= 1;
-        }
-        bitRev_[static_cast<std::size_t>(i)] = static_cast<uint16_t>(rev);
+        stretch.presetDefault(2, static_cast<float>(std::max(8000.0, sampleRate)));
     }
+};
 
-    for (int k = 0; k < kFftSize / 2; ++k)
-    {
-        const double angle = -kTwoPi * static_cast<double>(k) / static_cast<double>(kFftSize);
-        twiddleCos_[static_cast<std::size_t>(k)] = static_cast<float>(std::cos(angle));
-        twiddleSin_[static_cast<std::size_t>(k)] = static_cast<float>(std::sin(angle));
-    }
+StftStretcher::StftStretcher(double sampleRate)
+    : impl_(std::make_unique<Impl>(sampleRate)),
+      sampleRate_(std::max(8000.0, sampleRate))
+{
+    reset();
+}
 
+StftStretcher::~StftStretcher() = default;
+StftStretcher::StftStretcher(StftStretcher&&) noexcept = default;
+StftStretcher& StftStretcher::operator=(StftStretcher&&) noexcept = default;
+
+void StftStretcher::prepare(double sampleRate)
+{
+    sampleRate_ = std::max(8000.0, sampleRate);
+    if (!impl_)
+        impl_ = std::make_unique<Impl>(sampleRate_);
+    else
+        impl_->stretch.presetDefault(2, static_cast<float>(sampleRate_));
     reset();
 }
 
 void StftStretcher::reset() noexcept
 {
-    chL_ = ChannelVocoder{};
-    chR_ = ChannelVocoder{};
+    if (impl_)
+        impl_->stretch.reset();
+    outRingL_.fill(0.0f);
+    outRingR_.fill(0.0f);
     analysisPos_ = 0.0;
     ringWritePos_ = 0;
-    ringReadPos_ = 0.0;
+    ringReadPos_ = 0;
     primed_ = false;
-    firstHop_ = true;
 }
 
-void StftStretcher::fftInPlace(float* real, float* imag, bool inverse) const noexcept
+void StftStretcher::synthesizeOneChunk(const SampleData& sample, double playbackRate) noexcept
 {
-    for (int i = 0; i < kFftSize; ++i)
-    {
-        const int j = static_cast<int>(bitRev_[static_cast<std::size_t>(i)]);
-        if (i < j)
-        {
-            std::swap(real[i], real[j]);
-            std::swap(imag[i], imag[j]);
-        }
-    }
-
-    const float sign = inverse ? -1.0f : 1.0f;
-    for (int len = 2; len <= kFftSize; len <<= 1)
-    {
-        const int half = len >> 1;
-        const int step = kFftSize / len;
-        for (int i = 0; i < kFftSize; i += len)
-        {
-            int twIdx = 0;
-            for (int j = 0; j < half; ++j)
-            {
-                const float wr = twiddleCos_[static_cast<std::size_t>(twIdx)];
-                const float wi = sign * twiddleSin_[static_cast<std::size_t>(twIdx)];
-                twIdx += step;
-
-                const int u = i + j;
-                const int v = u + half;
-                const float tr = real[v] * wr - imag[v] * wi;
-                const float ti = real[v] * wi + imag[v] * wr;
-
-                real[v] = real[u] - tr;
-                imag[v] = imag[u] - ti;
-                real[u] += tr;
-                imag[u] += ti;
-            }
-        }
-    }
-
-    if (inverse)
-    {
-        constexpr float invN = 1.0f / static_cast<float>(kFftSize);
-        for (int i = 0; i < kFftSize; ++i)
-        {
-            real[i] *= invN;
-            imag[i] *= invN;
-        }
-    }
-}
-
-void StftStretcher::synthesizeOneHop(const SampleData& sample, double analysisHop) noexcept
-{
-    const auto processChannel = [&](ChannelVocoder& cv, const std::vector<float>& srcBuf) noexcept
-    {
-        // Center analysis window around analysisPos_ (reads ahead in RAM for 0 ms clip latency)
-        const double frameStart = analysisPos_ - static_cast<double>(kFftSize / 2);
-        for (int i = 0; i < kFftSize; ++i)
-        {
-            const float s = sampleAtLinear(srcBuf, frameStart + static_cast<double>(i));
-            cv.fftReal[static_cast<std::size_t>(i)] = s * window_[static_cast<std::size_t>(i)];
-            cv.fftImag[static_cast<std::size_t>(i)] = 0.0f;
-        }
-
-        fftInPlace(cv.fftReal.data(), cv.fftImag.data(), false);
-
-        const float expectedDeltaFactor = kTwoPiF * static_cast<float>(analysisHop) / static_cast<float>(kFftSize);
-        const float hopScale = static_cast<float>(kHopSize) / std::max(1e-4f, static_cast<float>(analysisHop));
-
-        for (int k = 0; k < kHalfBins; ++k)
-        {
-            const auto kIdx = static_cast<std::size_t>(k);
-            const float re = cv.fftReal[kIdx];
-            const float im = cv.fftImag[kIdx];
-            const float mag = std::hypot(re, im);
-            const float phase = std::atan2(im, re);
-
-            if (firstHop_)
-            {
-                cv.prevAnalysisPhase[kIdx] = phase;
-                cv.sumSynthesisPhase[kIdx] = phase;
-            }
-            else
-            {
-                const float expected = expectedDeltaFactor * static_cast<float>(k);
-                const float delta = wrapPhase(phase - cv.prevAnalysisPhase[kIdx] - expected);
-                const float trueFreqPerSample = (expected + delta) / std::max(1e-4f, static_cast<float>(analysisHop));
-                cv.prevAnalysisPhase[kIdx] = phase;
-                cv.sumSynthesisPhase[kIdx] = wrapPhase(cv.sumSynthesisPhase[kIdx] + trueFreqPerSample * static_cast<float>(kHopSize));
-                (void)hopScale;
-            }
-
-            const float synPhase = cv.sumSynthesisPhase[kIdx];
-            cv.fftReal[kIdx] = mag * std::cos(synPhase);
-            cv.fftImag[kIdx] = mag * std::sin(synPhase);
-        }
-
-        // Mirror conjugate symmetry for real-valued IFFT
-        for (int k = 1; k < kFftSize / 2; ++k)
-        {
-            const auto srcIdx = static_cast<std::size_t>(k);
-            const auto dstIdx = static_cast<std::size_t>(kFftSize - k);
-            cv.fftReal[dstIdx] = cv.fftReal[srcIdx];
-            cv.fftImag[dstIdx] = -cv.fftImag[srcIdx];
-        }
-
-        fftInPlace(cv.fftReal.data(), cv.fftImag.data(), true);
-
-        // Hann^2 4x overlap-add normalization: sum of w^2 every 256 samples = 1.5
-        constexpr float kOlaNorm = 1.0f / 1.5f;
-        for (int i = 0; i < kFftSize; ++i)
-        {
-            const auto idx = static_cast<std::size_t>(i);
-            cv.overlapAdd[idx] += cv.fftReal[idx] * window_[idx] * kOlaNorm;
-        }
-
-        // Emit kHopSize completed samples into circular output ring
-        for (int i = 0; i < kHopSize; ++i)
-        {
-            const auto rIdx = static_cast<std::size_t>((ringWritePos_ + static_cast<uint64_t>(i)) & (kOutputRingSize - 1));
-            cv.outRing[rIdx] = cv.overlapAdd[static_cast<std::size_t>(i)];
-        }
-
-        // Shift overlap-add buffer left by kHopSize
-        for (int i = 0; i < kFftSize - kHopSize; ++i)
-            cv.overlapAdd[static_cast<std::size_t>(i)] = cv.overlapAdd[static_cast<std::size_t>(i + kHopSize)];
-        for (int i = kFftSize - kHopSize; i < kFftSize; ++i)
-            cv.overlapAdd[static_cast<std::size_t>(i)] = 0.0f;
-    };
+    const double nextAnalysisPos = analysisPos_ + static_cast<double>(kInternalOutChunk) * playbackRate;
+    const int64_t startIdx = static_cast<int64_t>(std::floor(analysisPos_));
+    const int64_t endIdx = static_cast<int64_t>(std::floor(nextAnalysisPos));
+    const int inFrames = std::clamp(static_cast<int>(endIdx - startIdx), 0, kMaxInputChunk);
 
     const auto& srcL = sample.left;
     const auto& srcR = sample.right.empty() ? sample.left : sample.right;
-    processChannel(chL_, srcL);
-    processChannel(chR_, srcR);
 
-    firstHop_ = false;
-    analysisPos_ += analysisHop;
-    ringWritePos_ += static_cast<uint64_t>(kHopSize);
+    for (int i = 0; i < inFrames; ++i)
+    {
+        const double p = static_cast<double>(startIdx + i);
+        inBufL_[static_cast<std::size_t>(i)] = sampleAtLinear(srcL, p);
+        inBufR_[static_cast<std::size_t>(i)] = sampleAtLinear(srcR, p);
+    }
+
+    float* inPtrs[2] = {inBufL_.data(), inBufR_.data()};
+    float* outPtrs[2] = {outChunkL_.data(), outChunkR_.data()};
+    impl_->stretch.process(inPtrs, inFrames, outPtrs, kInternalOutChunk);
+
+    for (int i = 0; i < kInternalOutChunk; ++i)
+    {
+        const auto rIdx = static_cast<std::size_t>((ringWritePos_ + static_cast<uint64_t>(i)) & (kOutputRingSize - 1));
+        outRingL_[rIdx] = outChunkL_[static_cast<std::size_t>(i)];
+        outRingR_[rIdx] = outChunkR_[static_cast<std::size_t>(i)];
+    }
+
+    analysisPos_ = nextAnalysisPos;
+    ringWritePos_ += static_cast<uint64_t>(kInternalOutChunk);
 }
 
 void StftStretcher::primeFromSample(const SampleData& sample,
@@ -226,17 +109,30 @@ void StftStretcher::primeFromSample(const SampleData& sample,
                                     float pitchSemitones) noexcept
 {
     reset();
+    if (!impl_)
+        return;
+
     const double clampedStretch = std::clamp(stretchRatio, 0.25, 4.0);
-    const double pitchFactor = std::exp2(static_cast<double>(std::clamp(pitchSemitones, -24.0f, 24.0f)) / 12.0);
-    const double analysisHop = static_cast<double>(kHopSize) / (clampedStretch * pitchFactor);
+    const double playbackRate = 1.0 / clampedStretch;
+    const float clampedPitch = std::clamp(pitchSemitones, -24.0f, 24.0f);
+    impl_->stretch.setTransposeSemitones(clampedPitch);
 
-    // Pre-prime 5 hops starting 2 hops before startFrame so the center (index kFftSize/2)
-    // of hop 2 (analysisPos == startFrame) lands at ring index 2*kHopSize + kFftSize/2 (0 ms lag)
-    analysisPos_ = startFrame - 2.0 * analysisHop;
-    for (int h = 0; h < 5; ++h)
-        synthesizeOneHop(sample, analysisHop);
+    // Pre-roll from RAM starting (inputLatency + outputLatency * playbackRate) before startFrame
+    // so the very first emitted sample aligns with startFrame (0 ms effective clip latency).
+    const int outLat = std::max(0, impl_->stretch.outputLatency());
+    const int inLat = std::max(0, impl_->stretch.inputLatency());
+    analysisPos_ = startFrame;
 
-    ringReadPos_ = static_cast<double>(2 * kHopSize + kFftSize / 2);
+    // Synthesize and discard pipeline latency so frame 0 emits aligned full-amplitude audio.
+    int remainingDiscard = outLat + inLat + std::max(0, impl_->stretch.intervalSamples());
+    while (remainingDiscard > 0)
+    {
+        synthesizeOneChunk(sample, playbackRate);
+        const int skip = std::min(remainingDiscard, kInternalOutChunk);
+        ringReadPos_ += static_cast<uint64_t>(skip);
+        remainingDiscard -= skip;
+    }
+
     primed_ = true;
 }
 
@@ -250,38 +146,32 @@ bool StftStretcher::renderAdd(const SampleData& sample,
                               float* outR,
                               int numSamples) noexcept
 {
-    if (sample.numFrames <= 0 || outL == nullptr || outR == nullptr || numSamples <= 0)
+    if (!impl_ || sample.numFrames <= 0 || outL == nullptr || outR == nullptr || numSamples <= 0)
         return false;
 
     const double clampedStretch = std::clamp(stretchRatio, 0.25, 4.0);
-    const double pitchFactor = std::exp2(static_cast<double>(std::clamp(pitchSemitones, -24.0f, 24.0f)) / 12.0);
-    const double analysisHop = static_cast<double>(kHopSize) / (clampedStretch * pitchFactor);
+    const double playbackRate = 1.0 / clampedStretch;
+    const float clampedPitch = std::clamp(pitchSemitones, -24.0f, 24.0f);
+    impl_->stretch.setTransposeSemitones(clampedPitch);
 
     if (!primed_)
-        primeFromSample(sample, 0.0, clampedStretch, pitchSemitones);
+        primeFromSample(sample, 0.0, clampedStretch, clampedPitch);
 
     for (int i = 0; i < numSamples; ++i)
     {
-        while (ringReadPos_ + 2.0 >= static_cast<double>(ringWritePos_))
+        if (ringReadPos_ >= ringWritePos_)
         {
-            synthesizeOneHop(sample, analysisHop);
+            synthesizeOneChunk(sample, playbackRate);
         }
 
-        const uint64_t idx0 = static_cast<uint64_t>(ringReadPos_);
-        const float frac = static_cast<float>(ringReadPos_ - static_cast<double>(idx0));
-        const auto m0 = static_cast<std::size_t>(idx0 & (kOutputRingSize - 1));
-        const auto m1 = static_cast<std::size_t>((idx0 + 1) & (kOutputRingSize - 1));
-
-        const float sL = chL_.outRing[m0] + frac * (chL_.outRing[m1] - chL_.outRing[m0]);
-        const float sR = chR_.outRing[m0] + frac * (chR_.outRing[m1] - chR_.outRing[m0]);
-
-        outL[i] += sL * gainLinear * panL;
-        outR[i] += sR * gainLinear * panR;
-
-        ringReadPos_ += pitchFactor;
+        const auto rIdx = static_cast<std::size_t>(ringReadPos_ & (kOutputRingSize - 1));
+        outL[i] += outRingL_[rIdx] * gainLinear * panL;
+        outR[i] += outRingR_[rIdx] * gainLinear * panR;
+        ++ringReadPos_;
     }
 
-    return analysisPos_ < static_cast<double>(sample.numFrames + kFftSize);
+    const double tailFrames = static_cast<double>(impl_->stretch.inputLatency() + impl_->stretch.outputLatency());
+    return analysisPos_ < static_cast<double>(sample.numFrames) + tailFrames;
 }
 
 } // namespace leeos

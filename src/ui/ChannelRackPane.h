@@ -69,6 +69,7 @@ private:
 
     struct ChannelSnapshot
     {
+        ChannelKind kind = ChannelKind::Sampler;
         std::string name;
         std::string sampleFileStem;
         std::string instrumentPluginName;

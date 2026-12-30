@@ -76,6 +76,22 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(clap)
 
+FetchContent_Declare(
+    signalsmith_linear
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/linear.git
+    GIT_TAG 0.6.6
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(signalsmith_linear)
+
+FetchContent_Declare(
+    signalsmith_stretch
+    GIT_REPOSITORY https://github.com/Signalsmith-Audio/signalsmith-stretch.git
+    GIT_TAG 1.4.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(signalsmith_stretch)
+
 # Headless real-time audio engine static library (no juce_gui_basics)
 add_library(leeos_engine STATIC
     src/engine/Logger.cpp
@@ -111,6 +127,9 @@ add_library(leeos_engine STATIC
 target_include_directories(leeos_engine
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
+    PRIVATE
+        ${signalsmith_stretch_SOURCE_DIR}
+        ${signalsmith_linear_SOURCE_DIR}/include
 )
 
 target_link_libraries(leeos_engine

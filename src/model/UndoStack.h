@@ -41,6 +41,9 @@ struct ChannelSnapshot
     bool cutSelf = false;
     int targetInsert = kMasterNodeId;
     std::optional<PluginSnapshot> instrumentPlugin;
+    ChannelKind kind = ChannelKind::Sampler;
+    std::string linkedAudioSamplePath;
+    uint32_t linkedAudioClipId = 0;
 };
 
 struct MixerNodeSnapshot

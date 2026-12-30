@@ -6,7 +6,7 @@ keywords: [stretch, time-stretch, stft, pitch, pitch-shift, semitones, bpm lock,
 
 # Time-Stretch & Pitch-Shift
 
-Use **`:stretch`** to fit Audio clips on the Playlist to any tempo or key in real time with **0 ms read-ahead latency** (no clicks, no offline pre-render).
+Use **`:stretch`** to fit Audio clips on the Playlist to any tempo or key in real time using **Signalsmith Stretch** (`presetDefault`, multi-band phase-locked stereo coherence, crisp transient preservation) with **0 ms read-ahead latency** and zero RT heap allocations (no clicks, no offline pre-render).
 
 ## Quick Path
 

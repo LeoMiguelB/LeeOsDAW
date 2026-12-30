@@ -1,6 +1,6 @@
 # Playlist & Stretch
 
-Once you have a beat or melody you love, the **Multi-Pattern Bank**, **16-Track Song Playlist**, and **Real-Time STFT Stretch** engine let you arrange a full track—combining Pattern clips, time-stretched Audio clips, and Automation ramps without ever leaving the keyboard.
+Once you have a beat or melody you love, the **Multi-Pattern Bank**, **16-Track Song Playlist**, and **Signalsmith Stretch** real-time time-stretcher (MIT, multi-band phase-locked stereo coherence, crisp transient preservation, 0 ms read-ahead latency, zero RT heap allocations) let you arrange a full track—combining Pattern clips, time-stretched Audio clips, synced **`[AUDIO]` Channel Rack rows**, and Automation ramps without ever leaving the keyboard.
 
 ---
 

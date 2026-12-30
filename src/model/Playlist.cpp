@@ -599,7 +599,8 @@ float CompiledAutomationLane::evaluateAt(int64_t songTick) const noexcept
 std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
     const PlaylistModel& playlist,
     const std::vector<PatternData>& patterns,
-    int numActiveChannels)
+    int numActiveChannels,
+    double sampleRate)
 {
     auto plan = std::make_unique<CompiledPlaylistPlan>();
     plan->songLengthTicks = playlist.songEndTick();
@@ -685,13 +686,14 @@ std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
             rt.sample = clip.sample;
             rt.sourceOffsetSamples = std::max<int64_t>(0, clip.sourceOffsetSamples);
             rt.gainLinear = clipDbToLinear(clip.gainDb);
+            rt.pan = std::clamp(clip.pan, -1.0f, 1.0f);
             rt.targetInsert = std::clamp(clip.targetInsert, 0, kNumMixerInserts);
             rt.stretchEnabled = clip.stretchEnabled;
             rt.stretchRatio = std::clamp(clip.stretchRatio, 0.25f, 4.0f);
             rt.pitchSemitones = std::clamp(clip.pitchSemitones, -24.0f, 24.0f);
             rt.originalBpm = std::max(0.0, clip.originalBpm);
             if (rt.stretchEnabled)
-                rt.stretcher = std::make_unique<StftStretcher>();
+                rt.stretcher = std::make_unique<StftStretcher>(sampleRate);
             plan->audioClips.push_back(std::move(rt));
         }
         else if (clip.kind == PlaylistClipKind::Automation && !clip.autoPoints.empty())

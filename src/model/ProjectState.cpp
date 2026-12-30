@@ -178,11 +178,37 @@ void ProjectState::pushChannelParams(int ch)
     cmd.boolValue2 = model.solo;
     cmd.boolValue3 = model.cutSelf;
     engine_.commandQueue().tryPush(cmd);
+
+    if (model.kind == ChannelKind::AudioClip && !model.linkedAudioSamplePath.empty())
+    {
+        bool changed = false;
+        for (auto& clip : playlist_.clipsMutable())
+        {
+            if (clip.kind == PlaylistClipKind::Audio && clip.samplePath == model.linkedAudioSamplePath)
+            {
+                if (clip.targetInsert != model.targetInsert
+                    || clip.gainDb != model.gainDb
+                    || clip.pan != model.pan
+                    || clip.muted != model.mute)
+                {
+                    clip.targetInsert = model.targetInsert;
+                    clip.gainDb = model.gainDb;
+                    clip.pan = model.pan;
+                    clip.muted = model.mute;
+                    changed = true;
+                }
+            }
+        }
+        if (changed)
+            rebuildAndPushPlaylistPlan();
+    }
 }
 
 void ProjectState::pushChannelSteps(int ch)
 {
     if (ch < 0 || ch >= static_cast<int>(channels_.size()))
+        return;
+    if (channels_[static_cast<std::size_t>(ch)].kind == ChannelKind::AudioClip)
         return;
 
     AudioCommand cmd;
@@ -1327,6 +1353,46 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             clip.targetInsert = std::clamp(c.targetInsert, 0, kNumMixerInserts);
             clip.label = std::filesystem::path(c.samplePath).filename().string();
 
+            // FL-style synced [AUDIO] Channel Rack row (1 per unique audio source path)
+            int audioChIdx = -1;
+            for (int i = 0; i < static_cast<int>(channels_.size()); ++i)
+            {
+                if (channels_[static_cast<std::size_t>(i)].kind == ChannelKind::AudioClip
+                    && channels_[static_cast<std::size_t>(i)].linkedAudioSamplePath == c.samplePath)
+                {
+                    audioChIdx = i;
+                    break;
+                }
+            }
+            if (audioChIdx >= 0)
+            {
+                const auto& existingCh = channels_[static_cast<std::size_t>(audioChIdx)];
+                clip.targetInsert = existingCh.targetInsert;
+                clip.gainDb = existingCh.gainDb;
+                clip.pan = existingCh.pan;
+                clip.muted = existingCh.mute;
+            }
+            else if (channels_.size() < kMaxChannels)
+            {
+                ChannelModel audioCh;
+                audioCh.kind = ChannelKind::AudioClip;
+                audioCh.name = std::filesystem::path(c.samplePath).stem().string();
+                audioCh.samplePath = c.samplePath;
+                audioCh.linkedAudioSamplePath = c.samplePath;
+                audioCh.targetInsert = clip.targetInsert;
+                audioCh.gainDb = clip.gainDb;
+                audioCh.pan = clip.pan;
+                audioCh.mute = clip.muted;
+                audioChIdx = static_cast<int>(channels_.size());
+                channels_.push_back(std::move(audioCh));
+
+                AudioCommand acCount;
+                acCount.type = AudioCommandType::SetActiveChannelCount;
+                acCount.intValue = static_cast<int>(channels_.size());
+                engine_.commandQueue().tryPush(acCount);
+                rebuildAndPushPlan();
+            }
+
             const auto cachedIt = sampleCacheByPath_.find(c.samplePath);
             if (cachedIt != sampleCacheByPath_.end() && cachedIt->second != nullptr)
             {
@@ -1337,7 +1403,9 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 clip.waveformPeaks = info.waveformPeaks;
                 clip.hasWaveformPeaks = true;
                 clip.pendingDecode = false;
-                playlist_.addClip(std::move(clip));
+                const uint32_t clipId = playlist_.addClip(std::move(clip));
+                if (audioChIdx >= 0 && channels_[static_cast<std::size_t>(audioChIdx)].linkedAudioClipId == 0)
+                    channels_[static_cast<std::size_t>(audioChIdx)].linkedAudioClipId = clipId;
                 rebuildAndPushPlaylistPlan();
                 return;
             }
@@ -1345,6 +1413,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             clip.pendingDecode = true;
             clip.hasWaveformPeaks = false;
             const uint32_t clipId = playlist_.addClip(std::move(clip));
+            if (audioChIdx >= 0 && channels_[static_cast<std::size_t>(audioChIdx)].linkedAudioClipId == 0)
+                channels_[static_cast<std::size_t>(audioChIdx)].linkedAudioClipId = clipId;
             loader_.loadAudioClipAsync(clipId, c.samplePath);
             rebuildAndPushPlaylistPlan();
         },
@@ -1407,9 +1477,21 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             }
             clip->targetInsert = std::clamp(c.targetInsert, kMasterNodeId, kNumMixerInserts);
-            const std::string dest = (clip->targetInsert == kMasterNodeId)
+            const std::string srcPath = clip->samplePath;
+            const int newInsert = clip->targetInsert;
+            for (auto& ch : channels_)
+            {
+                if (ch.kind == ChannelKind::AudioClip && ch.linkedAudioSamplePath == srcPath)
+                    ch.targetInsert = newInsert;
+            }
+            for (auto& sib : playlist_.clipsMutable())
+            {
+                if (sib.kind == PlaylistClipKind::Audio && sib.samplePath == srcPath)
+                    sib.targetInsert = newInsert;
+            }
+            const std::string dest = (newInsert == kMasterNodeId)
                 ? "Master"
-                : ("INS " + std::to_string(clip->targetInsert));
+                : ("INS " + std::to_string(newInsert));
             lastStatusMessage_ = "Routed clip #" + std::to_string(clip->id) + " -> " + dest;
             rebuildAndPushPlaylistPlan();
         },
@@ -1427,8 +1509,20 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             }
             clip->gainDb = std::clamp(c.gainDb, -60.0f, 12.0f);
+            const std::string srcPath = clip->samplePath;
+            const float newGain = clip->gainDb;
+            for (auto& ch : channels_)
+            {
+                if (ch.kind == ChannelKind::AudioClip && ch.linkedAudioSamplePath == srcPath)
+                    ch.gainDb = newGain;
+            }
+            for (auto& sib : playlist_.clipsMutable())
+            {
+                if (sib.kind == PlaylistClipKind::Audio && sib.samplePath == srcPath)
+                    sib.gainDb = newGain;
+            }
             char buf[64];
-            std::snprintf(buf, sizeof(buf), "Clip #%u gain: %.1f dB", clip->id, clip->gainDb);
+            std::snprintf(buf, sizeof(buf), "Clip #%u gain: %.1f dB", clip->id, newGain);
             lastStatusMessage_ = buf;
             rebuildAndPushPlaylistPlan();
         },
@@ -2892,7 +2986,7 @@ void ProjectState::rebuildAndPushNoteSchedule()
 void ProjectState::rebuildAndPushPlaylistPlan()
 {
     syncActivePatternFromChannels();
-    auto plan = compilePlaylistPlan(playlist_, patterns_, channelCount());
+    auto plan = compilePlaylistPlan(playlist_, patterns_, channelCount(), engine_.sampleRate());
     CompiledPlaylistPlan* rawPtr = plan.get();
     livePlaylistPlans_.push_back(std::move(plan));
 
@@ -3117,15 +3211,16 @@ void ProjectState::pushAllChannelsToEngine()
 
 bool ProjectState::deleteChannel(int ch)
 {
-    if (channels_.size() <= 1)
-    {
-        lastError_ = "Cannot delete the last remaining channel";
-        lastStatusMessage_ = lastError_;
-        return false;
-    }
     if (ch < 0 || ch >= static_cast<int>(channels_.size()))
     {
         lastError_ = "Channel index out of range";
+        lastStatusMessage_ = lastError_;
+        return false;
+    }
+    const bool isAudioClipCh = (channels_[static_cast<std::size_t>(ch)].kind == ChannelKind::AudioClip);
+    if (!isAudioClipCh && channels_.size() <= 1)
+    {
+        lastError_ = "Cannot delete the last remaining channel";
         lastStatusMessage_ = lastError_;
         return false;
     }
@@ -3134,6 +3229,9 @@ bool ProjectState::deleteChannel(int ch)
     syncActivePatternFromChannels();
 
     const std::string removedName = channels_[static_cast<std::size_t>(ch)].name;
+    const std::string removedAudioPath = isAudioClipCh
+        ? channels_[static_cast<std::size_t>(ch)].linkedAudioSamplePath
+        : std::string{};
     channels_.erase(channels_.begin() + ch);
 
     for (auto& pat : patterns_)
@@ -3149,8 +3247,12 @@ bool ProjectState::deleteChannel(int ch)
     }
 
     auto& clips = playlist_.clipsMutable();
-    std::erase_if(clips, [ch](const PlaylistClip& cl) {
-        return cl.kind == PlaylistClipKind::Automation && cl.autoTargetIsChannel && cl.autoTargetNodeId == ch;
+    std::erase_if(clips, [ch, isAudioClipCh, &removedAudioPath](const PlaylistClip& cl) {
+        if (cl.kind == PlaylistClipKind::Automation && cl.autoTargetIsChannel && cl.autoTargetNodeId == ch)
+            return true;
+        if (isAudioClipCh && cl.kind == PlaylistClipKind::Audio && !removedAudioPath.empty() && cl.samplePath == removedAudioPath)
+            return true;
+        return false;
     });
     for (auto& cl : clips)
     {
@@ -3496,6 +3598,9 @@ ProjectSnapshot ProjectState::captureSnapshot() const
         cs.solo = ch.solo;
         cs.cutSelf = ch.cutSelf;
         cs.targetInsert = ch.targetInsert;
+        cs.kind = ch.kind;
+        cs.linkedAudioSamplePath = ch.linkedAudioSamplePath;
+        cs.linkedAudioClipId = ch.linkedAudioClipId;
         if (ch.instrumentPlugin != nullptr)
         {
             PluginSnapshot ps;
@@ -3593,6 +3698,9 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         cm.pitchSemitones = cs.pitchSemitones;
         cm.mute = cs.mute;
         cm.solo = cs.solo;
+        cm.kind = cs.kind;
+        cm.linkedAudioSamplePath = cs.linkedAudioSamplePath;
+        cm.linkedAudioClipId = cs.linkedAudioClipId;
         cm.cutSelf = cs.cutSelf;
         cm.targetInsert = cs.targetInsert;
 

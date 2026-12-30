@@ -130,6 +130,7 @@ struct PlaylistClip
     const SampleData* sample = nullptr;
     int64_t sourceOffsetSamples = 0;
     float gainDb = 0.0f;
+    float pan = 0.0f;
     int targetInsert = kMasterNodeId;
     bool stretchEnabled = false;
     float stretchRatio = 1.0f;
@@ -200,6 +201,7 @@ struct CompiledAudioClipRuntime
     const SampleData* sample = nullptr;
     int64_t sourceOffsetSamples = 0;
     float gainLinear = 1.0f;
+    float pan = 0.0f;
     int targetInsert = kMasterNodeId;
     bool stretchEnabled = false;
     float stretchRatio = 1.0f;
@@ -237,6 +239,7 @@ struct CompiledPlaylistPlan
 std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
     const PlaylistModel& playlist,
     const std::vector<PatternData>& patterns,
-    int numActiveChannels);
+    int numActiveChannels,
+    double sampleRate = 48000.0);
 
 } // namespace leeos
