@@ -528,13 +528,13 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
                 const int strip = selectedStrip_;
                 const auto target = targetForStrip(strip);
                 juce::PopupMenu menu;
-                menu.addItem(6, "Add FX Plugin...");
+                menu.addItem(6, "Add FX Plugin... (a)");
                 menu.addSeparator();
-                menu.addItem(1, "Open GUI");
-                menu.addItem(2, "Toggle Bypass");
-                menu.addItem(3, "Move Up");
-                menu.addItem(4, "Move Down");
-                menu.addItem(5, "Remove");
+                menu.addItem(1, "Open GUI (go)");
+                menu.addItem(2, "Toggle Bypass (b)");
+                menu.addItem(3, "Move Up (K)");
+                menu.addItem(4, "Move Down (J)");
+                menu.addItem(5, "Remove (x)");
                 menu.showMenuAsync(juce::PopupMenu::Options(), [dispatch = dispatchCommand_, target, slot](int result)
                 {
                     if (!dispatch)

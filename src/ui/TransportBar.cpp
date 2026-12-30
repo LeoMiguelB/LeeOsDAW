@@ -311,9 +311,9 @@ void TransportBar::showPatternMenu()
     constexpr int kJumpBaseId = 100;
 
     menu.addItem(kNewPatternId, "New Pattern (gn)");
-    menu.addItem(kClonePatternId, "Clone Pattern");
-    menu.addItem(kRenamePatternId, "Rename Pattern...");
-    menu.addItem(kDeletePatternId, "Delete Pattern", livePatternCount_ > 1);
+    menu.addItem(kClonePatternId, "Clone Pattern (:patclone)");
+    menu.addItem(kRenamePatternId, "Rename Pattern... (:patrename)");
+    menu.addItem(kDeletePatternId, "Delete Pattern (:patdel)", livePatternCount_ > 1);
     menu.addSeparator();
 
     for (const auto& entry : livePatterns_)

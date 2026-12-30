@@ -1429,13 +1429,19 @@ TEST_CASE("FX/Instrument picker, window-aware transport, Playlist INSERT, and sp
         REQUIRE(img.isValid());
     };
 
-    // 1. Speed multiplier cycling (f: 1x -> 4x -> 8x -> 1x) + Statusline display + momentary Alt+l
+    // 1. Speed multiplier cycling (f: 1x -> 4x -> 8x -> 12x -> 24x -> 1x) + Statusline display + momentary Alt+l
     REQUIRE(workspace.router().speedMultiplier() == 1);
     workspace.handleKeyInput(leeos::KeyInput{'f'});
     REQUIRE(workspace.router().speedMultiplier() == 4);
     paintCheck();
     workspace.handleKeyInput(leeos::KeyInput{'f'});
     REQUIRE(workspace.router().speedMultiplier() == 8);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'f'});
+    REQUIRE(workspace.router().speedMultiplier() == 12);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'f'});
+    REQUIRE(workspace.router().speedMultiplier() == 24);
     paintCheck();
     workspace.handleKeyInput(leeos::KeyInput{'f'});
     REQUIRE(workspace.router().speedMultiplier() == 1);

@@ -242,6 +242,61 @@ TEST_CASE("FuzzyPaletteModel incremental typing, selection navigation, and empty
     }
 }
 
+TEST_CASE("FuzzyPaletteModel Selector tabs, shortcutHint, scroll auto-follow, and half-page navigation", "[fuzzy]")
+{
+    FuzzyPaletteModel model;
+    model.setTabFilterEnabled(true);
+    model.setContextTitle("Command & Plugin Selector");
+    model.setEmptyHint("No plugins found — run :paths or :scan! to add plugin folders");
+    model.setVisibleRows(4);
+
+    std::vector<FuzzyEntry> entries;
+    for (int i = 0; i < 6; ++i)
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "act" + std::to_string(i), "Action " + std::to_string(i), "Cat", "p", "g" + std::to_string(i)});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Plugin, "fx1", "MyReverb", "CLAP · Effect", "fx:fx1", "CLAP", 0, -1, false});
+    entries.push_back(FuzzyEntry{FuzzyEntryKind::Plugin, "inst1", "MySynth", "VST3 · Instrument", "inst:inst1", "VST3", 0, -1, true});
+    model.setEntries(std::move(entries));
+
+    REQUIRE(model.matches().size() == 8);
+    REQUIRE(model.scrollOffset() == 0);
+
+    // Move past visibleRows (4) -> scrollOffset follows selectedIndex
+    model.moveSelection(5);
+    REQUIRE(model.selectedIndex() == 5);
+    REQUIRE(model.scrollOffset() == 2);
+
+    // Half-page up/down
+    model.pageSelection(-1);
+    REQUIRE(model.selectedIndex() == 3);
+    model.pageSelection(1);
+    REQUIRE(model.selectedIndex() == 5);
+
+    // Tab cycling: All -> Effects -> Instruments -> Actions -> All
+    REQUIRE(model.activeTab() == SelectorTab::All);
+    model.cycleTab(1);
+    REQUIRE(model.activeTab() == SelectorTab::Effects);
+    REQUIRE(model.matches().size() == 1);
+    REQUIRE(model.selectedEntry()->label == "MyReverb");
+
+    model.cycleTab(1);
+    REQUIRE(model.activeTab() == SelectorTab::Instruments);
+    REQUIRE(model.matches().size() == 1);
+    REQUIRE(model.selectedEntry()->label == "MySynth");
+
+    model.cycleTab(1);
+    REQUIRE(model.activeTab() == SelectorTab::Actions);
+    REQUIRE(model.matches().size() == 6);
+
+    model.cycleTab(1);
+    REQUIRE(model.activeTab() == SelectorTab::All);
+    REQUIRE(model.matches().size() == 8);
+
+    // Shortcut hint matching
+    model.setQuery("VST3");
+    REQUIRE(model.matches().size() == 1);
+    REQUIRE(model.selectedEntry()->label == "MySynth");
+}
+
 TEST_CASE("FuzzyMatcher scoreWithPositions and scoreMultiToken return accurate highlights", "[fuzzy]")
 {
     auto detail = FuzzyMatcher::scoreWithPositions("snr", "Snare_Tight_03.wav");

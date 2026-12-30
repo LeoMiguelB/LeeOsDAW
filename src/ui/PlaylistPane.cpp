@@ -491,9 +491,9 @@ void PlaylistPane::showAudioClipMenu(const PlaylistClip& clip)
     gainMenu.addItem(206, "-12 dB");
 
     juce::PopupMenu menu;
-    menu.addSubMenu("Route to", routeMenu);
-    menu.addSubMenu("Gain", gainMenu);
-    menu.addItem(301, clip.stretchEnabled ? "Disable Stretch" : "Enable Stretch");
+    menu.addSubMenu("Route to (:cliproute)", routeMenu);
+    menu.addSubMenu("Gain (:clipgain)", gainMenu);
+    menu.addItem(301, clip.stretchEnabled ? "Disable Stretch (T)" : "Enable Stretch (T)");
     menu.addItem(302, clip.muted ? "Unmute Clip" : "Mute Clip");
     menu.addItem(303, "Delete Clip");
 

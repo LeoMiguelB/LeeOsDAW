@@ -95,7 +95,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 
 - **Zoom**: `zi`/`zo`/`z0`/`zf`/`zz` (pending `z` shows in statusline `showcmd`) or `Ctrl-=`/`Ctrl--`/`Ctrl-0` on Playlist and Piano Roll.
 - **Coarse jumps**: `H`/`L` jump `±1 bar` (Playlist), `±1 beat` (Piano Roll), `±16 steps` (Channel Rack); `Ctrl-d`/`Ctrl-u` jump `±1 octave` (Piano Roll), half-page (Browser, Channel Rack, Sample Picker), or `±6 dB` (Mixer).
-- **Smooth speed multiplier**: press `f` in `NORMAL`/`VISUAL`/`GRAB` to cycle `1x` -> `4x` -> `8x` (shows `SPD 4x` / `SPD 8x` in Statusline), or hold `Alt+h/j/k/l` for momentary `4x` precision scaling (Playlist/PR `h`/`l`, Mixer `j`/`k`, `PlaylistGrab` moves).
+- **Smooth speed multiplier**: press `f` in `NORMAL`/`VISUAL`/`GRAB` to cycle `1x` -> `4x` -> `8x` -> `12x` -> `24x` -> `1x` (shows `SPD 4x` / `SPD 8x` / `SPD 12x` / `SPD 24x` in Statusline), or hold `Alt+h/j/k/l` for momentary `>= 4x` precision scaling (Playlist/PR `h`/`l`, Mixer `j`/`k`, `PlaylistGrab` moves).
+- **Selector Window (`/`, `a`)**: use `Tab` to cycle filter tabs (`All` / `Effects` / `Instruments` / `Actions`), `Ctrl-j`/`Ctrl-k`/`Ctrl-n`/`Ctrl-p`/`Up`/`Down` to move, `Ctrl-d`/`Ctrl-u` or mouse wheel to scroll, and read right-aligned shortcut/format pills plus inline keybind hints in Mixer, Channel Rack, Transport Bar, and Playlist context menus.
 - **Window-aware playback**: starting playback from stopped automatically enters `SONG` mode when focused on Playlist and `PAT` mode on Channel Rack / Piano Roll (preserving playhead position after `S` slice).
 - **Visual `g`-prefix**: `gs` cycles grid snap and `gg` jumps to top while staying in Visual mode.
 - **Snap re-snapping**: changing snap via `gs` or `:snap` to any non-`none` division snaps the active cursor to the nearest grid line; switching to `none` keeps the exact tick.

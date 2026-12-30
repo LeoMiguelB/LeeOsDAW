@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <unordered_set>
 
 namespace leeos
 {
@@ -290,23 +291,64 @@ int PluginCatalog::scanDirectory(const std::filesystem::path& dir)
 
     Logger::instance().logInfo("plugin", "Scanning directory: " + dir.string());
     int addedOrKept = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
+
+    std::unordered_set<std::string> visitedDirs;
+    const auto canonRoot = std::filesystem::canonical(dir, ec);
+    if (!ec)
+        visitedDirs.insert(canonRoot.string());
+    ec.clear();
+
+    const auto opts = std::filesystem::directory_options::skip_permission_denied
+                    | std::filesystem::directory_options::follow_directory_symlink;
+    std::filesystem::recursive_directory_iterator it(dir, opts, ec);
+    const std::filesystem::recursive_directory_iterator end;
+    if (ec)
+        return 0;
+
+    for (; it != end; it.increment(ec))
     {
         if (ec)
-            break;
-
-        const auto fmtOpt = formatFromPath(entry.path());
-        if (!fmtOpt.has_value())
+        {
+            ec.clear();
             continue;
+        }
 
-        const std::string pathStr = entry.path().string();
-        if (isBlacklisted(pathStr))
+        const auto& entryPath = it->path();
+        const std::string filename = entryPath.filename().string();
+        if (!filename.empty() && filename.front() == '.')
+        {
+            std::error_code dirEc;
+            if (it->is_directory(dirEc) && !dirEc)
+                it.disable_recursion_pending();
             continue;
+        }
 
-        const auto res = probeSingle(pathStr, *fmtOpt);
-        if (res.ok)
-            addedOrKept += static_cast<int>(res.plugins.size());
+        const auto fmtOpt = formatFromPath(entryPath);
+        if (fmtOpt.has_value())
+        {
+            std::error_code dirEc;
+            if (it->is_directory(dirEc) && !dirEc)
+                it.disable_recursion_pending();
+
+            const std::string pathStr = entryPath.string();
+            if (!isBlacklisted(pathStr))
+            {
+                const auto res = probeSingle(pathStr, *fmtOpt);
+                if (res.ok)
+                    addedOrKept += static_cast<int>(res.plugins.size());
+            }
+            continue;
+        }
+
+        std::error_code dirEc;
+        if (it->is_directory(dirEc) && !dirEc)
+        {
+            const auto canonEntry = std::filesystem::canonical(entryPath, dirEc);
+            if (dirEc || !visitedDirs.insert(canonEntry.string()).second)
+                it.disable_recursion_pending();
+        }
     }
+
     Logger::instance().logInfo("plugin", "Finished scanning " + dir.string() + ": " + std::to_string(addedOrKept) + " plugins");
     return addedOrKept;
 }

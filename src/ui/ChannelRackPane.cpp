@@ -660,20 +660,20 @@ void ChannelRackPane::showChannelContextMenu(int ch)
 
     const int count = static_cast<int>(channels_.size());
     juce::PopupMenu menu;
-    menu.addItem(kOpenPianoRollId, "Open Piano Roll");
+    menu.addItem(kOpenPianoRollId, "Open Piano Roll (gp)");
     menu.addItem(kLoadSampleId, "Load Sample (gf)");
-    menu.addItem(99, "Load Instrument Plugin...");
+    menu.addItem(99, "Load Instrument Plugin... (a)");
     menu.addSeparator();
-    menu.addItem(kFill2Id, "Fill each 2 steps");
-    menu.addItem(kFill4Id, "Fill each 4 steps");
-    menu.addItem(kFill8Id, "Fill each 8 steps");
+    menu.addItem(kFill2Id, "Fill each 2 steps (F)");
+    menu.addItem(kFill4Id, "Fill each 4 steps (4F)");
+    menu.addItem(kFill8Id, "Fill each 8 steps (:fill 8)");
     menu.addItem(kClearStepsId, "Clear Steps");
     menu.addSeparator();
-    menu.addItem(kRenameId, "Rename...");
-    menu.addItem(kCloneId, "Clone Channel", count < kMaxChannels);
+    menu.addItem(kRenameId, "Rename... (R)");
+    menu.addItem(kCloneId, "Clone Channel (:clonech)", count < kMaxChannels);
     menu.addItem(kMoveUpId, "Move Up", ch > 0);
     menu.addItem(kMoveDownId, "Move Down", ch < count - 1);
-    menu.addItem(kDeleteId, "Delete Channel", count > 1);
+    menu.addItem(kDeleteId, "Delete Channel (:delch)", count > 1);
 
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
         [dispatch = dispatchCommand_, onRename = onRequestRename_, ch](int result)

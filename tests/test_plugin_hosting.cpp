@@ -274,3 +274,69 @@ TEST_CASE("Host smoke: DecentSampler VST3 loads, runs RunLoop, processes audio, 
     SKIP("LEEOS_PLUGIN_HOST_EXECUTABLE not defined");
 #endif
 }
+
+TEST_CASE("PluginCatalog::scanDirectory traverses recursively, prunes bundles, guards symlink cycles, and skips hidden subdirs", "[plugins][scanner]")
+{
+    const auto tempRoot = std::filesystem::temp_directory_path() / "leeos_test_recursive_scan";
+    std::error_code ec;
+    std::filesystem::remove_all(tempRoot, ec);
+
+    // Hidden scan root (e.g. ~/.vst3 style) must still be traversed.
+    const auto hiddenRoot = tempRoot / ".vst3";
+    const auto nestedClap = hiddenRoot / "EssentialSounds" / "CLAP" / "NestedSynth.clap";
+    const auto nestedVst3Bundle = hiddenRoot / "EssentialSounds" / "VST3" / "NestedComp.vst3";
+    const auto nestedVst3Inner = nestedVst3Bundle / "Contents" / "x86_64-linux" / "NestedComp.so";
+    const auto nestedLv2Bundle = hiddenRoot / "EssentialSounds" / "LV2" / "NestedEq.lv2";
+    const auto nestedLv2Inner = nestedLv2Bundle / "NestedEq.so";
+    const auto hiddenSubdirPlugin = hiddenRoot / ".cache" / "Ignored.clap";
+
+    std::filesystem::create_directories(nestedClap.parent_path());
+    std::filesystem::create_directories(nestedVst3Inner.parent_path());
+    std::filesystem::create_directories(nestedLv2Inner.parent_path());
+    std::filesystem::create_directories(hiddenSubdirPlugin.parent_path());
+
+    auto touch = [](const std::filesystem::path& p) {
+        std::ofstream ofs(p);
+        ofs << "dummy";
+    };
+    touch(nestedClap);
+    touch(nestedVst3Inner);
+    touch(nestedLv2Inner);
+    touch(hiddenSubdirPlugin);
+
+    // Symlink cycle back to hiddenRoot
+    std::filesystem::create_directory_symlink(hiddenRoot, hiddenRoot / "loop_back", ec);
+
+    auto mock = std::make_unique<MockPluginScanner>();
+    auto* mockPtr = mock.get();
+
+    auto registerMock = [&](const std::filesystem::path& p, const std::string& id, PluginFormat fmt, bool isInst) {
+        ScanProbeResult r;
+        r.ok = true;
+        PluginDescriptor d;
+        d.id = id;
+        d.name = id;
+        d.path = p.string();
+        d.format = fmt;
+        d.isInstrument = isInst;
+        r.plugins.push_back(d);
+        mockPtr->setProbeResult(p.string(), r);
+    };
+
+    registerMock(nestedClap, "NestedSynth", PluginFormat::Clap, true);
+    registerMock(nestedVst3Bundle, "NestedComp", PluginFormat::Vst3, false);
+    registerMock(nestedLv2Bundle, "NestedEq", PluginFormat::Lv2, false);
+    registerMock(hiddenSubdirPlugin, "Ignored", PluginFormat::Clap, true);
+
+    PluginCatalog catalog(tempRoot / "cache.json", tempRoot / "blacklist.json", std::move(mock));
+    const int found = catalog.scanDirectory(hiddenRoot);
+
+    REQUIRE(found == 3);
+    REQUIRE(mockPtr->probeCallCount() == 3);
+    REQUIRE(catalog.findByQuery("NestedSynth").has_value());
+    REQUIRE(catalog.findByQuery("NestedComp").has_value());
+    REQUIRE(catalog.findByQuery("NestedEq").has_value());
+    REQUIRE_FALSE(catalog.findByQuery("Ignored").has_value());
+
+    std::filesystem::remove_all(tempRoot, ec);
+}

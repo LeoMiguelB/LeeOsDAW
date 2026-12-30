@@ -199,6 +199,7 @@ private:
     void applyWordMotion(char key, int count, const GridContext& ctx);
     int consumeCountOrDefault(int def = 1) noexcept;
     void clearPendingCount() noexcept;
+    void cycleSpeedMultiplier() noexcept;
     CommandTarget currentTarget() const noexcept;
     void cycleFocusPane(char dirKey, const GridContext& ctx) noexcept;
 

@@ -91,9 +91,11 @@ flowchart LR
 
 ---
 
-## 2. The `/` Fuzzy Palette (`PALETTE` Mode)
+## 2. The `/` Selector Window (Fuzzy Palette, `PALETTE` Mode)
 
-Press **`/`** from `NORMAL` mode to open the **Fuzzy Palette**—a fast, subsequence-ranked command and asset launcher.
+Press **`/`** from `NORMAL` mode (or **`a`** in Mixer/Channel Rack) to open the **Selector Window**—a keyboard-centric, subsequence-ranked launcher with a context title header, `Tab` filter tabs (`All`, `Effects`, `Instruments`, `Actions`), scrollable viewport (`Ctrl-j`/`Ctrl-k`/`Ctrl-d`/`Ctrl-u`/mouse wheel), right-aligned shortcut/format pills, footer keybind legend, and actionable empty-plugin guidance (`"No plugins found — run :paths or :scan! to add plugin folders"`).
+
+> **Recursive Plugin Scanning (`:scan` / `:scan!`):** `PluginCatalog::scanDirectory()` recursively traverses nested vendor/category subdirectories while pruning `.vst3`/`.lv2` bundles (probing each bundle once without descending into `Contents/`), guarding against symlink directory cycles, and skipping hidden dot-subdirectories while still permitting hidden scan roots (`~/.vst3`, `~/.clap`, `~/.lv2`).
 
 The palette indexes **four unified categories** at once:
 1. **Actions:** Transport, panes, undo/redo, and common workflow commands.

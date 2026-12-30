@@ -38,7 +38,8 @@ Or pass a custom folder: `:scan /opt/my-plugins/clap`.
 
 ### 2. Insert an instrument or FX plugin
 There is no single-key shortcut that directly inserts a plugin—use either **`/`** or an Ex command:
-- **Fastest (Fuzzy Palette):** Press **`/`** in `NORMAL` mode, type part of the plugin name (e.g., `decent` or `comp`), and press **`Enter`**.
+- **Fastest (Selector Window / Fuzzy Palette):** Press **`/`** in `NORMAL` mode (or **`a`** in Mixer/Channel Rack), use `Tab` to switch between `All`/`Effects`/`Instruments`/`Actions`, scroll with `Ctrl-j`/`Ctrl-k`/`Ctrl-d`/`Ctrl-u`, type part of the plugin name (e.g., `decent` or `comp`), and press **`Enter`**.
+- **Recursive Scanning:** `:scan` / `:scan!` recursively discovers `.clap`, `.vst3`, and `.lv2` plugins across nested vendor/category subdirectories while pruning `.vst3`/`.lv2` bundle internals, guarding against symlink cycles, and skipping hidden dot-subdirectories (while still scanning hidden roots like `~/.vst3`, `~/.clap`, `~/.lv2`).
 - **Instrument on a channel:**
   ```text
   :add "Decent Sampler"

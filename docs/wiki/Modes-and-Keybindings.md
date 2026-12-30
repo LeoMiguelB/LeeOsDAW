@@ -239,7 +239,14 @@ Press `:` from `NORMAL` mode to type an Ex command in the statusline:
 
 See every command in **[Ex Commands Reference](Ex-Commands-Reference.md)**.
 
-### `PALETTE` Mode (Fuzzy Search Overlay)
+### `PALETTE` Mode (Keyboard-Centric Selector Window)
+Opened by pressing **`/`** (general mode) or **`a`** (Mixer FX / Channel Rack Instrument picker):
+- Context title header shows the active target (`Command & Plugin Selector`, `Select FX Plugin -> Insert N`, or `Select Instrument -> Ch N`).
+- **`Tab` / `Shift+Tab`:** Cycle filter tabs (`All` -> `Effects` -> `Instruments` -> `Actions`) when opened in general mode.
+- **`Ctrl-j` / `Ctrl-k` / `Ctrl-n` / `Ctrl-p` / `Up` / `Down`:** Move selection by one row.
+- **`Ctrl-d` / `Ctrl-u`:** Scroll by half a page (mouse wheel also scrolls).
+- Right-aligned shortcut/format pills (`[Space]`, `[ga]`, `[CLAP]`, `[VST3]`, `[LV2]`) and a footer keybind legend are shown on every screen.
+- When no plugins exist in Effects-only or Instruments-only mode, displays `"No plugins found — run :paths or :scan! to add plugin folders"`.
 Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and Samples:
 - **Printable keys:** Filter matches in real time
 - **`Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert`:** Paste clipboard text into the query

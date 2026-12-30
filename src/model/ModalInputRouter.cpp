@@ -847,12 +847,19 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
     const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
 
-    // Cycle persistent movement speed multiplier: 1x -> 4x -> 8x -> 1x
+    // Cycle persistent movement speed multiplier: 1x -> 4x -> 8x -> 12x -> 24x -> 1x
     if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
     {
         clearPendingCount();
-        speedMultiplier_ = (speedMultiplier_ == 1) ? 4 : (speedMultiplier_ == 4 ? 8 : 1);
-        lastStatusMessage_ = "Speed: " + std::to_string(speedMultiplier_) + "x";
+        cycleSpeedMultiplier();
+        return cmds;
+    }
+
+    // Cycle persistent movement speed multiplier: 1x -> 4x -> 8x -> 12x -> 24x -> 1x
+    if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
+    {
+        clearPendingCount();
+        cycleSpeedMultiplier();
         return cmds;
     }
 
@@ -1920,6 +1927,14 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
     const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
 
+    // Cycle persistent movement speed multiplier: 1x -> 4x -> 8x -> 12x -> 24x -> 1x
+    if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
+    {
+        clearPendingCount();
+        cycleSpeedMultiplier();
+        return cmds;
+    }
+
     if (!key.ctrl && ((key.ch == '0' && pendingCount_ == 0) || key.ch == '^'))
     {
         clearPendingCount();
@@ -2009,10 +2024,11 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
         if (key.ch == 'h' || key.ch == 'l' || key.ch == 'j' || key.ch == 'k')
         {
             const int count = consumeCountOrDefault(1);
-            if (key.ch == 'h') cursor_.playlistTick -= static_cast<int64_t>(count) * plSnap;
-            if (key.ch == 'l') cursor_.playlistTick += static_cast<int64_t>(count) * plSnap;
-            if (key.ch == 'j') cursor_.playlistTrack += count;
-            if (key.ch == 'k') cursor_.playlistTrack -= count;
+            const int spd = effectiveSpeedMultiplier(key);
+            if (key.ch == 'h') cursor_.playlistTick -= static_cast<int64_t>(count) * spd * plSnap;
+            if (key.ch == 'l') cursor_.playlistTick += static_cast<int64_t>(count) * spd * plSnap;
+            if (key.ch == 'j') cursor_.playlistTrack += count * spd;
+            if (key.ch == 'k') cursor_.playlistTrack -= count * spd;
             clampCursor(ctx);
             visual_.endPlaylistTrack = cursor_.playlistTrack;
             visual_.endPlaylistTick = cursor_.playlistTick;
@@ -2409,14 +2425,26 @@ std::vector<ProjectCommand> ModalInputRouter::handleSamplePicker(const KeyInput&
     return cmds;
 }
 
+void ModalInputRouter::cycleSpeedMultiplier() noexcept
+{
+    switch (speedMultiplier_)
+    {
+        case 1:  speedMultiplier_ = 4;  break;
+        case 4:  speedMultiplier_ = 8;  break;
+        case 8:  speedMultiplier_ = 12; break;
+        case 12: speedMultiplier_ = 24; break;
+        default: speedMultiplier_ = 1;  break;
+    }
+    lastStatusMessage_ = "Speed: " + std::to_string(speedMultiplier_) + "x";
+}
+
 std::vector<ProjectCommand> ModalInputRouter::handlePlaylistGrab(const KeyInput& key, const GridContext& ctx)
 {
     std::vector<ProjectCommand> cmds;
     if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
     {
         clearPendingCount();
-        speedMultiplier_ = (speedMultiplier_ == 1) ? 4 : (speedMultiplier_ == 4 ? 8 : 1);
-        lastStatusMessage_ = "Speed: " + std::to_string(speedMultiplier_) + "x";
+        cycleSpeedMultiplier();
         return cmds;
     }
     const int64_t plSnap = std::max<int64_t>(kNoneSnapMicroStepTicks, ctx.playlistSnapTicks) * effectiveSpeedMultiplier(key);

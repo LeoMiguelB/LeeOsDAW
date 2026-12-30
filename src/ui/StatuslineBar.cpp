@@ -87,7 +87,7 @@ void StatuslineBar::paint(juce::Graphics& g)
 
     if (speedMultiplier_ > 1)
     {
-        const juce::Rectangle<int> spdRect(x, 4, 58, getHeight() - 8);
+        const juce::Rectangle<int> spdRect(x, 4, 66, getHeight() - 8);
         g.setColour(theme::kModeVisual.withAlpha(0.28f));
         g.fillRoundedRectangle(spdRect.toFloat(), 3.0f);
         g.setColour(theme::kModeVisual);

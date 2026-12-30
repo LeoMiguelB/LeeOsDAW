@@ -429,6 +429,7 @@ void FuzzyPaletteModel::moveSelection(int delta) noexcept
     if (count <= 0)
     {
         selectedIndex_ = 0;
+        scrollOffset_ = 0;
         return;
     }
 
@@ -436,6 +437,107 @@ void FuzzyPaletteModel::moveSelection(int delta) noexcept
     if (next < 0)
         next += count;
     selectedIndex_ = next;
+    ensureSelectionVisible();
+}
+
+void FuzzyPaletteModel::pageSelection(int direction) noexcept
+{
+    const int count = static_cast<int>(matches_.size());
+    if (count <= 0)
+    {
+        selectedIndex_ = 0;
+        scrollOffset_ = 0;
+        return;
+    }
+    const int step = std::max(1, visibleRows_ / 2);
+    const int delta = (direction >= 0) ? step : -step;
+    selectedIndex_ = std::clamp(selectedIndex_ + delta, 0, count - 1);
+    ensureSelectionVisible();
+}
+
+void FuzzyPaletteModel::scrollBy(int delta) noexcept
+{
+    const int count = static_cast<int>(matches_.size());
+    const int maxOffset = std::max(0, count - std::max(1, visibleRows_));
+    scrollOffset_ = std::clamp(scrollOffset_ + delta, 0, maxOffset);
+}
+
+void FuzzyPaletteModel::setVisibleRows(int rows) noexcept
+{
+    visibleRows_ = std::max(1, rows);
+    ensureSelectionVisible();
+}
+
+void FuzzyPaletteModel::setTabFilterEnabled(bool enabled) noexcept
+{
+    if (tabFilterEnabled_ != enabled)
+    {
+        tabFilterEnabled_ = enabled;
+        if (!enabled)
+            activeTab_ = SelectorTab::All;
+        recomputeMatches();
+    }
+}
+
+void FuzzyPaletteModel::setActiveTab(SelectorTab tab)
+{
+    if (activeTab_ != tab)
+    {
+        activeTab_ = tab;
+        recomputeMatches();
+    }
+}
+
+void FuzzyPaletteModel::cycleTab(int delta)
+{
+    if (!tabFilterEnabled_)
+        return;
+    constexpr int kNumTabs = 4;
+    int idx = static_cast<int>(activeTab_);
+    idx = (idx + delta) % kNumTabs;
+    if (idx < 0)
+        idx += kNumTabs;
+    setActiveTab(static_cast<SelectorTab>(idx));
+}
+
+void FuzzyPaletteModel::setContextTitle(std::string title)
+{
+    contextTitle_ = std::move(title);
+}
+
+void FuzzyPaletteModel::setEmptyHint(std::string hint)
+{
+    emptyHint_ = std::move(hint);
+}
+
+void FuzzyPaletteModel::ensureSelectionVisible() noexcept
+{
+    const int count = static_cast<int>(matches_.size());
+    const int vis = std::max(1, visibleRows_);
+    const int maxOffset = std::max(0, count - vis);
+    if (selectedIndex_ < scrollOffset_)
+        scrollOffset_ = selectedIndex_;
+    else if (selectedIndex_ >= scrollOffset_ + vis)
+        scrollOffset_ = selectedIndex_ - vis + 1;
+    scrollOffset_ = std::clamp(scrollOffset_, 0, maxOffset);
+}
+
+bool FuzzyPaletteModel::matchesActiveTab(const FuzzyEntry& entry) const noexcept
+{
+    if (!tabFilterEnabled_ || activeTab_ == SelectorTab::All)
+        return true;
+    switch (activeTab_)
+    {
+        case SelectorTab::Effects:
+            return entry.kind == FuzzyEntryKind::Plugin && !entry.isInstrument;
+        case SelectorTab::Instruments:
+            return entry.kind == FuzzyEntryKind::Plugin && entry.isInstrument;
+        case SelectorTab::Actions:
+            return entry.kind == FuzzyEntryKind::Action || entry.kind == FuzzyEntryKind::Parameter;
+        case SelectorTab::All:
+            return true;
+    }
+    return true;
 }
 
 const FuzzyEntry* FuzzyPaletteModel::selectedEntry() const noexcept
@@ -457,14 +559,20 @@ void FuzzyPaletteModel::recomputeMatches()
     if (query_.empty())
     {
         for (size_t i = 0; i < entries_.size(); ++i)
-            matches_.push_back(FuzzyMatch{i, 0});
+        {
+            if (matchesActiveTab(entries_[i]))
+                matches_.push_back(FuzzyMatch{i, 0});
+        }
         selectedIndex_ = 0;
+        scrollOffset_ = 0;
         return;
     }
 
     for (size_t i = 0; i < entries_.size(); ++i)
     {
         const auto& entry = entries_[i];
+        if (!matchesActiveTab(entry))
+            continue;
         if (auto labelScore = FuzzyMatcher::score(query_, entry.label))
         {
             matches_.push_back(FuzzyMatch{i, *labelScore});
@@ -473,6 +581,11 @@ void FuzzyPaletteModel::recomputeMatches()
         {
             if (auto detailScore = FuzzyMatcher::score(query_, entry.detail))
                 matches_.push_back(FuzzyMatch{i, *detailScore - kDetailScorePenalty});
+        }
+        else if (!entry.shortcutHint.empty())
+        {
+            if (auto hintScore = FuzzyMatcher::score(query_, entry.shortcutHint))
+                matches_.push_back(FuzzyMatch{i, *hintScore - kDetailScorePenalty});
         }
     }
 
@@ -485,6 +598,7 @@ void FuzzyPaletteModel::recomputeMatches()
         });
 
     selectedIndex_ = 0;
+    scrollOffset_ = 0;
 }
 
 } // namespace leeos
