@@ -662,6 +662,7 @@ void ChannelRackPane::showChannelContextMenu(int ch)
     juce::PopupMenu menu;
     menu.addItem(kOpenPianoRollId, "Open Piano Roll");
     menu.addItem(kLoadSampleId, "Load Sample (gf)");
+    menu.addItem(99, "Load Instrument Plugin...");
     menu.addSeparator();
     menu.addItem(kFill2Id, "Fill each 2 steps");
     menu.addItem(kFill4Id, "Fill each 4 steps");
@@ -689,6 +690,7 @@ void ChannelRackPane::showChannelContextMenu(int ch)
             {
             case kOpenPianoRollId: dispatch(cmd::OpenChannelPianoRoll{ch}); break;
             case kLoadSampleId:    dispatch(cmd::OpenSamplePicker{ch, false, false}); break;
+            case 99:               dispatch(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::InstrumentsOnly}); break;
             case kFill2Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 2, 0, StepFillMode::Replace, 0, -1}); break;
             case kFill4Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 4, 0, StepFillMode::Replace, 0, -1}); break;
             case kFill8Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 8, 0, StepFillMode::Replace, 0, -1}); break;

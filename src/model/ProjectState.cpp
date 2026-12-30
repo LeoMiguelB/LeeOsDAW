@@ -840,17 +840,57 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::TogglePlay&)
         {
-            isPlaying_ = !isPlaying_;
+            const bool starting = !isPlaying_;
+            if (starting && !explicitTransportMode_)
+            {
+                TransportMode desired = transportMode_;
+                if (focusedPane_ == FocusedPane::Playlist)
+                    desired = TransportMode::Song;
+                else if (focusedPane_ == FocusedPane::ChannelRack || focusedPane_ == FocusedPane::PianoRoll)
+                    desired = TransportMode::Pattern;
+
+                if (desired != transportMode_)
+                {
+                    transportMode_ = desired;
+                    AudioCommand mc;
+                    mc.type = AudioCommandType::SetTransportMode;
+                    mc.intValue = (desired == TransportMode::Song) ? 1 : 0;
+                    mc.boolValue1 = true; // Preserve playhead tick on window-aware auto-switch
+                    engine_.commandQueue().tryPush(mc);
+                }
+            }
+            isPlaying_ = starting;
             AudioCommand ac;
             ac.type = AudioCommandType::SetTransportPlaying;
             ac.boolValue1 = isPlaying_;
             ac.boolValue2 = !isPlaying_; // Stop rewinds to tick 0; Play starts from current tick.
             engine_.commandQueue().tryPush(ac);
-            lastStatusMessage_ = isPlaying_ ? "Playing" : "Stopped (rewound to 1:1:1)";
+            lastStatusMessage_ = isPlaying_
+                ? (transportMode_ == TransportMode::Song ? "Playing (SONG)" : "Playing (PAT)")
+                : "Stopped (rewound to 1:1:1)";
         },
         [this](const cmd::TogglePause&)
         {
-            isPlaying_ = !isPlaying_;
+            const bool starting = !isPlaying_;
+            if (starting && !explicitTransportMode_)
+            {
+                TransportMode desired = transportMode_;
+                if (focusedPane_ == FocusedPane::Playlist)
+                    desired = TransportMode::Song;
+                else if (focusedPane_ == FocusedPane::ChannelRack || focusedPane_ == FocusedPane::PianoRoll)
+                    desired = TransportMode::Pattern;
+
+                if (desired != transportMode_)
+                {
+                    transportMode_ = desired;
+                    AudioCommand mc;
+                    mc.type = AudioCommandType::SetTransportMode;
+                    mc.intValue = (desired == TransportMode::Song) ? 1 : 0;
+                    mc.boolValue1 = true; // Preserve playhead tick on window-aware auto-switch
+                    engine_.commandQueue().tryPush(mc);
+                }
+            }
+            isPlaying_ = starting;
             AudioCommand ac;
             ac.type = AudioCommandType::SetTransportPlaying;
             ac.boolValue1 = isPlaying_;
@@ -860,6 +900,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::FocusPane& c)
         {
+            if (c.pane != focusedPane_)
+                explicitTransportMode_ = false;
             focusedPane_ = c.pane;
         },
         [this](const cmd::TriggerLiveNote& c)
@@ -1074,8 +1116,9 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     focusedPane_ = FocusedPane::ChannelRack;
             }
         },
-        [this](const cmd::OpenFuzzyPalette&)
+        [this](const cmd::OpenFuzzyPalette& c)
         {
+            fuzzyPaletteFilter_ = c.filter;
             fuzzyPaletteRequested_ = true;
         },
         // Piano Roll commands
@@ -1317,6 +1360,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             const TransportMode next = c.toggle
                 ? (transportMode_ == TransportMode::Pattern ? TransportMode::Song : TransportMode::Pattern)
                 : c.mode;
+            explicitTransportMode_ = true;
             setTransportMode(next);
         },
         [this](const cmd::TogglePlaylist&)
@@ -2538,6 +2582,7 @@ bool ProjectState::setPluginParamNormalized(const CommandTarget& target,
 
 void ProjectState::pollSampleLoader()
 {
+    bool audioClipRowUpdated = false;
     auto results = loader_.drainCompleted();
     for (auto& res : results)
     {
@@ -2548,14 +2593,55 @@ void ProjectState::pollSampleLoader()
                 const SampleData* rawPtr = res.data.get();
                 sampleCacheByPath_[res.path] = res.data;
                 liveSamples_.push_back(std::move(res.data));
-                channels_[static_cast<std::size_t>(res.channelIndex)].samplePath = res.path;
-                channels_[static_cast<std::size_t>(res.channelIndex)].activeSample = rawPtr;
+                auto& ch = channels_[static_cast<std::size_t>(res.channelIndex)];
+                ch.samplePath = res.path;
+                ch.activeSample = rawPtr;
 
                 AudioCommand ac;
                 ac.type = AudioCommandType::SetChannelSample;
                 ac.channelIndex = res.channelIndex;
                 ac.ptrValue = rawPtr;
                 engine_.commandQueue().tryPush(ac);
+
+                if (ch.kind == ChannelKind::AudioClip && rawPtr != nullptr)
+                {
+                    const std::string oldPath = ch.linkedAudioSamplePath;
+                    ch.linkedAudioSamplePath = res.path;
+                    std::string stem = std::filesystem::path(res.path).stem().string();
+                    if (stem.empty())
+                        stem = "Audio";
+                    ch.name = stem;
+
+                    const auto newPeaks = computeWindowedWaveformPeaks(*rawPtr, 0, rawPtr->numFrames);
+                    const double durationSeconds = (rawPtr->sampleRate > 0.0)
+                        ? static_cast<double>(rawPtr->numFrames) / rawPtr->sampleRate
+                        : 0.0;
+                    const int64_t newDurationTicks = std::max<int64_t>(
+                        240,
+                        static_cast<int64_t>(std::round(durationSeconds * (bpm_ / 60.0) * kPpqn)));
+
+                    for (const auto& c : playlist_.clips())
+                    {
+                        const bool matchesOldPath = !oldPath.empty() && c.samplePath == oldPath;
+                        const bool matchesClipId = ch.linkedAudioClipId > 0 && c.id == ch.linkedAudioClipId;
+                        if (c.kind == PlaylistClipKind::Audio && (matchesOldPath || matchesClipId))
+                        {
+                            if (PlaylistClip* clip = playlist_.findClipById(c.id); clip != nullptr)
+                            {
+                                clip->samplePath = res.path;
+                                clip->sample = rawPtr;
+                                clip->label = ch.name;
+                                clip->sourceOffsetSamples = 0;
+                                clip->waveformPeaks = newPeaks;
+                                clip->hasWaveformPeaks = true;
+                                clip->pendingDecode = false;
+                                if (!clip->durationManuallyEdited && !clip->stretchEnabled)
+                                    clip->durationTicks = newDurationTicks;
+                                audioClipRowUpdated = true;
+                            }
+                        }
+                    }
+                }
             }
         }
         else
@@ -2565,6 +2651,8 @@ void ProjectState::pollSampleLoader()
             Logger::instance().logError("sample", "Failed to load sample '" + res.path + "': " + res.error);
         }
     }
+    if (audioClipRowUpdated)
+        rebuildAndPushPlaylistPlan();
 
     auto previews = loader_.drainCompletedPreviews();
     for (auto& p : previews)
@@ -3450,6 +3538,7 @@ bool ProjectState::moveChannel(int fromIndex, int toIndex)
 void ProjectState::setTransportMode(TransportMode mode)
 {
     transportMode_ = mode;
+    explicitTransportMode_ = true;
     if (mode == TransportMode::Song)
         rebuildAndPushPlaylistPlan();
 
@@ -3924,6 +4013,7 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
     playlist_.setClips(std::move(restoredClips));
 
     transportMode_ = snapshot.transportMode;
+    explicitTransportMode_ = true;
     {
         AudioCommand acMode;
         acMode.type = AudioCommandType::SetTransportMode;

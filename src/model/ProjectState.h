@@ -190,6 +190,7 @@ public:
     bool browserVisible() const noexcept { return browserVisible_; }
     const std::string& browserDirectory() const noexcept { return browserDirectory_; }
     bool fuzzyPaletteRequested() const noexcept { return fuzzyPaletteRequested_; }
+    FuzzyPaletteFilter fuzzyPaletteFilter() const noexcept { return fuzzyPaletteFilter_; }
     void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
     bool ghostNotesEnabled() const noexcept { return ghostNotesEnabled_; }
     void setGhostNotesEnabled(bool enabled) noexcept { ghostNotesEnabled_ = enabled; }
@@ -323,6 +324,8 @@ private:
     GridSnap playlistSnap_ = GridSnap::Bar;
     std::string browserDirectory_;
     bool fuzzyPaletteRequested_ = false;
+    FuzzyPaletteFilter fuzzyPaletteFilter_ = FuzzyPaletteFilter::All;
+    bool explicitTransportMode_ = false;
     std::optional<SamplePickerRequest> samplePickerRequest_;
     std::optional<FileDialogRequest> fileDialogRequest_;
     std::optional<PathsManagerRequest> pathsManagerRequest_;

@@ -214,6 +214,8 @@ void PlaylistPane::paint(juce::Graphics& g)
         const int64_t drawEnd = std::min(endTick, c.startTick + c.durationTicks);
         const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(drawStart - baseTick) * pxPerTick;
         const float w = std::max(8.0f, static_cast<float>(drawEnd - drawStart) * pxPerTick - 2.0f);
+        const float fullX = static_cast<float>(gridArea.getX()) + static_cast<float>(c.startTick - baseTick) * pxPerTick;
+        const float fullW = std::max(8.0f, static_cast<float>(c.durationTicks) * pxPerTick - 2.0f);
         const float y = static_cast<float>(gridArea.getY()) + static_cast<float>(c.trackIndex - firstTrack) * rowH + 2.0f;
         const float h = std::max(6.0f, rowH - 4.0f);
 
@@ -228,24 +230,31 @@ void PlaylistPane::paint(juce::Graphics& g)
 
         if (c.kind == PlaylistClipKind::Audio && c.hasWaveformPeaks && w >= 12.0f && h >= 10.0f)
         {
+            g.saveState();
+            g.reduceClipRegion(juce::Rectangle<float>(x, y, w, h).toNearestInt());
             const int bins = static_cast<int>(c.waveformPeaks.size());
             const float midY = y + h * 0.5f;
-            const float binW = std::max(1.0f, w / static_cast<float>(bins));
+            const float binW = std::max(1.0f, fullW / static_cast<float>(bins));
             g.setColour(theme::kTextPrimary.withAlpha(c.muted ? 0.16f : 0.36f));
             for (int b = 0; b < bins; ++b)
             {
-                const float peak = std::clamp(c.waveformPeaks[static_cast<std::size_t>(b)], 0.0f, 1.0f);
-                const float halfH = std::max(0.75f, peak * (h * 0.42f));
-                const float bx = x + static_cast<float>(b) * binW;
+                const float bx = fullX + static_cast<float>(b) * binW;
+                if (bx + binW < x)
+                    continue;
                 if (bx >= x + w)
                     break;
+                const float peak = std::clamp(c.waveformPeaks[static_cast<std::size_t>(b)], 0.0f, 1.0f);
+                const float halfH = std::max(0.75f, peak * (h * 0.42f));
                 g.fillRect(bx, midY - halfH, std::max(1.0f, binW - 0.5f), halfH * 2.0f);
             }
+            g.restoreState();
         }
 
         if (c.kind == PlaylistClipKind::Automation && !c.autoPoints.empty() && w >= 12.0f && h >= 10.0f)
         {
-            const AutomationClipGeometry ageom{x, y, w, h, 4.0f, std::max<int64_t>(1, c.durationTicks)};
+            g.saveState();
+            g.reduceClipRegion(juce::Rectangle<float>(x, y, w, h).toNearestInt());
+            const AutomationClipGeometry ageom{fullX, y, fullW, h, 4.0f, std::max<int64_t>(1, c.durationTicks)};
             juce::Path envPath;
             for (size_t pi = 0; pi < c.autoPoints.size(); ++pi)
             {
@@ -260,11 +269,14 @@ void PlaylistPane::paint(juce::Graphics& g)
             for (const auto& pt : c.autoPoints)
             {
                 const auto pp = ageom.pointToPixel(pt);
+                if (pp.x + 4.0f < x || pp.x - 4.0f > x + w)
+                    continue;
                 g.setColour(theme::kBgWindow);
                 g.fillEllipse(pp.x - 3.5f, pp.y - 3.5f, 7.0f, 7.0f);
                 g.setColour(theme::kCursorBorder);
                 g.drawEllipse(pp.x - 3.5f, pp.y - 3.5f, 7.0f, 7.0f, 1.3f);
             }
+            g.restoreState();
         }
 
         g.setColour(theme::kTextPrimary);

@@ -25,6 +25,7 @@ public:
     const std::string& displayedFuzzyQuery() const noexcept { return fuzzyQuery_; }
     const std::string& displayedPendingOp() const noexcept { return pendingOp_; }
     const std::string& displayedGrabStatus() const noexcept { return grabStatus_; }
+    int displayedSpeedMultiplier() const noexcept { return speedMultiplier_; }
 
 private:
     InputMode mode_ = InputMode::Normal;
@@ -37,6 +38,7 @@ private:
     std::string fuzzyQuery_;
     std::string message_;
     bool isError_ = false;
+    int speedMultiplier_ = 1;
     DeviceStatus deviceStatus_{};
 };
 

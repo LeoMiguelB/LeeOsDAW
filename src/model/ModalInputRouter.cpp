@@ -847,10 +847,20 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     const int64_t snap = std::max<int64_t>(1, ctx.gridSnapTicks);
     const int64_t plSnap = std::max<int64_t>(1, ctx.playlistSnapTicks);
 
+    // Cycle persistent movement speed multiplier: 1x -> 4x -> 8x -> 1x
+    if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
+    {
+        clearPendingCount();
+        speedMultiplier_ = (speedMultiplier_ == 1) ? 4 : (speedMultiplier_ == 4 ? 8 : 1);
+        lastStatusMessage_ = "Speed: " + std::to_string(speedMultiplier_) + "x";
+        return cmds;
+    }
+
     // Motions
     if (key.ch == 'h' || key.ch == 'l')
     {
         const int count = consumeCountOrDefault(1);
+        const int spd = effectiveSpeedMultiplier(key);
         const int dir = (key.ch == 'l') ? 1 : -1;
         if (focusedPane_ == FocusedPane::ChannelRack)
         {
@@ -858,11 +868,11 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         }
         else if (focusedPane_ == FocusedPane::PianoRoll)
         {
-            cursor_.noteTick += static_cast<int64_t>(dir) * static_cast<int64_t>(count) * snap;
+            cursor_.noteTick += static_cast<int64_t>(dir) * static_cast<int64_t>(count) * static_cast<int64_t>(spd) * snap;
         }
         else if (focusedPane_ == FocusedPane::Playlist)
         {
-            cursor_.playlistTick += static_cast<int64_t>(dir) * static_cast<int64_t>(count) * plSnap;
+            cursor_.playlistTick += static_cast<int64_t>(dir) * static_cast<int64_t>(count) * static_cast<int64_t>(spd) * plSnap;
         }
         else if (focusedPane_ == FocusedPane::Mixer)
         {
@@ -909,7 +919,8 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         }
         else
         {
-            const float delta = (key.ch == 'k' ? 0.5f : -0.5f) * static_cast<float>(count);
+            const int spd = effectiveSpeedMultiplier(key);
+            const float delta = (key.ch == 'k' ? 0.5f : -0.5f) * static_cast<float>(count * spd);
             cmds.push_back(cmd::NudgeFaderDb{currentTarget(), delta});
         }
         return cmds;
@@ -991,6 +1002,24 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     // Mixer specific Normal FX slot & level/pan shortcuts
     if (focusedPane_ == FocusedPane::Mixer)
     {
+        if (!key.ctrl && !key.shift && key.ch == 'a')
+        {
+            clearPendingCount();
+            cmds.push_back(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::EffectsOnly});
+            return cmds;
+        }
+        if (key.isEnter)
+        {
+            clearPendingCount();
+            const bool occupied = ctx.isMixerFxSlotOccupied
+                ? ctx.isMixerFxSlotOccupied(cursor_.mixerStrip, cursor_.fxSlot)
+                : false;
+            if (occupied)
+                cmds.push_back(cmd::OpenPluginEditor{currentTarget(), cursor_.fxSlot});
+            else
+                cmds.push_back(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::EffectsOnly});
+            return cmds;
+        }
         if (!key.ctrl && key.ch == 'r')
         {
             clearPendingCount();
@@ -1060,6 +1089,14 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         applyWordMotion(key.ch, count, ctx);
         cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
                                        cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+        return cmds;
+    }
+
+    // Channel Rack shortcut: 'a' opens Instrument plugin picker
+    if (focusedPane_ == FocusedPane::ChannelRack && !key.ctrl && !key.shift && key.ch == 'a')
+    {
+        clearPendingCount();
+        cmds.push_back(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::InstrumentsOnly});
         return cmds;
     }
 
@@ -1393,6 +1430,45 @@ std::vector<ProjectCommand> ModalInputRouter::handleInsertStep(const KeyInput& k
         }
         return cmds;
     }
+
+    if (focusedPane_ == FocusedPane::Playlist)
+    {
+        const int64_t plSnap = std::max<int64_t>(kNoneSnapMicroStepTicks, ctx.playlistSnapTicks);
+        if (key.ch == 'h' || key.ch == 'l')
+        {
+            cursor_.playlistTick += (key.ch == 'l' ? plSnap : -plSnap);
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (key.ch == 'j' || key.ch == 'k')
+        {
+            cursor_.playlistTrack += (key.ch == 'j' ? 1 : -1);
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (key.isSpace || key.isEnter)
+        {
+            cmds.push_back(cmd::TogglePlaylistClip{cursor_.playlistTrack, cursor_.playlistTick, 0, -1});
+            cursor_.playlistTick += plSnap;
+            clampCursor(ctx);
+            cmds.push_back(cmd::MoveCursor{focusedPane_, cursor_.channel, cursor_.step, cursor_.mixerStrip,
+                                           cursor_.noteTick, cursor_.midiNote, cursor_.browserIndex});
+            return cmds;
+        }
+        if (key.ch == 'x')
+        {
+            cmds.push_back(cmd::DeleteClipAtCursor{cursor_.playlistTrack, cursor_.playlistTick});
+            return cmds;
+        }
+        return cmds;
+    }
+
+    if (focusedPane_ != FocusedPane::ChannelRack)
+        return cmds;
 
     if (key.ch == 'h' || key.ch == 'l')
     {
@@ -2336,7 +2412,14 @@ std::vector<ProjectCommand> ModalInputRouter::handleSamplePicker(const KeyInput&
 std::vector<ProjectCommand> ModalInputRouter::handlePlaylistGrab(const KeyInput& key, const GridContext& ctx)
 {
     std::vector<ProjectCommand> cmds;
-    const int64_t plSnap = std::max<int64_t>(kNoneSnapMicroStepTicks, ctx.playlistSnapTicks);
+    if (!key.ctrl && !key.shift && !key.alt && key.ch == 'f')
+    {
+        clearPendingCount();
+        speedMultiplier_ = (speedMultiplier_ == 1) ? 4 : (speedMultiplier_ == 4 ? 8 : 1);
+        lastStatusMessage_ = "Speed: " + std::to_string(speedMultiplier_) + "x";
+        return cmds;
+    }
+    const int64_t plSnap = std::max<int64_t>(kNoneSnapMicroStepTicks, ctx.playlistSnapTicks) * effectiveSpeedMultiplier(key);
 
     if (key.isEnter)
     {

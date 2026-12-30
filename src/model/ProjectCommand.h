@@ -134,6 +134,7 @@ struct KeyInput
     bool isTab = false;
     bool ctrl = false;
     bool shift = false;
+    bool alt = false;
     bool isKeyUp = false;
     bool isUp = false;
     bool isDown = false;
@@ -169,6 +170,13 @@ enum class StepFillMode : uint8_t
     Replace,
     Add,
     Toggle
+};
+
+enum class FuzzyPaletteFilter : uint8_t
+{
+    All,
+    EffectsOnly,
+    InstrumentsOnly
 };
 
 namespace cmd
@@ -417,6 +425,7 @@ struct ToggleBrowser
 
 struct OpenFuzzyPalette
 {
+    FuzzyPaletteFilter filter = FuzzyPaletteFilter::All;
 };
 
 // Phase 2: 960 PPQN Piano Roll

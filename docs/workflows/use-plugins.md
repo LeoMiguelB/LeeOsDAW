@@ -13,7 +13,7 @@ Host **CLAP, VST3, and LV2** instruments (in the Channel Rack) and effects (up t
 | Task | Where | Keys / Command |
 | :--- | :--- | :--- |
 | Scan system plugins once | Anywhere (`COMMAND`) | `:scan [dir]` |
-| Insert a plugin quickly | Anywhere (`NORMAL`) | `/` (Fuzzy Palette) -> type name -> `Enter` |
+| Insert a plugin quickly | Anywhere / Mixer / Rack | `/` (all), Mixer empty FX click / right-click **Add FX Plugin...** / `a` / `Enter` (**Effects** only with `CLAP`/`VST3`/`LV2` badges), Rack `a` / right-click **Load Instrument Plugin...** (**Instruments** only) |
 | Load instrument on a channel | Anywhere (`COMMAND`) | `:plugin <ch> <query>` |
 | Rename channel after loading | Channel Rack (`NORMAL`) | `R` or `:rename [ch] <name>` |
 | Append FX to a mixer strip | Anywhere (`COMMAND`) | `:fx <insN\|master> <query>` |

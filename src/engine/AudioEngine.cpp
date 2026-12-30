@@ -110,8 +110,17 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         {
             const auto mode = (cmd.intValue != 0) ? TransportMode::Song : TransportMode::Pattern;
             transportMode_.store(mode, std::memory_order_relaxed);
-            clock_.reset();
+            if (!cmd.boolValue1)
+                clock_.reset();
             voicePool_.allNotesOff();
+            if (auto* plan = activePlaylistPlan_.load(std::memory_order_acquire); plan != nullptr)
+            {
+                for (auto& ac : plan->audioClips)
+                {
+                    ac.wasPlaying = false;
+                    ac.lastLoopIdx = -1;
+                }
+            }
             break;
         }
         case AudioCommandType::SetChannelInstrumentPlugin:

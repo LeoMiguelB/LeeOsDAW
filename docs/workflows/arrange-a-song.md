@@ -16,7 +16,7 @@ Turn your loops into a full track using the **64-pattern bank** and the **16-tra
 | Clone / delete / rename pattern | Anywhere (`COMMAND`) | `:patclone [<idx> [name]]`, `:patdel <idx>`, `:patrename [<idx>] <name>` |
 | Open / hide Playlist | Anywhere (`NORMAL`) | `ga` or `:playlist` |
 | Switch `PAT` ↔ `SONG` mode | Anywhere (`NORMAL`) | `Ctrl-t` or `:mode pat\|song` |
-| Place / remove Pattern clip | Playlist (`NORMAL`) | `Enter` (uses active pattern length) or `:clip pat <trk> <bar> <pat> [bars]` |
+| Place / remove Pattern clip | Playlist (`NORMAL` / `INSERT`) | `Enter` (or `i` for Insert mode: `Space`/`Enter` place & advance, `x` delete) or `:clip pat <trk> <bar> <pat> [bars]` |
 | Place Audio clip | Playlist or `COMMAND` | Drag-and-drop (OS/Browser), `gf` / `:pick`, or `:clip audio <trk> <bar> <path> [master\|ins]` |
 | Re-route / gain / stretch Audio clip | Playlist (right-click) or `COMMAND` | `:cliproute [id] <master\|ins>`, `:clipgain [id] <dB>`, `:stretch [id] on\|off ...`, `:fit <bars>` (`0.125..256.0`) |
 | Toggle Stretch mode / direct stretch | Playlist (`NORMAL` / mouse) | `T` (`[STRETCH]` badge) toggles `<`/`>` & right-edge drag; `{`/`}` always stretch Audio clips |

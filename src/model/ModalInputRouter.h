@@ -97,6 +97,7 @@ struct GridContext
     std::function<std::optional<std::pair<int64_t, int>>(int ch, int64_t tick, int dir, bool toEnd)> findPianoRollToken;
     std::function<std::optional<int64_t>(int track, int64_t tick, int dir, bool toEnd)> findPlaylistClipToken;
     std::function<std::optional<PlaylistGrabTarget>(int track, int64_t tick)> findPlaylistClipAt;
+    std::function<bool(int mixerStrip, int fxSlot)> isMixerFxSlotOccupied;
 };
 
 class ModalInputRouter
@@ -125,6 +126,11 @@ public:
     char bracketPrefix() const noexcept { return bracketPrefix_; }
     GrabKind grabKind() const noexcept { return grabKind_; }
     const std::string& grabStatusText() const noexcept { return grabStatusText_; }
+    int speedMultiplier() const noexcept { return speedMultiplier_; }
+    int effectiveSpeedMultiplier(const KeyInput& key) const noexcept
+    {
+        return key.alt ? std::max(4, speedMultiplier_) : speedMultiplier_;
+    }
     std::string pendingOperatorString() const
     {
         if (ctrlWPending_) return "Ctrl-w";
@@ -230,6 +236,7 @@ private:
     int grabCurrentTrack_ = 0;
     float grabCurrentStretchRatio_ = 1.0f;
     std::string grabStatusText_;
+    int speedMultiplier_ = 1;
     static constexpr std::size_t kMaxCommandHistory = 64;
 
     std::string commandBuffer_;

@@ -23,6 +23,7 @@ void StatuslineBar::updateViewState(const ModalInputRouter& router,
     grabStatus_ = router.grabStatusText();
     commandBuffer_ = router.commandBuffer();
     fuzzyQuery_ = router.fuzzyQuery();
+    speedMultiplier_ = router.speedMultiplier();
     deviceStatus_ = deviceStatus;
 
     if (!state.lastError().empty())
@@ -83,6 +84,18 @@ void StatuslineBar::paint(juce::Graphics& g)
     g.setColour(theme::kAccent);
     g.drawText(coordOss.str(), x, 0, 108, getHeight(), juce::Justification::centredLeft);
     x += 112;
+
+    if (speedMultiplier_ > 1)
+    {
+        const juce::Rectangle<int> spdRect(x, 4, 58, getHeight() - 8);
+        g.setColour(theme::kModeVisual.withAlpha(0.28f));
+        g.fillRoundedRectangle(spdRect.toFloat(), 3.0f);
+        g.setColour(theme::kModeVisual);
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("SPD " + std::to_string(speedMultiplier_) + "x", spdRect, juce::Justification::centred);
+        g.setFont(juce::FontOptions(12.0f));
+        x = spdRect.getRight() + 8;
+    }
 
     if (mode_ == InputMode::CommandBar)
     {

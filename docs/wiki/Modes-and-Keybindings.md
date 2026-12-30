@@ -40,7 +40,7 @@ stateDiagram-v2
 | Mode Badge | How to Enter | What It's For |
 | :---: | :---: | :--- |
 | **`NORMAL`** | Default / `Esc` | Navigate all 5 panes, toggle steps/notes/clips, slice & trim Playlist clips, adjust levels/pan, mute/solo, undo/redo, paste, switch `PAT`/`SONG` mode, open overlays. |
-| **`INSERT`** | `i` | Rapid entry in **Channel Rack** (toggle step & advance right) or **Piano Roll** (place note & advance right by grid snap). |
+| **`INSERT`** | `i` | Rapid entry in **Channel Rack** (toggle step & advance right), **Piano Roll** (place note & advance right by grid snap), or **Playlist** (place active Pattern clip & advance right by Playlist snap; `x` deletes clip). |
 | **`PLAY`** | `P` (`Shift+p`) | Turn your computer keyboard into a 2-octave chromatic piano for the focused channel. |
 | **`VISUAL`** | `v` | Select a rectangular block of steps (**Channel Rack**), notes (**Piano Roll**), or clips (**Playlist**) to yank, delete, transpose, or quantize. |
 | **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:cliproute ins5`, `:clipgain -3.5`, `:stretch on 1.5`, `:rmsend ins1 ins5`, `:ghost toggle`, `:export! 16b`, `:w!`, `:e`). Press `Up`/`Down` to browse 64-entry command history (draft preserved). |

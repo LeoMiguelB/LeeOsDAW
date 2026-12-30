@@ -199,7 +199,15 @@ void MixerPane::simulateFxSlotClick(int slot)
     if (onSyncFocus_)
         onSyncFocus_(FocusedPane::Mixer, next);
     if (dispatchCommand_)
-        dispatchCommand_(cmd::OpenPluginEditor{targetForStrip(selectedStrip_), clampedSlot});
+    {
+        const bool occupied = selectedStrip_ >= 0
+            && selectedStrip_ < static_cast<int>(strips_.size())
+            && strips_[static_cast<std::size_t>(selectedStrip_)].fx[static_cast<std::size_t>(clampedSlot)].occupied;
+        if (occupied)
+            dispatchCommand_(cmd::OpenPluginEditor{targetForStrip(selectedStrip_), clampedSlot});
+        else
+            dispatchCommand_(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::EffectsOnly});
+    }
 }
 
 void MixerPane::simulateFxBypassClick(int slot)
@@ -520,6 +528,8 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
                 const int strip = selectedStrip_;
                 const auto target = targetForStrip(strip);
                 juce::PopupMenu menu;
+                menu.addItem(6, "Add FX Plugin...");
+                menu.addSeparator();
                 menu.addItem(1, "Open GUI");
                 menu.addItem(2, "Toggle Bypass");
                 menu.addItem(3, "Move Up");
@@ -529,7 +539,8 @@ void MixerPane::mouseDown(const juce::MouseEvent& event)
                 {
                     if (!dispatch)
                         return;
-                    if (result == 1) dispatch(cmd::OpenPluginEditor{target, slot});
+                    if (result == 6) dispatch(cmd::OpenFuzzyPalette{FuzzyPaletteFilter::EffectsOnly});
+                    else if (result == 1) dispatch(cmd::OpenPluginEditor{target, slot});
                     else if (result == 2) dispatch(cmd::ToggleFxBypass{target, slot});
                     else if (result == 3 && slot > 0) dispatch(cmd::ReorderMixerFx{target, slot, slot - 1});
                     else if (result == 4 && slot < kMaxFxSlotsPerInsert - 1) dispatch(cmd::ReorderMixerFx{target, slot, slot + 1});

@@ -15,7 +15,7 @@ Shape your mix in the **16-insert DAG Mixer** (`M` Master + Inserts `1`–`16`).
 | Focus the Mixer | Anywhere (`NORMAL` / `VISUAL`) | `Ctrl-w l` (or click any strip) |
 | Switch / scroll mixer strips | Mixer (`NORMAL` / mouse) | `h` / `l` (`0`/`^` Master, `$` Insert 16), mouse wheel scrolls horizontally when narrow |
 | Adjust / reset volume (`±0.5 dB`) | Mixer `j`/`k`, Rack `-`/`=`, or drag fader | `:vol <target> <-60..+6>`; double-click or `Alt+click` resets to `0.0 dB` (drags coalesce to 1 undo step) |
-| Manage 8-slot FX inspector | Mixer (`NORMAL` / mouse) | `1`–`8`/`Ctrl-j`/`Ctrl-k` select, `b` bypass, `x` remove, `J`/`K` reorder, `go` open, `gr` reload |
+| Manage 8-slot FX inspector | Mixer (`NORMAL` / mouse) | `g1`–`g8`/`Ctrl-j`/`Ctrl-k` select, empty slot click / right-click **Add FX Plugin...** / `a` / `Enter` (**Effects** picker), `b` bypass, `x` remove, `J`/`K` reorder, `go` open, `gr` reload |
 | Adjust / reset stereo pan (`±0.05`) | Mixer / Rack / PR (`NORMAL` / mouse) | `[[` / `]]`, drag pan bar, `:pan <target> <-1..+1>`; double-click or `Alt+click` resets to `0.0` |
 | Mute / Solo | Mixer / Rack (`NORMAL`) | `m` / `s` (or `M` / `S` buttons) |
 | Route channel to insert | Channel Rack (`NORMAL`) | `<` / `>` or `:route <ch> <dest>` |

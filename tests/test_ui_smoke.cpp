@@ -1407,3 +1407,69 @@ TEST_CASE("Paths Manager & Unified Directory Picker offscreen UI smoke (1280x720
     engine.clearActivePlanForTeardown();
     fs::remove_all(tmpDir, ec);
 }
+
+TEST_CASE("FX/Instrument picker, window-aware transport, Playlist INSERT, and speed multiplier", "[ui][smoke][fx-picker][speed]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto paintCheck = [&]()
+    {
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    };
+
+    // 1. Speed multiplier cycling (f: 1x -> 4x -> 8x -> 1x) + Statusline display + momentary Alt+l
+    REQUIRE(workspace.router().speedMultiplier() == 1);
+    workspace.handleKeyInput(leeos::KeyInput{'f'});
+    REQUIRE(workspace.router().speedMultiplier() == 4);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'f'});
+    REQUIRE(workspace.router().speedMultiplier() == 8);
+    paintCheck();
+    workspace.handleKeyInput(leeos::KeyInput{'f'});
+    REQUIRE(workspace.router().speedMultiplier() == 1);
+
+    // 2. Channel Rack 'a' opens Instrument picker
+    workspace.handleKeyInput(leeos::KeyInput{'a'});
+    workspace.refreshViews();
+    REQUIRE(state.fuzzyPaletteFilter() == leeos::FuzzyPaletteFilter::InstrumentsOnly);
+    REQUIRE(state.fuzzyPaletteRequested());
+    state.clearFuzzyPaletteRequest();
+    leeos::KeyInput esc;
+    esc.isEscape = true;
+    workspace.handleKeyInput(esc);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    // 3. Window-aware transport mode: Playlist -> Song on Play
+    workspace.handleKeyInput(leeos::KeyInput{'g'});
+    workspace.handleKeyInput(leeos::KeyInput{'a'});
+    REQUIRE(state.transportMode() == leeos::TransportMode::Pattern);
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    REQUIRE(state.isPlaying());
+    REQUIRE(state.transportMode() == leeos::TransportMode::Song);
+    state.applyCommand(leeos::cmd::TogglePlay{});
+
+    // 4. Playlist INSERT mode places a clip without mutating Channel Rack steps
+    const auto beforeStep = state.stepAt(0, 0);
+    workspace.handleKeyInput(leeos::KeyInput{'i'});
+    REQUIRE(workspace.router().mode() == leeos::InputMode::InsertStep);
+    leeos::KeyInput sp;
+    sp.isSpace = true;
+    workspace.handleKeyInput(sp);
+    REQUIRE(state.stepAt(0, 0) == beforeStep);
+    workspace.handleKeyInput(esc);
+    paintCheck();
+
+    engine.clearActivePlanForTeardown();
+}

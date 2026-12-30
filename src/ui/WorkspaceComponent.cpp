@@ -333,6 +333,7 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     KeyInput input;
     input.ctrl = isCtrl;
     input.shift = isShift;
+    input.alt = key.getModifiers().isAltDown();
 
     if (code == juce::KeyPress::escapeKey)
         input.isEscape = true;
@@ -772,36 +773,46 @@ bool WorkspaceComponent::simulateFuzzyRowClick(int row)
 
 void WorkspaceComponent::rebuildFuzzyEntries()
 {
+    const auto filter = state_.fuzzyPaletteFilter();
     std::vector<FuzzyEntry> entries;
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_play", "Toggle Play / Stop", "Transport", "action:toggle_play"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_transport_mode", "Toggle Pattern / Song Mode (Ctrl-t)", "Transport", "action:toggle_transport_mode"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_pr", "Toggle Piano Roll (gp)", "View", "action:toggle_pr"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_playlist", "Toggle Playlist (ga)", "View", "action:toggle_playlist"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_browser", "Toggle Browser (gb)", "View", "action:toggle_browser"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "new_pattern", "New Pattern (gn)", "Pattern", "action:new_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clone_pattern", "Clone Active Pattern (:patclone)", "Pattern", "action:clone_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern (]p)", "Pattern", "action:next_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern ([p)", "Pattern", "action:prev_pattern"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording (:rec)", "Audio", "action:toggle_recording"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "export_wav", "Export WAV (:export)", "Audio", "action:export_wav"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "paths", "Manage Directories & Plugin Paths (:paths)", "System", "action:paths"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps (F)", "Steps", "action:fill2"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps (4F)", "Steps", "action:fill4"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill8", "Fill Channel Steps: Every 8 Steps (:fill)", "Steps", "action:fill8"});
-    entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill_clear", "Clear Channel Steps", "Steps", "action:fill_clear"});
+    if (filter == FuzzyPaletteFilter::All)
+    {
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_play", "Toggle Play / Stop", "Transport", "action:toggle_play"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_transport_mode", "Toggle Pattern / Song Mode (Ctrl-t)", "Transport", "action:toggle_transport_mode"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_pr", "Toggle Piano Roll (gp)", "View", "action:toggle_pr"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_playlist", "Toggle Playlist (ga)", "View", "action:toggle_playlist"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_browser", "Toggle Browser (gb)", "View", "action:toggle_browser"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "new_pattern", "New Pattern (gn)", "Pattern", "action:new_pattern"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clone_pattern", "Clone Active Pattern (:patclone)", "Pattern", "action:clone_pattern"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern (]p)", "Pattern", "action:next_pattern"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern ([p)", "Pattern", "action:prev_pattern"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording (:rec)", "Audio", "action:toggle_recording"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "export_wav", "Export WAV (:export)", "Audio", "action:export_wav"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo (u)", "Edit", "action:undo"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo (Ctrl-r)", "Edit", "action:redo"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "scan", "Scan Plugins (:scan)", "Plugins", "action:scan"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "paths", "Manage Directories & Plugin Paths (:paths)", "System", "action:paths"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill2", "Fill Channel Steps: Every 2 Steps (F)", "Steps", "action:fill2"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps (4F)", "Steps", "action:fill4"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill8", "Fill Channel Steps: Every 8 Steps (:fill)", "Steps", "action:fill8"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill_clear", "Clear Channel Steps", "Steps", "action:fill_clear"});
+    }
 
     if (pluginCatalog_ != nullptr)
     {
         for (const auto& desc : pluginCatalog_->plugins())
         {
+            if (filter == FuzzyPaletteFilter::EffectsOnly && desc.isInstrument)
+                continue;
+            if (filter == FuzzyPaletteFilter::InstrumentsOnly && !desc.isInstrument)
+                continue;
+            const std::string fmtBadge = pluginFormatName(desc.format);
+            const std::string roleLabel = desc.isInstrument ? "Instrument" : "Effect";
             entries.push_back(FuzzyEntry{
                 FuzzyEntryKind::Plugin,
                 desc.id,
                 desc.name,
-                desc.isInstrument ? "Instrument" : "Effect",
+                fmtBadge + " · " + roleLabel,
                 (desc.isInstrument ? "inst:" : "fx:") + desc.id,
                 0,
                 -1,
@@ -809,22 +820,25 @@ void WorkspaceComponent::rebuildFuzzyEntries()
         }
     }
 
-    const int ch = std::clamp(router_.cursor().channel, 0, std::max(0, state_.channelCount() - 1));
-    if (ch < state_.channelCount() && state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin != nullptr)
+    if (filter == FuzzyPaletteFilter::All)
     {
-        IPluginNode* inst = state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin;
-        for (int i = 0; i < inst->paramCount(); ++i)
+        const int ch = std::clamp(router_.cursor().channel, 0, std::max(0, state_.channelCount() - 1));
+        if (ch < state_.channelCount() && state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin != nullptr)
         {
-            const auto info = inst->paramInfo(i);
-            entries.push_back(FuzzyEntry{
-                FuzzyEntryKind::Parameter,
-                "param_" + std::to_string(info.id),
-                inst->descriptor().name + ": " + info.name,
-                info.formattedValue,
-                "param:ch:" + std::to_string(ch) + ":" + std::to_string(i),
-                info.id,
-                0,
-                true});
+            IPluginNode* inst = state_.channels()[static_cast<std::size_t>(ch)].instrumentPlugin;
+            for (int i = 0; i < inst->paramCount(); ++i)
+            {
+                const auto info = inst->paramInfo(i);
+                entries.push_back(FuzzyEntry{
+                    FuzzyEntryKind::Parameter,
+                    "param_" + std::to_string(info.id),
+                    inst->descriptor().name + ": " + info.name,
+                    info.formattedValue,
+                    "param:ch:" + std::to_string(ch) + ":" + std::to_string(i),
+                    info.id,
+                    0,
+                    true});
+            }
         }
     }
 
@@ -872,7 +886,16 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
     else if (entry.payload == "action:fill_clear")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 0, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload.rfind("inst:", 0) == 0)
-        dispatchCommand(cmd::LoadInstrumentPlugin{router_.cursor().channel, entry.payload.substr(5)});
+    {
+        const std::string pluginId = entry.payload.substr(5);
+        int targetCh = router_.cursor().channel;
+        if (state_.channelCount() == 0)
+        {
+            dispatchCommand(cmd::AddChannel{});
+            targetCh = 0;
+        }
+        dispatchCommand(cmd::LoadInstrumentPlugin{targetCh, pluginId});
+    }
     else if (entry.payload.rfind("fx:", 0) == 0)
     {
         const CommandTarget target = (router_.cursor().mixerStrip == 0)
@@ -1450,6 +1473,14 @@ GridContext WorkspaceComponent::makeGridContext() const
         t.durationTicks = clip->durationTicks;
         t.stretchRatio = clip->stretchRatio;
         return t;
+    };
+    ctx.isMixerFxSlotOccupied = [this](int mixerStrip, int fxSlot) -> bool {
+        if (fxSlot < 0 || fxSlot >= kMaxFxSlotsPerInsert)
+            return false;
+        const auto& nodes = state_.mixerNodes();
+        if (mixerStrip < 0 || mixerStrip >= static_cast<int>(nodes.size()))
+            return false;
+        return nodes[static_cast<std::size_t>(mixerStrip)].fxSlots[static_cast<std::size_t>(fxSlot)] != nullptr;
     };
     ctx.channelShowsPianoRollPreview = [this](int ch) {
         return !state_.stepViewOverride()
