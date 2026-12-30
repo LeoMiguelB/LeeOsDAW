@@ -253,6 +253,7 @@ struct ClapPluginNode::GuiBridge
     bool guiCreated = false;
     bool guiShown = false;
     bool attachedToPeer = false;
+    uintptr_t attachedNativeHandle = 0;
     bool canResize = false;
     bool inHostResize = false;
     std::string lastError;
@@ -287,6 +288,7 @@ void destroyClapGuiSafely(const std::shared_ptr<ClapPluginNode::GuiBridge>& brid
             bridge->guiCreated = false;
             bridge->guiShown = false;
             bridge->attachedToPeer = false;
+            bridge->attachedNativeHandle = 0;
         }
 
         if (clearPluginRefs)
@@ -343,8 +345,9 @@ public:
         const clap_plugin_gui_t* extGui = nullptr;
         {
             std::lock_guard<std::mutex> lock(bridge_->mutex);
-            if (!bridge_->guiCreated || !bridge_->attachedToPeer || bridge_->inHostResize ||
-                bridge_->plugin == nullptr || bridge_->extGui == nullptr)
+            // CLAP spec forbids calling adjust_size()/set_size() on non-resizable GUIs.
+            if (!bridge_->guiCreated || !bridge_->attachedToPeer || !bridge_->canResize ||
+                bridge_->inHostResize || bridge_->plugin == nullptr || bridge_->extGui == nullptr)
             {
                 return;
             }
@@ -375,7 +378,9 @@ public:
 private:
     void tryAttachToPeer()
     {
-        if (!bridge_ || api_ == nullptr)
+        // Wait until the host window is showing so X11 window flags (resizable/always-on-top)
+        // have finalized the native peer before extGui->set_parent() embeds a child window.
+        if (!bridge_ || api_ == nullptr || !isShowing())
             return;
 
         auto* peer = getPeer();
@@ -385,17 +390,47 @@ private:
         if (nativeHandle == nullptr)
             return;
 
+        const auto handleValue = reinterpret_cast<uintptr_t>(nativeHandle);
+        if (handleValue == 0)
+            return;
+
         const clap_plugin_t* plugin = nullptr;
         const clap_plugin_gui_t* extGui = nullptr;
+        bool canResize = false;
+        bool peerChanged = false;
         {
             std::lock_guard<std::mutex> lock(bridge_->mutex);
-            if (!bridge_->guiCreated || bridge_->attachedToPeer ||
-                bridge_->plugin == nullptr || bridge_->extGui == nullptr)
-            {
+            if (!bridge_->guiCreated || bridge_->plugin == nullptr || bridge_->extGui == nullptr)
                 return;
+
+            if (bridge_->attachedToPeer)
+            {
+                if (bridge_->attachedNativeHandle == handleValue)
+                    return;
+
+                // The host's native peer was recreated; tear down and re-create on the new handle.
+                peerChanged = true;
+                bridge_->attachedToPeer = false;
+                bridge_->guiShown = false;
+                bridge_->attachedNativeHandle = 0;
             }
+
             plugin = bridge_->plugin;
             extGui = bridge_->extGui;
+            canResize = bridge_->canResize;
+        }
+
+        if (peerChanged)
+        {
+            if (extGui->destroy != nullptr)
+                extGui->destroy(plugin);
+            if (extGui->create == nullptr || !extGui->create(plugin, api_, false))
+            {
+                std::lock_guard<std::mutex> lock(bridge_->mutex);
+                bridge_->guiCreated = false;
+                bridge_->lastError = "CLAP extGui->create() failed after peer recreation";
+                return;
+            }
         }
 
         clap_window_t win{};
@@ -403,7 +438,7 @@ private:
 #if defined(_WIN32)
         win.win32 = nativeHandle;
 #elif defined(__linux__)
-        win.x11 = static_cast<clap_xwnd>(reinterpret_cast<uintptr_t>(nativeHandle));
+        win.x11 = static_cast<clap_xwnd>(handleValue);
 #else
         win.ptr = nativeHandle;
 #endif
@@ -415,7 +450,7 @@ private:
             return;
         }
 
-        if (extGui->set_size != nullptr && getWidth() > 0 && getHeight() > 0)
+        if (canResize && extGui->set_size != nullptr && getWidth() > 0 && getHeight() > 0)
             extGui->set_size(plugin, static_cast<uint32_t>(getWidth()), static_cast<uint32_t>(getHeight()));
 
         bool shown = false;
@@ -425,6 +460,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(bridge_->mutex);
             bridge_->attachedToPeer = true;
+            bridge_->attachedNativeHandle = handleValue;
             bridge_->guiShown = shown || (extGui->show == nullptr);
         }
     }
@@ -470,7 +506,6 @@ ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
     }
 
     refreshParams();
-    onLatencyChanged();
 }
 
 ClapPluginNode::~ClapPluginNode()
@@ -482,9 +517,9 @@ ClapPluginNode::~ClapPluginNode()
 
     if (plugin_ != nullptr)
     {
-        if (isProcessing_ && plugin_->stop_processing != nullptr)
+        if (isProcessing_.exchange(false, std::memory_order_acq_rel) && plugin_->stop_processing != nullptr)
             plugin_->stop_processing(plugin_);
-        if (isActivated_ && plugin_->deactivate != nullptr)
+        if (isActivated_.exchange(false, std::memory_order_acq_rel) && plugin_->deactivate != nullptr)
             plugin_->deactivate(plugin_);
         if (plugin_->destroy != nullptr)
             plugin_->destroy(plugin_);
@@ -517,28 +552,22 @@ void ClapPluginNode::prepare(double sampleRate, int maxBlockSize)
     if (plugin_ == nullptr)
         return;
 
-    if (isProcessing_ && plugin_->stop_processing != nullptr)
-    {
+    if (isProcessing_.exchange(false, std::memory_order_acq_rel) && plugin_->stop_processing != nullptr)
         plugin_->stop_processing(plugin_);
-        isProcessing_ = false;
-    }
-    if (isActivated_ && plugin_->deactivate != nullptr)
-    {
+    if (isActivated_.exchange(false, std::memory_order_acq_rel) && plugin_->deactivate != nullptr)
         plugin_->deactivate(plugin_);
-        isActivated_ = false;
-    }
 
     if (plugin_->activate != nullptr)
     {
-        isActivated_ = plugin_->activate(plugin_,
-                                         sampleRate_,
-                                         1u,
-                                         static_cast<uint32_t>(maxBlockSize_));
+        const bool activated = plugin_->activate(plugin_,
+                                                 sampleRate_,
+                                                 1u,
+                                                 static_cast<uint32_t>(maxBlockSize_));
+        isActivated_.store(activated, std::memory_order_release);
     }
 
-    if (isActivated_ && plugin_->start_processing != nullptr)
-        isProcessing_ = plugin_->start_processing(plugin_);
-
+    // Per CLAP spec, start_processing() must be invoked on the audio thread;
+    // processBlock() calls it lazily on the first active audio block.
     onLatencyChanged();
     steadyTime_ = 0;
 }
@@ -582,7 +611,7 @@ void ClapPluginNode::processBlock(float* left,
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
 
-    if (bypassed_.load(std::memory_order_relaxed) || plugin_ == nullptr || !isActivated_)
+    if (bypassed_.load(std::memory_order_relaxed) || plugin_ == nullptr || !isActivated_.load(std::memory_order_acquire))
     {
         if (descriptor_.isInstrument)
         {
@@ -590,6 +619,21 @@ void ClapPluginNode::processBlock(float* left,
             std::fill(right, right + numSamples, 0.0f);
         }
         return;
+    }
+
+    // CLAP spec requires start_processing() to be called on the audio thread.
+    if (!isProcessing_.load(std::memory_order_relaxed))
+    {
+        if (plugin_->start_processing != nullptr && !plugin_->start_processing(plugin_))
+        {
+            if (descriptor_.isInstrument)
+            {
+                std::fill(left, left + numSamples, 0.0f);
+                std::fill(right, right + numSamples, 0.0f);
+            }
+            return;
+        }
+        isProcessing_.store(true, std::memory_order_release);
     }
 
     const int n = std::min(numSamples, maxBlockSize_);
@@ -992,6 +1036,7 @@ void* ClapPluginNode::createJuceEditorComponent()
         guiBridge_->guiCreated = true;
         guiBridge_->guiShown = false;
         guiBridge_->attachedToPeer = false;
+        guiBridge_->attachedNativeHandle = 0;
         guiBridge_->canResize = canResize;
         guiBridge_->inHostResize = false;
     }

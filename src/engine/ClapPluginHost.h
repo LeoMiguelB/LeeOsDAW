@@ -112,8 +112,8 @@ private:
     std::shared_ptr<GuiBridge> guiBridge_;
     std::string lastEditorError_;
 
-    bool isActivated_ = false;
-    bool isProcessing_ = false;
+    std::atomic<bool> isActivated_{false};
+    std::atomic<bool> isProcessing_{false};
     double sampleRate_ = 48000.0;
     int maxBlockSize_ = 512;
 

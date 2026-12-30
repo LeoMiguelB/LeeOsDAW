@@ -19,7 +19,9 @@ namespace leeos
 namespace
 {
 
-void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHandle) noexcept
+void applyWindowHints(juce::ComponentPeer* peer,
+                      uint64_t parentWindowHandle,
+                      bool alwaysOnTop) noexcept
 {
     if (peer == nullptr)
         return;
@@ -28,6 +30,7 @@ void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHa
         return;
 
 #if defined(_WIN32)
+    (void)alwaysOnTop;
     HWND childHwnd = reinterpret_cast<HWND>(childPtr);
     SetWindowLongPtrW(childHwnd, GWLP_HWNDPARENT, static_cast<LONG_PTR>(parentWindowHandle));
 #elif defined(__linux__)
@@ -50,6 +53,9 @@ void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHa
     using SetTransientFn = int (*)(void*, unsigned long, unsigned long);
     using InternAtomFn = unsigned long (*)(void*, const char*, int);
     using DeletePropFn = int (*)(void*, unsigned long, unsigned long);
+    using DefaultScreenFn = int (*)(void*);
+    using RootWindowFn = unsigned long (*)(void*, int);
+    using SendEventFn = int (*)(void*, unsigned long, int, long, void*);
     using FlushFn = int (*)(void*);
 
     auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
@@ -57,6 +63,9 @@ void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHa
     auto setTransient = reinterpret_cast<SetTransientFn>(::dlsym(x11, "XSetTransientForHint"));
     auto internAtom = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
     auto deleteProp = reinterpret_cast<DeletePropFn>(::dlsym(x11, "XDeleteProperty"));
+    auto defaultScreen = reinterpret_cast<DefaultScreenFn>(::dlsym(x11, "XDefaultScreen"));
+    auto rootWindow = reinterpret_cast<RootWindowFn>(::dlsym(x11, "XRootWindow"));
+    auto sendEvent = reinterpret_cast<SendEventFn>(::dlsym(x11, "XSendEvent"));
     auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
 
     if (openDisplay != nullptr && closeDisplay != nullptr)
@@ -73,6 +82,51 @@ void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHa
                 if (atom != 0ul)
                     deleteProp(dpy, childWin, atom);
             }
+
+            // Toggle _NET_WM_STATE_ABOVE in-place without recreating the X11 peer.
+            if (internAtom != nullptr && defaultScreen != nullptr &&
+                rootWindow != nullptr && sendEvent != nullptr)
+            {
+                const unsigned long wmState = internAtom(dpy, "_NET_WM_STATE", 0);
+                const unsigned long wmStateAbove = internAtom(dpy, "_NET_WM_STATE_ABOVE", 0);
+                if (wmState != 0ul && wmStateAbove != 0ul)
+                {
+                    struct X11ClientMessageEvent
+                    {
+                        int type;
+                        unsigned long serial;
+                        int send_event;
+                        void* display;
+                        unsigned long window;
+                        unsigned long message_type;
+                        int format;
+                        long data[5];
+                    };
+                    union X11Event
+                    {
+                        X11ClientMessageEvent xclient;
+                        long pad[24];
+                    };
+
+                    X11Event ev{};
+                    ev.xclient.type = 33; // ClientMessage
+                    ev.xclient.send_event = 1;
+                    ev.xclient.display = dpy;
+                    ev.xclient.window = childWin;
+                    ev.xclient.message_type = wmState;
+                    ev.xclient.format = 32;
+                    ev.xclient.data[0] = alwaysOnTop ? 1L : 0L; // _NET_WM_STATE_ADD / _NET_WM_STATE_REMOVE
+                    ev.xclient.data[1] = static_cast<long>(wmStateAbove);
+                    ev.xclient.data[2] = 0L;
+                    ev.xclient.data[3] = 1L;
+                    ev.xclient.data[4] = 0L;
+
+                    const unsigned long root = rootWindow(dpy, defaultScreen(dpy));
+                    constexpr long kSubstructureMask = (1L << 19) | (1L << 20);
+                    sendEvent(dpy, root, 0, kSubstructureMask, &ev);
+                }
+            }
+
             if (flushFn != nullptr)
                 flushFn(dpy);
             closeDisplay(dpy);
@@ -83,6 +137,7 @@ void applyTransientParentHint(juce::ComponentPeer* peer, uint64_t parentWindowHa
         ::dlclose(x11);
 #else
     (void)parentWindowHandle;
+    (void)alwaysOnTop;
 #endif
 }
 
@@ -298,6 +353,11 @@ PluginEditorWindow::PluginEditorWindow(IPluginNode* plugin,
     if (editorComp == nullptr)
         editorComp = new HeadlessPluginParamsView(plugin);
 
+    // Finalize window flags BEFORE setContentOwned() so JUCE does not recreate
+    // the native X11 peer (and destroy an embedded CLAP child window) after set_parent().
+    setResizable(canResize, false);
+    setAlwaysOnTop(attached_);
+
     editorComp->addKeyListener(this);
     auto* container = new ContentContainer(
         juce::String(title.empty() ? "Plugin Editor" : title),
@@ -308,8 +368,6 @@ PluginEditorWindow::PluginEditorWindow(IPluginNode* plugin,
     container_ = container;
 
     setContentOwned(container, true);
-    setResizable(canResize, false);
-    setAlwaysOnTop(attached_);
 
     if (attached_ && hostBounds_.valid())
         recenterOverHost();
@@ -317,7 +375,7 @@ PluginEditorWindow::PluginEditorWindow(IPluginNode* plugin,
         centreWithSize(std::max(100, getWidth()), std::max(80, getHeight()));
 
     setVisible(true);
-    applyTransientParentHint(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+    applyWindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
     if (attached_ && hostBounds_.valid())
         recenterOverHost();
 }
@@ -354,8 +412,10 @@ void PluginEditorWindow::setAttached(bool attached,
     if (container_ != nullptr)
         container_->setAttached(attached_);
 
+#if !defined(__linux__)
     setAlwaysOnTop(attached_);
-    applyTransientParentHint(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+#endif
+    applyWindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
     if (attached_ && hostBounds_.valid())
         recenterOverHost();
 

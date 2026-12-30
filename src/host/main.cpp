@@ -161,7 +161,9 @@ int parseTestLatency(const PluginDescriptor& desc)
     return 0;
 }
 
-void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindowHandle) noexcept
+void applyX11WindowHints(juce::ComponentPeer* peer,
+                         uint64_t parentWindowHandle,
+                         bool alwaysOnTop) noexcept
 {
 #if defined(__linux__)
     if (peer == nullptr)
@@ -188,6 +190,9 @@ void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindo
     using SetTransientFn = int (*)(void*, unsigned long, unsigned long);
     using InternAtomFn = unsigned long (*)(void*, const char*, int);
     using DeletePropFn = int (*)(void*, unsigned long, unsigned long);
+    using DefaultScreenFn = int (*)(void*);
+    using RootWindowFn = unsigned long (*)(void*, int);
+    using SendEventFn = int (*)(void*, unsigned long, int, long, void*);
     using FlushFn = int (*)(void*);
 
     auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
@@ -195,6 +200,9 @@ void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindo
     auto setTransient = reinterpret_cast<SetTransientFn>(::dlsym(x11, "XSetTransientForHint"));
     auto internAtom = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
     auto deleteProp = reinterpret_cast<DeletePropFn>(::dlsym(x11, "XDeleteProperty"));
+    auto defaultScreen = reinterpret_cast<DefaultScreenFn>(::dlsym(x11, "XDefaultScreen"));
+    auto rootWindow = reinterpret_cast<RootWindowFn>(::dlsym(x11, "XRootWindow"));
+    auto sendEvent = reinterpret_cast<SendEventFn>(::dlsym(x11, "XSendEvent"));
     auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
 
     if (openDisplay != nullptr && closeDisplay != nullptr)
@@ -211,6 +219,52 @@ void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindo
                 if (atom != 0ul)
                     deleteProp(dpy, childWin, atom);
             }
+
+            // Toggle _NET_WM_STATE_ABOVE in-place without calling JUCE's setAlwaysOnTop()
+            // on an already-mapped window (which recreates the X11 peer and destroys child windows).
+            if (internAtom != nullptr && defaultScreen != nullptr &&
+                rootWindow != nullptr && sendEvent != nullptr)
+            {
+                const unsigned long wmState = internAtom(dpy, "_NET_WM_STATE", 0);
+                const unsigned long wmStateAbove = internAtom(dpy, "_NET_WM_STATE_ABOVE", 0);
+                if (wmState != 0ul && wmStateAbove != 0ul)
+                {
+                    struct X11ClientMessageEvent
+                    {
+                        int type;
+                        unsigned long serial;
+                        int send_event;
+                        void* display;
+                        unsigned long window;
+                        unsigned long message_type;
+                        int format;
+                        long data[5];
+                    };
+                    union X11Event
+                    {
+                        X11ClientMessageEvent xclient;
+                        long pad[24];
+                    };
+
+                    X11Event ev{};
+                    ev.xclient.type = 33; // ClientMessage
+                    ev.xclient.send_event = 1;
+                    ev.xclient.display = dpy;
+                    ev.xclient.window = childWin;
+                    ev.xclient.message_type = wmState;
+                    ev.xclient.format = 32;
+                    ev.xclient.data[0] = alwaysOnTop ? 1L : 0L; // _NET_WM_STATE_ADD / _NET_WM_STATE_REMOVE
+                    ev.xclient.data[1] = static_cast<long>(wmStateAbove);
+                    ev.xclient.data[2] = 0L;
+                    ev.xclient.data[3] = 1L; // Normal application source indication
+                    ev.xclient.data[4] = 0L;
+
+                    const unsigned long root = rootWindow(dpy, defaultScreen(dpy));
+                    constexpr long kSubstructureMask = (1L << 19) | (1L << 20);
+                    sendEvent(dpy, root, 0, kSubstructureMask, &ev);
+                }
+            }
+
             if (flushFn != nullptr)
                 flushFn(dpy);
             closeDisplay(dpy);
@@ -222,6 +276,7 @@ void applyTransientParentHintX11(juce::ComponentPeer* peer, uint64_t parentWindo
 #else
     (void)peer;
     (void)parentWindowHandle;
+    (void)alwaysOnTop;
 #endif
 }
 
@@ -383,6 +438,12 @@ public:
             editorComp->addKeyListener(this);
         }
 
+        // Finalize window flags BEFORE setContentOwned() so JUCE does not recreate
+        // the native X11 peer (and destroy an embedded CLAP child window) after set_parent().
+        setResizable(allowResize, allowResize);
+        setAlwaysOnTop(attached_);
+        addKeyListener(this);
+
         auto* container = new WorkerEditorContainer(
             title,
             attached_,
@@ -392,17 +453,13 @@ public:
         container_ = container;
 
         setContentOwned(container, true);
-        setResizable(allowResize, allowResize);
-        addKeyListener(this);
-
-        setAlwaysOnTop(attached_);
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
         else
             centreWithSize(getWidth(), getHeight());
 
         setVisible(true);
-        applyTransientParentHintX11(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
         toFront(true);
@@ -440,8 +497,10 @@ public:
         if (container_ != nullptr)
             container_->setAttached(attached_);
 
+#if !defined(__linux__)
         setAlwaysOnTop(attached_);
-        applyTransientParentHintX11(getPeer(), attached_ ? parentWindowHandle_ : 0u);
+#endif
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
 
