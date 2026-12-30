@@ -686,13 +686,13 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
         auto nnc = nn.handleKey(kEnter(), emptyCtx);
         REQUIRE(std::holds_alternative<cmd::TogglePianoRollNote>(nnc[0]));
 
-        // INSERT mode: same precedence; note path also advances the cursor.
+        // INSERT mode: unified PianoRollClip single source of truth emits TogglePianoRollNote and advances cursor.
         ModalInputRouter ins;
         ins.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, stepCtx);
         ins.handleKey(kChar('i'), stepCtx);
         auto insc = ins.handleKey(kEnter(), stepCtx);
-        REQUIRE(std::holds_alternative<cmd::SetStep>(insc[0]));
-        REQUIRE(std::get<cmd::SetStep>(insc[0]).step == 0);
+        REQUIRE(std::holds_alternative<cmd::TogglePianoRollNote>(insc[0]));
+        REQUIRE(std::get<cmd::TogglePianoRollNote>(insc[0]).tick == 0);
 
         ModalInputRouter ins2;
         ins2.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, noteCtx);
@@ -1596,8 +1596,8 @@ TEST_CASE("ModalInputRouter logs executed Ex commands (INFO cmd) and parse error
     const auto logPath = Logger::instance().logFilePath();
     std::ifstream in(logPath);
     const std::string logText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    REQUIRE(logText.find("[INFO] [cmd] Ex command: :clearpr") != std::string::npos);
-    REQUIRE(logText.find("[WARN] [cmd] Ex parse error for ':cleapr'") != std::string::npos);
+    REQUIRE(logText.find("[INFO ] [cmd] Ex command: :clearpr") != std::string::npos);
+    REQUIRE(logText.find("[WARN ] [cmd] Ex parse error for ':cleapr'") != std::string::npos);
 
     Logger::instance().shutdown();
     std::filesystem::remove_all(logDir, ec);

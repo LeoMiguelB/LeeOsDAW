@@ -132,15 +132,17 @@ TEST_CASE("UndoStack multi-step undo/redo and bounded 128-entry history", "[phas
 
     REQUIRE(state.bpm() == Catch::Approx(135.0));
     REQUIRE(state.stepAt(0, 0));
-    REQUIRE(state.channels()[0].pianoRoll.notes().size() == 1);
+    REQUIRE(state.channels()[0].pianoRoll.notes().size() == 2);
 
-    // Undo note
+    // Undo note (leaves the unified step one-shot note intact)
     state.applyCommand(cmd::Undo{});
-    REQUIRE(state.channels()[0].pianoRoll.notes().empty());
+    REQUIRE(state.channels()[0].pianoRoll.notes().size() == 1);
+    REQUIRE(state.channels()[0].pianoRoll.notes()[0].isStepOneShot);
     REQUIRE(state.stepAt(0, 0));
 
     // Undo step
     state.applyCommand(cmd::Undo{});
+    REQUIRE(state.channels()[0].pianoRoll.notes().empty());
     REQUIRE_FALSE(state.stepAt(0, 0));
     REQUIRE(state.bpm() == Catch::Approx(135.0));
 
@@ -155,7 +157,7 @@ TEST_CASE("UndoStack multi-step undo/redo and bounded 128-entry history", "[phas
     state.applyCommand(cmd::Redo{});
     REQUIRE(state.stepAt(0, 0));
     state.applyCommand(cmd::Redo{});
-    REQUIRE(state.channels()[0].pianoRoll.notes().size() == 1);
+    REQUIRE(state.channels()[0].pianoRoll.notes().size() == 2);
 
     // Bounded history check (150 edits -> capped at 128)
     for (int i = 0; i < 150; ++i)

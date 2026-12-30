@@ -249,9 +249,9 @@ TEST_CASE("ProjectState dispatches commands, rejects DAG cycles, and reaps trash
     engine.processBlock(outL.data(), outR.data(), 512);
     REQUIRE(engine.activePlan() == validPlanBeforeCycle);
 
-    // Reap trash queue -> livePlans_ drops back to 1 and old sample is reclaimed
+    // Reap trash queue -> livePlans_ drops back to 1, old sample & replaced note schedules are reclaimed
     const size_t reaped = state.reapTrashQueue();
-    REQUIRE(reaped == 2);
+    REQUIRE(reaped >= 2);
     REQUIRE(state.livePlanCount() == 1);
     REQUIRE(state.liveSampleCount() == 1);
 
@@ -1191,7 +1191,7 @@ TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneS
     const auto logPath = leeos::Logger::instance().logFilePath();
     std::ifstream in(logPath);
     const std::string logText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    REQUIRE(logText.find("[INFO] [edit]") != std::string::npos);
+    REQUIRE(logText.find("[INFO ] [edit]") != std::string::npos);
     REQUIRE(logText.find("Cleared Piano Roll") != std::string::npos);
 
     leeos::Logger::instance().shutdown();

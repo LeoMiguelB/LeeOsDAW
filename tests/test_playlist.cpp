@@ -100,8 +100,9 @@ TEST_CASE("compilePlaylistPlan emits both step hits and Piano Roll notes on one 
     std::vector<PatternData> patterns(1);
     patterns[0].name = "Both";
     patterns[0].lengthSteps = 16;
-    patterns[0].channelSteps[0] = (1ULL << 0);                       // step hit on step 1
-    patterns[0].channelPianoRolls[0].addNote(0, 240, 67, 0.9f, false); // authored note at same tick
+    patterns[0].channelSteps[0] = (1ULL << 0);                              // projected step mask
+    patterns[0].channelPianoRolls[0].addNote(0, 240, 60, 1.0f, false, true); // unified step one-shot note
+    patterns[0].channelPianoRolls[0].addNote(0, 240, 67, 0.9f, false);       // authored note at same tick
 
     PlaylistModel pl;
     PlaylistClip c0;

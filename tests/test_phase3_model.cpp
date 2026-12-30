@@ -296,9 +296,9 @@ TEST_CASE("ProjectSerializer persists isStepOneShot and migrates legacy v1/v2 st
         R"("mixerNodes":[],"mixerEdges":[{"fromNode":1,"toNode":0}]})";
 
     const auto res = ProjectSerializer::fromJsonString(legacyV1);
-    REQUIRE(res.ok);
-    REQUIRE(res.snapshot.channels.size() == 1u);
-    const auto& ch = res.snapshot.channels[0];
+    REQUIRE(res.ok());
+    REQUIRE(res.snapshot->channels.size() == 1u);
+    const auto& ch = res.snapshot->channels[0];
     REQUIRE(ch.notes.size() == 2u);
     // Existing note at tick 0 preserved (not duplicated)
     bool foundExisting = false;
@@ -315,15 +315,15 @@ TEST_CASE("ProjectSerializer persists isStepOneShot and migrates legacy v1/v2 st
     REQUIRE(ch.stepMask == 5ULL);
 
     // 2. Round-trip preserves isStepOneShot on both channel and pattern notes
-    const std::string jsonOut = ProjectSerializer::toJsonString(res.snapshot);
+    const std::string jsonOut = ProjectSerializer::toJsonString(*res.snapshot);
     REQUIRE(jsonOut.find("isStepOneShot") != std::string::npos);
     const auto rt = ProjectSerializer::fromJsonString(jsonOut);
-    REQUIRE(rt.ok);
-    REQUIRE(rt.snapshot.channels[0].notes.size() == 2u);
-    REQUIRE(rt.snapshot.patterns.size() == 1u);
-    REQUIRE(rt.snapshot.patterns[0].channelPianoRolls[0].size() == 2u);
+    REQUIRE(rt.ok());
+    REQUIRE(rt.snapshot->channels[0].notes.size() == 2u);
+    REQUIRE(rt.snapshot->patterns.size() == 1u);
+    REQUIRE(rt.snapshot->patterns[0].channelPianoRolls[0].notes().size() == 2u);
     int oneShotCount = 0;
-    for (const auto& n : rt.snapshot.patterns[0].channelPianoRolls[0].notes())
+    for (const auto& n : rt.snapshot->patterns[0].channelPianoRolls[0].notes())
         if (n.isStepOneShot)
             ++oneShotCount;
     REQUIRE(oneShotCount == 1);
