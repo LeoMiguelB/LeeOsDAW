@@ -1,6 +1,17 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(LeeOsDAW VERSION 0.1.0 LANGUAGES C CXX)
+set(LEEOS_VERSION "0.2.0" CACHE STRING "LeeOsDAW version string (e.g. 0.2.0 or 0.2.0-rc.1)")
+string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" LEEOS_NUMERIC_VERSION "${LEEOS_VERSION}")
+if(NOT LEEOS_NUMERIC_VERSION)
+    set(LEEOS_NUMERIC_VERSION "0.2.0")
+endif()
+
+project(LeeOsDAW VERSION ${LEEOS_NUMERIC_VERSION} LANGUAGES C CXX)
+set(LEEOS_VERSION_STRING "${LEEOS_VERSION}")
+
+include(GNUInstallDirs)
+
+option(LEEOS_BUILD_TESTS "Build the Catch2 unit and integration test suite" ON)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,13 +71,15 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-FetchContent_Declare(
-    Catch2
-    GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-    GIT_TAG v3.7.1
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(Catch2)
+if(LEEOS_BUILD_TESTS)
+    FetchContent_Declare(
+        Catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG v3.7.1
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(Catch2)
+endif()
 
 FetchContent_Declare(
     clap
@@ -144,7 +157,7 @@ target_compile_definitions(leeos_engine
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+        JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
 )
 
 target_compile_options(leeos_engine
@@ -171,7 +184,7 @@ target_compile_definitions(leeos_device
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+        JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
 )
 
 target_compile_options(leeos_device
@@ -203,7 +216,7 @@ target_compile_definitions(leeos_plugins
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+        JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
 )
 
 target_compile_options(leeos_plugins
@@ -280,7 +293,7 @@ target_compile_definitions(leeos_ui
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+        JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
 )
 
 target_compile_options(leeos_ui
@@ -316,7 +329,7 @@ target_compile_definitions(leeos_daw
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+        JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
 )
 
 target_compile_options(leeos_daw
@@ -324,62 +337,70 @@ target_compile_options(leeos_daw
         $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
 )
 
-# Unit and integration test suite
-add_executable(leeos_tests
-    tests/TestHelpers.cpp
-    tests/HeadlessSessionRunner.cpp
-    tests/test_logger.cpp
-    tests/test_foundation.cpp
-    tests/test_clock_and_sampler.cpp
-    tests/test_mixer_dag.cpp
-    tests/test_vim_router.cpp
-    tests/test_engine_and_state.cpp
-    tests/test_device_controller.cpp
-    tests/test_ui_smoke.cpp
-    tests/test_system_soak.cpp
-    tests/test_golden_regression.cpp
-    tests/test_plugin_hosting.cpp
-    tests/test_piano_roll.cpp
-    tests/test_fuzzy_palette.cpp
-    tests/test_piano_roll_and_fx_engine.cpp
-    tests/test_phase2_model.cpp
-    tests/test_phase2_soak.cpp
-    tests/test_phase2_golden.cpp
-    tests/test_stft_stretch.cpp
-    tests/test_mixer_sends_and_sidechain.cpp
-    tests/test_playlist.cpp
-    tests/test_playlist_engine.cpp
-    tests/test_recording_and_export.cpp
-    tests/test_phase3_model.cpp
-    tests/test_phase3_soak.cpp
-    tests/test_phase3_golden.cpp
-    tests/test_plugin_sandbox.cpp
-    tests/test_sample_picker.cpp
-    tests/test_paths_manager.cpp
-)
+if(LEEOS_BUILD_TESTS)
+    # Unit and integration test suite
+    add_executable(leeos_tests
+        tests/TestHelpers.cpp
+        tests/HeadlessSessionRunner.cpp
+        tests/test_logger.cpp
+        tests/test_foundation.cpp
+        tests/test_clock_and_sampler.cpp
+        tests/test_mixer_dag.cpp
+        tests/test_vim_router.cpp
+        tests/test_engine_and_state.cpp
+        tests/test_device_controller.cpp
+        tests/test_ui_smoke.cpp
+        tests/test_system_soak.cpp
+        tests/test_golden_regression.cpp
+        tests/test_plugin_hosting.cpp
+        tests/test_piano_roll.cpp
+        tests/test_fuzzy_palette.cpp
+        tests/test_piano_roll_and_fx_engine.cpp
+        tests/test_phase2_model.cpp
+        tests/test_phase2_soak.cpp
+        tests/test_phase2_golden.cpp
+        tests/test_stft_stretch.cpp
+        tests/test_mixer_sends_and_sidechain.cpp
+        tests/test_playlist.cpp
+        tests/test_playlist_engine.cpp
+        tests/test_recording_and_export.cpp
+        tests/test_phase3_model.cpp
+        tests/test_phase3_soak.cpp
+        tests/test_phase3_golden.cpp
+        tests/test_plugin_sandbox.cpp
+        tests/test_sample_picker.cpp
+        tests/test_paths_manager.cpp
+    )
 
-target_link_libraries(leeos_tests
-    PRIVATE
-        leeos_ui
-        Catch2::Catch2WithMain
-)
+    target_link_libraries(leeos_tests
+        PRIVATE
+            leeos_ui
+            Catch2::Catch2WithMain
+    )
 
-target_compile_definitions(leeos_tests
-    PRIVATE
-        LEEOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-        LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
-        LEEOS_PLUGIN_HOST_EXECUTABLE="$<TARGET_FILE:leeos_plugin_host>"
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_DISPLAY_SPLASH_SCREEN=0
-        JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
-        JUCE_APPLICATION_VERSION_STRING="0.1.0"
-)
+    target_compile_definitions(leeos_tests
+        PRIVATE
+            LEEOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+            LEEOS_SCANNER_EXECUTABLE="$<TARGET_FILE:leeos_plugin_scanner>"
+            LEEOS_PLUGIN_HOST_EXECUTABLE="$<TARGET_FILE:leeos_plugin_host>"
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_DISPLAY_SPLASH_SCREEN=0
+            JUCE_APPLICATION_NAME_STRING="LeeOsDAW"
+            JUCE_APPLICATION_VERSION_STRING="${LEEOS_VERSION_STRING}"
+    )
 
-target_compile_options(leeos_tests
-    PRIVATE
-        $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
-)
+    target_compile_options(leeos_tests
+        PRIVATE
+            $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
+    )
+
+    leeos_apply_sanitizers(leeos_tests)
+
+    include(CTest)
+    include(Catch)
+    catch_discover_tests(leeos_tests)
+endif()
 
 leeos_apply_sanitizers(leeos_engine)
 leeos_apply_sanitizers(leeos_device)
@@ -388,8 +409,28 @@ leeos_apply_sanitizers(leeos_plugin_scanner)
 leeos_apply_sanitizers(leeos_plugin_host)
 leeos_apply_sanitizers(leeos_ui)
 leeos_apply_sanitizers(leeos_daw)
-leeos_apply_sanitizers(leeos_tests)
 
-include(CTest)
-include(Catch)
-catch_discover_tests(leeos_tests)
+# Install rules for portable bundles, AppImage, and future installers
+install(TARGETS leeos_daw leeos_plugin_scanner leeos_plugin_host
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT leeos_runtime
+    BUNDLE DESTINATION . COMPONENT leeos_runtime
+)
+
+install(FILES
+    ${CMAKE_SOURCE_DIR}/LICENSE
+    ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md
+    ${CMAKE_SOURCE_DIR}/README.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+    COMPONENT leeos_runtime
+)
+
+if(UNIX AND NOT APPLE)
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/linux/leeos-daw.desktop
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
+        COMPONENT leeos_runtime
+    )
+    install(FILES ${CMAKE_SOURCE_DIR}/packaging/linux/leeos-daw.svg
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps
+        COMPONENT leeos_runtime
+    )
+endif()

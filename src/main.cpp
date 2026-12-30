@@ -24,6 +24,59 @@
 namespace leeos
 {
 
+namespace
+{
+
+std::string resolveHelperExecutable(const char* baseName,
+                                    const char* envOverrideVar,
+                                    const char* compileTimeFallback)
+{
+    if (envOverrideVar != nullptr)
+    {
+        if (const char* envPath = std::getenv(envOverrideVar); envPath != nullptr && envPath[0] != '\0')
+        {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(envPath, ec))
+                return envPath;
+        }
+    }
+
+#if defined(_WIN32)
+    const std::string fileName = std::string(baseName) + ".exe";
+#else
+    const std::string fileName = baseName;
+#endif
+
+    const auto exeDir = std::filesystem::path(
+        juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+            .getParentDirectory()
+            .getFullPathName()
+            .toStdString());
+
+    const std::filesystem::path candidates[] = {
+        exeDir / fileName,
+        exeDir / ".." / "libexec" / "leeos" / fileName,
+        exeDir / ".." / "lib" / "leeos" / fileName,
+    };
+
+    for (const auto& candidate : candidates)
+    {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(candidate, ec))
+        {
+            const auto canonical = std::filesystem::weakly_canonical(candidate, ec);
+            return ec ? candidate.string() : canonical.string();
+        }
+    }
+
+    if (compileTimeFallback != nullptr && compileTimeFallback[0] != '\0')
+        return compileTimeFallback;
+
+    return fileName;
+}
+
+} // namespace
+
 class LeeOsDAWApplication final : public juce::JUCEApplication
 {
 public:
@@ -72,7 +125,7 @@ public:
     };
 
     const juce::String getApplicationName() override { return "LeeOsDAW"; }
-    const juce::String getApplicationVersion() override { return "0.2.0"; }
+    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise(const juce::String&) override
@@ -94,21 +147,26 @@ public:
         else
             logDir = std::filesystem::path(configDir.getFullPathName().toStdString()) / "logs";
 
+        const std::string scannerExecutable = resolveHelperExecutable(
+            "leeos_plugin_scanner", "LEEOS_SCANNER_EXECUTABLE", LEEOS_SCANNER_EXECUTABLE);
+        const std::string pluginHostExecutable = resolveHelperExecutable(
+            "leeos_plugin_host", "LEEOS_PLUGIN_HOST_EXECUTABLE", LEEOS_PLUGIN_HOST_EXECUTABLE);
+
         Logger::instance().init(logDir, 5);
         Logger::instance().installCrashHandlers(logDir / "crash.log");
         Logger::instance().logInfo("app",
             "Starting LeeOsDAW v" + getApplicationVersion().toStdString()
             + " | configDir=" + configDir.getFullPathName().toStdString()
             + " | logDir=" + logDir.string()
-            + " | scanner=" + LEEOS_SCANNER_EXECUTABLE
-            + " | pluginHost=" + LEEOS_PLUGIN_HOST_EXECUTABLE);
+            + " | scanner=" + scannerExecutable
+            + " | pluginHost=" + pluginHostExecutable);
         pluginCatalog_ = std::make_unique<PluginCatalog>(
             std::filesystem::path(configDir.getChildFile("plugin_cache.json").getFullPathName().toStdString()),
             std::filesystem::path(configDir.getChildFile("plugin_blacklist.json").getFullPathName().toStdString()),
-            std::make_unique<SubprocessPluginScanner>(LEEOS_SCANNER_EXECUTABLE));
+            std::make_unique<SubprocessPluginScanner>(scannerExecutable));
         pluginCatalog_->loadCacheFromDisk();
 
-        state_.sandboxManager().setWorkerExecutablePath(LEEOS_PLUGIN_HOST_EXECUTABLE);
+        state_.sandboxManager().setWorkerExecutablePath(pluginHostExecutable);
         const auto legacyRootsPath =
             std::filesystem::path(configDir.getChildFile("browser_roots.json").getFullPathName().toStdString());
         const auto pathsJsonPath =

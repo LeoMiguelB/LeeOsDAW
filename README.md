@@ -57,3 +57,14 @@ LeeOsDAW is built in focused phases:
 ## Unified Directory Picker & Paths Manager
 
 Manage plugin search paths, sample library roots, and default recording/export directories from the floating 3-tab Paths Manager (`:paths`, `:pluginpaths`, `/` Palette, or the Browser `Paths` button), backed by `~/.config/LeeOsDAW/paths.json` (with automatic migration from `browser_roots.json`). All folder-selection actions (`:roots add`, `:pluginpaths add`, `:scan!`, `:browser!`, and Paths Manager tabs) open the keyboard-first Neovim-style Unified Directory Picker with `Ctrl-o` native OS folder dialog fallback.
+
+---
+
+## License
+
+LeeOsDAW is dual-licensed:
+
+- **Open Source (GNU AGPLv3):** Free to use, study, modify, and distribute under the terms of the [GNU Affero General Public License v3.0](LICENSE). Musicians, producers, and studios are free to use LeeOsDAW to create and release commercial music.
+- **Commercial License:** If you wish to incorporate, fork, or redistribute LeeOsDAW in a proprietary or closed-source product without the copyleft obligations of the AGPLv3, contact the repository maintainer to arrange a commercial license.
+
+See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for attributions and licenses of third-party libraries (JUCE 8, CLAP, Signalsmith Stretch, Signalsmith Linear, and Catch2).

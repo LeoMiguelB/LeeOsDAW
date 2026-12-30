@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LeeOsDAW
+GenericName=Digital Audio Workstation
+Comment=Fast, keyboard-first Digital Audio Workstation with Vim-style modal editing
+Exec=LeeOsDAW %f
+Icon=leeos-daw
+Terminal=false
+Categories=AudioVideo;Audio;Music;Sequencer;
+Keywords=daw;audio;music;sequencer;midi;clap;vst3;lv2;vim;
+StartupWMClass=LeeOsDAW
