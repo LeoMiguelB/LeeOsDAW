@@ -17,7 +17,7 @@ LeeOsDAW supports up to **64 independent Patterns** (`Pattern 1` .. `Pattern 64`
   :patdel 2                  # Tombstone Pattern 2 (keeps indices stable, removes its clips; refuses last pattern)
   ```
 - **Switch between Pattern and Song playback:**
-  - Press **`Ctrl-t`** in `NORMAL` mode (or run `:mode song` / `:mode pat`).
+  - Starting playback from stopped (`Space` / `Ctrl+Space`) is **window-aware**: pressing Play while focused on the **Playlist** switches automatically to **`SONG`** mode; pressing Play while focused on **Channel Rack** or **Piano Roll** switches to **`PAT`** mode (preserving playhead position so post-cut `S` playback starts at the exact `sliceTick`). Press **`Ctrl-t`** or run `:mode song` / `:mode pat` to override explicitly (`Mixer`/`Browser` preserve the current mode).
   - **`PAT` mode:** Loops only the currently selected pattern—great for writing a new section.
   - **`SONG` mode:** Plays your entire **Playlist** timeline from Bar 1 across all 16 tracks. The Playlist playhead tracks absolute song time (`songTick % songLength`) instead of wrapping per pattern.
 
@@ -129,7 +129,7 @@ Example:
    - `Ctrl-Enter`: Drop clip, advance to next track, & stay open
    - `Shift-Enter`: Drop clip on next track & close
 
-> **Async Decode & Waveforms:** Dropped and `:clip audio` clips insert an immediate placeholder (`[Loading...]`) and decode asynchronously off the UI thread while preserving `clipId`. Once decoded, the clip resizes to its true sample duration (unless manually resized) and renders a normalized 64-bin waveform inside the clip body.
+> **Async Decode & Waveforms:** Dropped and `:clip audio` clips insert an immediate placeholder (`[Loading...]`) and decode asynchronously off the UI thread while preserving `clipId`. Once decoded, the clip resizes to its true sample duration (unless manually resized) and renders a normalized 64-bin waveform in unclipped timeline coordinates (zooming in crops accurately rather than compressing the waveform). Overriding a synced `[AUDIO]` Channel Rack row with a new one-shot sample updates every linked Playlist Audio clip and recomputes its waveform automatically.
 
 > **Linux Terminal File Managers:** Terminal file managers (`yazi`, `lf`, etc.) cannot emit X11 XDND file drops. Use `gf`, `Ctrl-v` clipboard paste, or `Ctrl-o` native OS file dialog instead.
 

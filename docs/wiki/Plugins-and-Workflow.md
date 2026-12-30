@@ -39,8 +39,8 @@ flowchart LR
 
 | Task | Command / Shortcut | Example |
 | :--- | :--- | :--- |
-| Load synth on channel | `:plugin <ch> <query>` | `:plugin 5 Surge` |
-| Append FX to mixer strip | `:fx <insN\|master> <query>` | `:fx ins1 Compressor` |
+| Load synth on channel | `a` (Rack), right-click → **Load Instrument Plugin...**, or `:plugin <ch> <query>` | `:plugin 5 Surge` |
+| Append FX to mixer strip | Empty FX slot click, right-click → **Add FX Plugin...**, `a`/`Enter` (Mixer), or `:fx <insN\|master> <query>` | `:fx ins1 Compressor` |
 | Bypass FX slot (`1..8`) | `:bypass <insN\|master> <slot>` | `:bypass ins1 1` |
 | Remove FX slot (`1..8`) | `:rmfx <insN\|master> <slot>` | `:rmfx ins1 1` |
 | Set parameter headlessly (`0.0..1.0`) | `:param <target> <slot> <nameOrIdx> <val>` | `:param 5 0 Cutoff 0.65` |

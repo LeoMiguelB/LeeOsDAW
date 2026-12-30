@@ -62,8 +62,9 @@ flowchart LR
   - Press `<` / `>` in the Channel Rack (or run `:route 1 ins5`) to change which insert a channel feeds. You can even route a channel straight to `master` (`M`).
   - Run `:route ins1 ins5` to route one mixer insert into another insert, creating a **submix / group bus** (like a Drum Bus) with shared FX and one master fader for all your drums.
 - **Per-Strip FX Chains:** Every insert (`ins1`..`ins16`) and the `master` bus supports up to **8 serial FX plugin slots** (`CLAP`, `VST3`, or `LV2`). The **8-slot FX inspector column** on the right side of the Mixer pane displays the focused strip's plugin name, bypass LED, and crashed badge (`[!]`):
-  - **Mouse:** Click slot body to select & open GUI, click bypass LED to toggle bypass, right-click for Open GUI / Toggle Bypass / Move Up / Move Down / Remove.
-  - **Keyboard (`NORMAL` in Mixer):** `1`–`8` or `Ctrl-j`/`Ctrl-k` select FX slot, `b` toggle bypass, `x` remove, `J`/`K` reorder down/up (`cmd::ReorderMixerFx`), `go` open GUI, `gr` reload.
+  - **Add FX Plugin:** Click any **empty FX slot**, right-click any slot → **Add FX Plugin...**, or press **`a`** / **`Enter`** on an empty slot to open the Fuzzy Palette pre-filtered to **Effects** (`CLAP`/`VST3`/`LV2` badges; `Enter` appends to the focused strip). You can also use `/` or `:fx <insN|master> <query>`.
+  - **Mouse:** Click occupied slot body to select & open GUI, click bypass LED to toggle bypass, right-click for Add FX Plugin... / Open GUI / Toggle Bypass / Move Up / Move Down / Remove.
+  - **Keyboard (`NORMAL` in Mixer):** `g1`–`g8` or `Ctrl-j`/`Ctrl-k` select FX slot (leaving bare `1`–`8` free for numeric counts like `20j`), `a` / `Enter` on empty slot opens FX picker, `b` toggle bypass, `x` remove, `J`/`K` reorder down/up (`cmd::ReorderMixerFx`), `go` open GUI, `gr` reload.
   - **Ex commands:** `:fx ins1 <query>`, `:bypass ins1 <1..8>`, `:rmfx ins1 <1..8>`, `:param`.
 - **Coalesced Fader & Pan Undo:** Continuous mouse drags on Mixer faders and pan bars (and Transport Bar BPM drags) capture one pre-drag snapshot on `mouseDown`, apply live updates without pushing intermediate snapshots during `mouseDrag`, and commit a single undo entry on `mouseUp`.
 - **Double-Click / `Alt+Click` Resets:** Double-click or `Alt+click` any fader to reset to `0.0 dB`, or any pan bar to reset to `0.0` (center), as an undoable edit.
