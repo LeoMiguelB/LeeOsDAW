@@ -1,10 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+#include "engine/Logger.h"
 #include "model/CommandParser.h"
 #include "model/ModalInputRouter.h"
 #include "model/ProjectCommand.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <variant>
 #include <vector>
@@ -652,24 +656,21 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
         fr.handleKey(kEsc(), ctx);
     }
 
-    // Piano Roll Enter precedence: authored note wins; step-note toggles the step.
+    // Piano Roll Enter uniformly dispatches TogglePianoRollNote on the single-source-of-truth note list.
     {
         auto stepCtx = makeCtx(4, 16);
         stepCtx.gridSnapTicks = 240;
-        stepCtx.readStep = [](int, int step) { return step == 0; };
-        stepCtx.hasPianoRollNote = [](int, int64_t, int) { return false; };
 
-        // Step-note only -> SetStep{ch, step, false}
         ModalInputRouter sn;
         sn.syncFocusAndCursor(FocusedPane::PianoRoll, CursorPos{0, 0, 1, 0, 60}, stepCtx);
         auto snc = sn.handleKey(kEnter(), stepCtx);
         REQUIRE(snc.size() == 1);
-        const auto& ss = std::get<cmd::SetStep>(snc[0]);
-        REQUIRE(ss.channel == 0);
-        REQUIRE(ss.step == 0);
-        REQUIRE_FALSE(ss.active);
+        const auto& tn = std::get<cmd::TogglePianoRollNote>(snc[0]);
+        REQUIRE(tn.channel == 0);
+        REQUIRE(tn.tick == 0);
+        REQUIRE(tn.midiNote == 60);
 
-        // Authored note at cursor -> TogglePianoRollNote (step untouched)
+        // Authored note at cursor -> TogglePianoRollNote
         auto noteCtx = stepCtx;
         noteCtx.hasPianoRollNote = [](int, int64_t tick, int note) { return tick == 0 && note == 60; };
         ModalInputRouter an;
@@ -1565,4 +1566,41 @@ TEST_CASE("CommandParser parses :editor attach, detach, toggle, and rejects inva
     REQUIRE_FALSE(pBad.ok());
     REQUIRE(pBad.error.find("attach, detach, or toggle") != std::string::npos);
 }
+
+TEST_CASE("ModalInputRouter logs executed Ex commands (INFO cmd) and parse errors (WARN cmd)",
+          "[router][logger][cmd]")
+{
+    const auto logDir = std::filesystem::temp_directory_path() / "leeos_ex_cmd_log_test";
+    std::error_code ec;
+    std::filesystem::remove_all(logDir, ec);
+    REQUIRE(Logger::instance().init(logDir, 2));
+
+    ModalInputRouter router;
+    auto ctx = makeCtx(4, 16);
+
+    auto runEx = [&](const std::string& text) {
+        router.handleKey(kChar(':'), ctx);
+        for (char c : text)
+            router.handleKey(kChar(c), ctx);
+        return router.handleKey(kEnter(), ctx);
+    };
+
+    auto okCmds = runEx("clearpr");
+    REQUIRE_FALSE(okCmds.empty());
+    REQUIRE(std::holds_alternative<cmd::ClearPianoRollChannel>(okCmds[0]));
+
+    auto badCmds = runEx("cleapr");
+    REQUIRE_FALSE(badCmds.empty());
+    REQUIRE(std::holds_alternative<cmd::ShowStatusMessage>(badCmds[0]));
+
+    const auto logPath = Logger::instance().logFilePath();
+    std::ifstream in(logPath);
+    const std::string logText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    REQUIRE(logText.find("[INFO] [cmd] Ex command: :clearpr") != std::string::npos);
+    REQUIRE(logText.find("[WARN] [cmd] Ex parse error for ':cleapr'") != std::string::npos);
+
+    Logger::instance().shutdown();
+    std::filesystem::remove_all(logDir, ec);
+}
+
 

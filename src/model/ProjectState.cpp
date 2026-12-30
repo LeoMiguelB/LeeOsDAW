@@ -220,14 +220,22 @@ void ProjectState::pushChannelSteps(int ch)
     if (channels_[static_cast<std::size_t>(ch)].kind == ChannelKind::AudioClip)
         return;
 
+    auto& channel = channels_[static_cast<std::size_t>(ch)];
+    channel.stepMask = channel.pianoRoll.deriveStepMask(patternLength_);
+
     AudioCommand cmd;
     cmd.type = AudioCommandType::SetChannelSteps;
     cmd.channelIndex = ch;
-    cmd.stepMask = channels_[static_cast<std::size_t>(ch)].stepMask;
+    cmd.stepMask = channel.stepMask;
     engine_.commandQueue().tryPush(cmd);
 
     if (activePatternIndex_ >= 0 && activePatternIndex_ < static_cast<int>(patterns_.size()))
-        patterns_[static_cast<std::size_t>(activePatternIndex_)].channelSteps[static_cast<std::size_t>(ch)] = cmd.stepMask;
+    {
+        patterns_[static_cast<std::size_t>(activePatternIndex_)].channelSteps[static_cast<std::size_t>(ch)] = channel.stepMask;
+        patterns_[static_cast<std::size_t>(activePatternIndex_)].channelPianoRolls[static_cast<std::size_t>(ch)].setNotes(
+            channel.pianoRoll.notes());
+    }
+    rebuildAndPushNoteSchedule();
 }
 
 void ProjectState::syncActivePatternFromChannels()
@@ -239,6 +247,7 @@ void ProjectState::syncActivePatternFromChannels()
     pat.lengthSteps = patternLength_;
     for (std::size_t i = 0; i < channels_.size() && i < kMaxChannels; ++i)
     {
+        channels_[i].stepMask = channels_[i].pianoRoll.deriveStepMask(patternLength_);
         pat.channelSteps[i] = channels_[i].stepMask;
         pat.channelPianoRolls[i].setNotes(channels_[i].pianoRoll.notes());
     }
@@ -259,9 +268,15 @@ void ProjectState::syncChannelsFromActivePattern()
 
     for (std::size_t i = 0; i < channels_.size() && i < kMaxChannels; ++i)
     {
-        channels_[i].stepMask = pat.channelSteps[i];
         channels_[i].pianoRoll.setNotes(pat.channelPianoRolls[i].notes());
-        pushChannelSteps(static_cast<int>(i));
+        if (channels_[i].pianoRoll.empty() && pat.channelSteps[i] != 0ULL)
+            channels_[i].pianoRoll.migrateLegacyStepMask(pat.channelSteps[i], patternLength_);
+        channels_[i].stepMask = channels_[i].pianoRoll.deriveStepMask(patternLength_);
+        AudioCommand ac;
+        ac.type = AudioCommandType::SetChannelSteps;
+        ac.channelIndex = static_cast<int>(i);
+        ac.stepMask = channels_[i].stepMask;
+        engine_.commandQueue().tryPush(ac);
     }
     rebuildAndPushNoteSchedule();
 }
@@ -438,7 +453,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             if (c.step < 0 || c.step >= kMaxSteps)
                 return;
-            channels_[static_cast<std::size_t>(c.channel)].stepMask ^= (uint64_t{1} << c.step);
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.toggleStepHit(c.step);
             pushChannelSteps(c.channel);
         },
         [this](const cmd::SetStep& c)
@@ -447,11 +462,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             if (c.step < 0 || c.step >= kMaxSteps)
                 return;
-            const uint64_t bit = uint64_t{1} << c.step;
-            if (c.active)
-                channels_[static_cast<std::size_t>(c.channel)].stepMask |= bit;
-            else
-                channels_[static_cast<std::size_t>(c.channel)].stepMask &= ~bit;
+            channels_[static_cast<std::size_t>(c.channel)].pianoRoll.setStepHit(c.step, c.active);
             pushChannelSteps(c.channel);
         },
         [this](const cmd::ClearStepsRange& c)
@@ -463,13 +474,11 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             const int minSt = std::clamp(std::min(c.minStep, c.maxStep), 0, kMaxSteps - 1);
             const int maxSt = std::clamp(std::max(c.minStep, c.maxStep), 0, kMaxSteps - 1);
 
-            uint64_t clearMask = 0;
-            for (int st = minSt; st <= maxSt; ++st)
-                clearMask |= (uint64_t{1} << st);
-
             for (int ch = minCh; ch <= maxCh; ++ch)
             {
-                channels_[static_cast<std::size_t>(ch)].stepMask &= ~clearMask;
+                auto& pr = channels_[static_cast<std::size_t>(ch)].pianoRoll;
+                for (int st = minSt; st <= maxSt; ++st)
+                    pr.setStepHit(st, false);
                 pushChannelSteps(ch);
             }
         },
@@ -499,11 +508,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
 
                         const size_t idx = static_cast<size_t>(dc * c.buffer.numSteps + ds);
                         const bool val = (idx < c.buffer.steps.size()) ? c.buffer.steps[idx] : false;
-                        const uint64_t bit = uint64_t{1} << dstStep;
-                        if (val)
-                            channels_[static_cast<std::size_t>(dstCh)].stepMask |= bit;
-                        else
-                            channels_[static_cast<std::size_t>(dstCh)].stepMask &= ~bit;
+                        channels_[static_cast<std::size_t>(dstCh)].pianoRoll.setStepHit(dstStep, val);
                         dirty[static_cast<std::size_t>(dstCh)] = true;
                     }
                 }
@@ -558,29 +563,45 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
 
             for (int ch = minCh; ch <= maxCh; ++ch)
             {
-                uint64_t mask = channels_[static_cast<std::size_t>(ch)].stepMask;
-                for (int st = minSt; st <= maxSt; ++st)
+                auto& pr = channels_[static_cast<std::size_t>(ch)].pianoRoll;
+                if (every == 0)
                 {
-                    const uint64_t bit = uint64_t{1} << st;
-                    const bool hit = (every > 0) && (((st - minSt) % every) == offset);
-                    if (every == 0 || !hit)
+                    if (minSt == 0 && maxSt == lastStep)
                     {
-                        if (c.mode == StepFillMode::Replace || every == 0)
-                            mask &= ~bit;
+                        pr.clear();
                     }
-                    else if (hit)
+                    else
                     {
-                        // clang-format off
-                        switch (c.mode)
-                        {
-                        case StepFillMode::Replace:
-                        case StepFillMode::Add: mask |= bit; break;
-                        case StepFillMode::Toggle: mask ^= bit; break;
-                        }
-                        // clang-format on
+                        const int64_t t0 = static_cast<int64_t>(minSt) * static_cast<int64_t>(kTicksPerSixteenth);
+                        const int64_t t1 = static_cast<int64_t>(maxSt + 1) * static_cast<int64_t>(kTicksPerSixteenth) - 1;
+                        pr.deleteRange(t0, t1, 0, 127);
                     }
                 }
-                channels_[static_cast<std::size_t>(ch)].stepMask = mask;
+                else
+                {
+                    for (int st = minSt; st <= maxSt; ++st)
+                    {
+                        const bool hit = (((st - minSt) % every) == offset);
+                        if (!hit)
+                        {
+                            if (c.mode == StepFillMode::Replace)
+                                pr.setStepHit(st, false);
+                        }
+                        else
+                        {
+                            switch (c.mode)
+                            {
+                            case StepFillMode::Replace:
+                            case StepFillMode::Add:
+                                pr.setStepHit(st, true);
+                                break;
+                            case StepFillMode::Toggle:
+                                pr.toggleStepHit(st);
+                                break;
+                            }
+                        }
+                    }
+                }
                 pushChannelSteps(ch);
             }
 
@@ -590,6 +611,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastStatusMessage_ = label + " Steps cleared ("
                     + std::to_string(minSt + 1) + ".." + std::to_string(maxSt + 1) + ")";
+                Logger::instance().logInfo("edit", "Cleared channel notes/steps: " + lastStatusMessage_);
             }
             else
             {
@@ -1963,9 +1985,11 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             }
             channels_[static_cast<std::size_t>(ch)].pianoRoll.clear();
+            channels_[static_cast<std::size_t>(ch)].stepMask = 0ULL;
             rebuildAndPushNoteSchedule();
-            lastStatusMessage_ = formatTargetLabel(channels_, CommandTarget{TargetKind::Channel, ch})
-                + " Piano Roll cleared";
+            const std::string label = formatTargetLabel(channels_, CommandTarget{TargetKind::Channel, ch});
+            lastStatusMessage_ = label + " Piano Roll cleared";
+            Logger::instance().logInfo("edit", "Cleared Piano Roll on " + label);
         },
         [this](const cmd::SetChannelPitch& c)
         {
@@ -2236,15 +2260,6 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 ch.pianoRoll.removeNoteById(note->id);
                 rebuildAndPushNoteSchedule();
-            }
-            else if (c.midiNote == 60 && c.tick >= 0)
-            {
-                const int step = static_cast<int>(c.tick / static_cast<int64_t>(kTicksPerSixteenth));
-                if (step >= 0 && step < kMaxSteps && (ch.stepMask & (uint64_t{1} << step)) != 0ULL)
-                {
-                    ch.stepMask &= ~(uint64_t{1} << step);
-                    pushChannelSteps(c.channel);
-                }
             }
         },
         [this](const cmd::DeleteClipAtCursor& c)
@@ -3834,8 +3849,9 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         ChannelModel cm;
         cm.name = cs.name;
         cm.samplePath = cs.samplePath;
-        cm.stepMask = cs.stepMask;
         cm.pianoRoll.setNotes(cs.notes);
+        cm.pianoRoll.migrateLegacyStepMask(cs.stepMask, patternLength_);
+        cm.stepMask = cm.pianoRoll.deriveStepMask(patternLength_);
         cm.gainDb = cs.gainDb;
         cm.pan = cs.pan;
         cm.pitchSemitones = cs.pitchSemitones;

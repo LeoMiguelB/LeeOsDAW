@@ -79,7 +79,7 @@ Channel 4 (`808`) starts with **Cut Self** on so each new hit chokes the previou
 - **Change pattern length:** `:steps 32` for 2 bars, `:steps 64` for 4 bars, `:steps 12` for triplet/3-beat feels.
 - **Change tempo:** `:bpm 140` or click/drag **BPM** in the Transport Bar.
 - **Sampler pitch transpose:** `:pitch 4 -2` lowers Channel 4's sampler playback by 2 semitones (`-48..+48`, undoable, persisted in `.leeos`; plugin channels are unaffected).
-- **Mini-preview & Piano Roll sync:** Channel Rack steps also appear inside the Piano Roll as muted pitch-60 step-notes, and **both steps and Piano Roll notes sound together** (entering the same hit in both places double-triggers). Clear steps with `:fill clear` or Piano Roll notes with `:clearpr`. Press **`Enter`** on a mini-preview row to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.
+- **Unified Piano Roll & mini-preview:** Channel Rack steps are stored directly inside `PianoRollClip` as real `C4` (`60`) one-shot notes (`isStepOneShot = true`, emitting `NoteOn` only so drums/808s ring out with zero double-triggering). Plain step hits keep the 16-step button grid; pitching, resizing, or adding slides auto-switches the row to the Piano Roll mini-preview. Clear a channel cleanly with `:clearpr`, `:fill clear`, `/` → **Clear Piano Roll**, or right-click → **Clear Piano Roll (:clearpr)**. Press **`Enter`** on a mini-preview row to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.
 
 ## Related
 - [Write Melodies & Slides](write-melodies-and-slides.md)

@@ -1570,3 +1570,53 @@ TEST_CASE("Plugin editor attach/detach Ex command, Fuzzy Palette action, bounds 
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("Unified Piano Roll single source of truth UI smoke: step->PR edit/delete, :clearpr, palette clear, mini-preview",
+          "[ui][pr][unified][smoke]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto paintCheck = [&]() {
+        workspace.refreshViews();
+        juce::Image img(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    };
+
+    // 1. Toggling steps inserts isStepOneShot notes and keeps 16-step grid (not mini-preview)
+    workspace.simulateStepClick(0, 0);
+    workspace.simulateStepClick(0, 4);
+    REQUIRE(state.stepAt(0, 0));
+    REQUIRE(state.stepAt(0, 4));
+    REQUIRE(state.channels()[0].pianoRoll.size() == 2u);
+    REQUIRE_FALSE(state.channels()[0].pianoRoll.requiresPianoRollPreview(state.patternLength()));
+    paintCheck();
+
+    // 2. Adding a melodic note (pitch 64) switches channel to Piano Roll mini-preview
+    workspace.dispatchCommand(leeos::cmd::TogglePianoRollNote{0, 240, 64, 240, 0.9f});
+    REQUIRE(state.channels()[0].pianoRoll.requiresPianoRollPreview(state.patternLength()));
+    paintCheck();
+
+    // 3. Fuzzy Palette "Clear Piano Roll (:clearpr)" clears both melodic notes and step hits on focused channel
+    workspace.handleKeyInput(leeos::KeyInput{'/'});
+    for (char ch : std::string("Clear Piano Roll"))
+        workspace.handleKeyInput(leeos::KeyInput{ch});
+    REQUIRE(workspace.activateFuzzyPaletteSelection());
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+    REQUIRE_FALSE(state.stepAt(0, 0));
+    REQUIRE_FALSE(state.stepAt(0, 4));
+    paintCheck();
+
+    engine.clearActivePlanForTeardown();
+}
+
+

@@ -280,3 +280,52 @@ TEST_CASE("ProjectState Playlist Stretch Toggle, direct stretch, :fit, and BPM-l
     state.applyCommand(cmd::SetBpm{140.0});
     REQUIRE(state.playlist().findClipById(id)->originalBpm == Catch::Approx(120.0));
 }
+
+TEST_CASE("ProjectSerializer persists isStepOneShot and migrates legacy v1/v2 stepMask without duplicates",
+          "[serializer][unified]")
+{
+    using namespace leeos;
+
+    // 1. Legacy v1 JSON with stepMask=5 (steps 0 and 2) and an existing note at (0, 60) ->
+    //    must migrate step 2 into isStepOneShot without duplicating (0, 60).
+    const std::string legacyV1 =
+        R"({"schemaVersion":1,"bpm":128,"patternLength":16,"channels":[)"
+        R"({"name":"Kick","samplePath":"","stepMask":"5","gainDb":0,"pan":0,"pitchSemitones":0,)"
+        R"("mute":false,"solo":false,"cutSelf":false,"targetInsert":1,)"
+        R"("notes":[{"id":1,"startTick":0,"durationTicks":480,"midiNote":60,"velocity":0.9,"isSlide":false}]}],)"
+        R"("mixerNodes":[],"mixerEdges":[{"fromNode":1,"toNode":0}]})";
+
+    const auto res = ProjectSerializer::fromJsonString(legacyV1);
+    REQUIRE(res.ok);
+    REQUIRE(res.snapshot.channels.size() == 1u);
+    const auto& ch = res.snapshot.channels[0];
+    REQUIRE(ch.notes.size() == 2u);
+    // Existing note at tick 0 preserved (not duplicated)
+    bool foundExisting = false;
+    bool foundMigrated = false;
+    for (const auto& n : ch.notes)
+    {
+        if (n.startTick == 0 && n.midiNote == 60 && n.durationTicks == 480 && !n.isStepOneShot)
+            foundExisting = true;
+        if (n.startTick == 480 && n.midiNote == 60 && n.durationTicks == 240 && n.isStepOneShot)
+            foundMigrated = true;
+    }
+    REQUIRE(foundExisting);
+    REQUIRE(foundMigrated);
+    REQUIRE(ch.stepMask == 5ULL);
+
+    // 2. Round-trip preserves isStepOneShot on both channel and pattern notes
+    const std::string jsonOut = ProjectSerializer::toJsonString(res.snapshot);
+    REQUIRE(jsonOut.find("isStepOneShot") != std::string::npos);
+    const auto rt = ProjectSerializer::fromJsonString(jsonOut);
+    REQUIRE(rt.ok);
+    REQUIRE(rt.snapshot.channels[0].notes.size() == 2u);
+    REQUIRE(rt.snapshot.patterns.size() == 1u);
+    REQUIRE(rt.snapshot.patterns[0].channelPianoRolls[0].size() == 2u);
+    int oneShotCount = 0;
+    for (const auto& n : rt.snapshot.patterns[0].channelPianoRolls[0].notes())
+        if (n.isStepOneShot)
+            ++oneShotCount;
+    REQUIRE(oneShotCount == 1);
+}
+

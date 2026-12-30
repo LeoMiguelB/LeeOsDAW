@@ -91,6 +91,7 @@ void ChannelRackPane::updateViewState(const ProjectState& state,
         snap.miniNotes.reserve(ch.pianoRoll.notes().size());
         for (const auto& n : ch.pianoRoll.notes())
             snap.miniNotes.push_back(MiniNote{n.startTick, n.durationTicks, n.midiNote, n.isSlide});
+        snap.showMiniPreview = ch.pianoRoll.requiresPianoRollPreview(state.patternLength());
         channels_.push_back(std::move(snap));
     }
 
@@ -438,7 +439,7 @@ void ChannelRackPane::paint(juce::Graphics& g)
             continue;
         }
 
-        if (!stepViewOverride_ && !channel.miniNotes.empty())
+        if (!stepViewOverride_ && channel.showMiniPreview)
         {
             const auto preview = previewBounds(ch);
             g.setColour(theme::kBgWindow);
@@ -652,6 +653,7 @@ void ChannelRackPane::showChannelContextMenu(int ch)
     constexpr int kFill4Id = 14;
     constexpr int kFill8Id = 18;
     constexpr int kClearStepsId = 20;
+    constexpr int kClearPianoRollId = 21;
     constexpr int kRenameId = 30;
     constexpr int kCloneId = 40;
     constexpr int kMoveUpId = 41;
@@ -668,6 +670,7 @@ void ChannelRackPane::showChannelContextMenu(int ch)
     menu.addItem(kFill4Id, "Fill each 4 steps (4F)");
     menu.addItem(kFill8Id, "Fill each 8 steps (:fill 8)");
     menu.addItem(kClearStepsId, "Clear Steps");
+    menu.addItem(kClearPianoRollId, "Clear Channel / Piano Roll  (:clearpr)");
     menu.addSeparator();
     menu.addItem(kRenameId, "Rename... (R)");
     menu.addItem(kCloneId, "Clone Channel (:clonech)", count < kMaxChannels);
@@ -695,6 +698,7 @@ void ChannelRackPane::showChannelContextMenu(int ch)
             case kFill4Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 4, 0, StepFillMode::Replace, 0, -1}); break;
             case kFill8Id:         dispatch(cmd::FillChannelSteps{ch, ch, false, 8, 0, StepFillMode::Replace, 0, -1}); break;
             case kClearStepsId:    dispatch(cmd::FillChannelSteps{ch, ch, false, 0, 0, StepFillMode::Replace, 0, -1}); break;
+            case kClearPianoRollId: dispatch(cmd::ClearPianoRollChannel{ch, false}); break;
             case kCloneId:         dispatch(cmd::CloneChannel{ch, false}); break;
             case kMoveUpId:        dispatch(cmd::MoveChannel{ch, ch - 1}); break;
             case kMoveDownId:      dispatch(cmd::MoveChannel{ch, ch + 1}); break;
@@ -762,7 +766,7 @@ void ChannelRackPane::mouseDown(const juce::MouseEvent& event)
             return;
         }
 
-        if (!stepViewOverride_ && !channels_[static_cast<size_t>(ch)].miniNotes.empty() && previewBounds(ch).contains(pos))
+        if (!stepViewOverride_ && channels_[static_cast<size_t>(ch)].showMiniPreview && previewBounds(ch).contains(pos))
         {
             simulateMiniPreviewClick(ch);
             return;

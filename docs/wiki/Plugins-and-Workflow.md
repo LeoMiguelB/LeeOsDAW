@@ -168,7 +168,7 @@ LeeOsDAW saves projects as human-readable, versioned **`.leeos` JSON files** (`s
 
 LeeOsDAW includes a 3-layer, real-time-safe diagnostic logging system that records session activity and crashes without ever allocating memory or locking on the audio thread:
 
-- **`~/.local/share/LeeOsDAW/logs/leeosdaw.log`** (rotated across 5 sessions: `leeosdaw.log`, `leeosdaw.1.log`..`leeosdaw.4.log`): Records app startup, audio/MIDI device status, plugin scans/blacklists/loads, project save/load, recording, export, and RT diagnostic events drained at 30 Hz from a wait-free SPSC ring buffer.
+- **`~/.local/share/LeeOsDAW/logs/leeosdaw.log`** (rotated across 5 sessions: `leeosdaw.log`, `leeosdaw.1.log`..`leeosdaw.4.log`): Records app startup, audio/MIDI device status, plugin scans/blacklists/loads/editor errors (`[plugin]`), executed Ex commands (`INFO [cmd]`) and parse errors (`WARN [cmd]`), channel/Piano Roll clear edits (`INFO [edit]`), project save/load, recording, export, and RT diagnostic events drained at 30 Hz from a wait-free SPSC ring buffer.
 - **`~/.local/share/LeeOsDAW/logs/crash.log`**: Written by an async-signal-safe POSIX signal handler (`SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGFPE`, `SIGILL`) capturing symbolicated stack traces via `-rdynamic` without touching the heap.
 
 ```mermaid

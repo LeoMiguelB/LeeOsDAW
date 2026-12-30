@@ -601,6 +601,8 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 
 void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 {
+    state_.setFocusedCursorForReload(router_.cursor());
+
     if (const auto* resize = std::get_if<cmd::ResizePane>(&cmd))
     {
         paneLayout_.applyResize(resize->action, resize->pane, resize->count);
@@ -843,6 +845,7 @@ void WorkspaceComponent::rebuildFuzzyEntries()
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill4", "Fill Channel Steps: Every 4 Steps", "Steps", "action:fill4", "4F"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill8", "Fill Channel Steps: Every 8 Steps", "Steps", "action:fill8", ":fill"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "fill_clear", "Clear Channel Steps", "Steps", "action:fill_clear", ""});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "clear_pr", "Clear Piano Roll (:clearpr)", "Piano Roll", "action:clear_pr", ":clearpr"});
     }
 
     if (pluginCatalog_ != nullptr)
@@ -936,6 +939,8 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 8, 0, StepFillMode::Replace, 0, -1});
     else if (entry.payload == "action:fill_clear")
         dispatchCommand(cmd::FillChannelSteps{0, 0, true, 0, 0, StepFillMode::Replace, 0, -1});
+    else if (entry.payload == "action:clear_pr")
+        dispatchCommand(cmd::ClearPianoRollChannel{0, true});
     else if (entry.payload.rfind("inst:", 0) == 0)
     {
         const std::string pluginId = entry.payload.substr(5);
@@ -1614,7 +1619,7 @@ GridContext WorkspaceComponent::makeGridContext() const
         return !state_.stepViewOverride()
             && ch >= 0
             && ch < state_.channelCount()
-            && !state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.empty();
+            && state_.channels()[static_cast<std::size_t>(ch)].pianoRoll.requiresPianoRollPreview(state_.patternLength());
     };
     ctx.yankPianoRollNotes = [this](int ch, int64_t minT, int64_t maxT, int minN, int maxN) -> PianoRollYankBuffer {
         if (ch < 0 || ch >= state_.channelCount())

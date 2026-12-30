@@ -100,6 +100,7 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
             nObj->setProperty("midiNote", n.midiNote);
             nObj->setProperty("velocity", static_cast<double>(n.velocity));
             nObj->setProperty("isSlide", n.isSlide);
+            nObj->setProperty("isStepOneShot", n.isStepOneShot);
             notesArr.add(juce::var(nObj));
         }
         chObj->setProperty("notes", notesArr);
@@ -171,6 +172,7 @@ std::string ProjectSerializer::toJsonString(const ProjectSnapshot& snapshot)
                 nObj->setProperty("midiNote", n.midiNote);
                 nObj->setProperty("velocity", static_cast<double>(n.velocity));
                 nObj->setProperty("isSlide", n.isSlide);
+                nObj->setProperty("isStepOneShot", n.isStepOneShot);
                 prArr.add(juce::var(nObj));
             }
             pcObj->setProperty("notes", prArr);
@@ -326,8 +328,19 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
                     n.midiNote = std::clamp(static_cast<int>(nObj->getProperty("midiNote")), 0, 127);
                     n.velocity = std::clamp(static_cast<float>(static_cast<double>(nObj->getProperty("velocity"))), 0.0f, 1.0f);
                     n.isSlide = static_cast<bool>(nObj->getProperty("isSlide"));
+                    n.isStepOneShot = nObj->hasProperty("isStepOneShot")
+                        ? static_cast<bool>(nObj->getProperty("isStepOneShot"))
+                        : false;
                     ch.notes.push_back(n);
                 }
+            }
+            if (ch.stepMask != 0ULL)
+            {
+                PianoRollClip tmpClip;
+                tmpClip.setNotes(std::move(ch.notes));
+                tmpClip.migrateLegacyStepMask(ch.stepMask, snap.patternLength);
+                ch.notes = tmpClip.notes();
+                ch.stepMask = tmpClip.deriveStepMask(snap.patternLength);
             }
 
             if (chObj->hasProperty("instrumentPlugin"))
@@ -467,10 +480,18 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
                             n.midiNote = std::clamp(static_cast<int>(nObj->getProperty("midiNote")), 0, 127);
                             n.velocity = std::clamp(static_cast<float>(static_cast<double>(nObj->getProperty("velocity"))), 0.0f, 1.0f);
                             n.isSlide = static_cast<bool>(nObj->getProperty("isSlide"));
+                            n.isStepOneShot = nObj->hasProperty("isStepOneShot")
+                                ? static_cast<bool>(nObj->getProperty("isStepOneShot"))
+                                : false;
                             notes.push_back(n);
                         }
                     }
-                    pd.channelPianoRolls[static_cast<std::size_t>(c)].setNotes(std::move(notes));
+                    auto& patPr = pd.channelPianoRolls[static_cast<std::size_t>(c)];
+                    patPr.setNotes(std::move(notes));
+                    const uint64_t legacyMask = pd.channelSteps[static_cast<std::size_t>(c)];
+                    if (legacyMask != 0ULL)
+                        patPr.migrateLegacyStepMask(legacyMask, pd.lengthSteps);
+                    pd.channelSteps[static_cast<std::size_t>(c)] = patPr.deriveStepMask(pd.lengthSteps);
                 }
             }
             snap.patterns.push_back(std::move(pd));

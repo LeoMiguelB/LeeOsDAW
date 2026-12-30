@@ -9,12 +9,12 @@ When you want to move beyond 16th-note drum hits into **chords, melodies, hi-hat
 - Press **`gp`** in `NORMAL` mode (or run `:pr`) to toggle and focus the Piano Roll for the currently selected channel.
 - Press **`Ctrl-w j`** / **`Ctrl-w k`** (or **`Ctrl-w w`**) to hop between the **Channel Rack** and **Piano Roll** at any time—or simply click inside the Piano Roll pane.
 
-### How the Piano Roll Interacts with the Step Grid (FL-style unified view)
-- **Steps are visible here too:** every active Channel Rack step renders as a **minimum-length, muted note at pitch C4 (60)** at that step's tick — just like FL Studio overlays step data in the Piano Roll. Step-notes are drawn dimmer than authored notes.
-- **Both sound together:** a channel plays its step grid **and** its Piano Roll notes simultaneously (like FL's single pattern event list). Entering the same hit as both a step and a note triggers twice — that's your pattern data, so keep one representation per hit.
-- **Editing precedence:** **`Enter`** / click acts on an **authored note first** when one sits at the cursor; if the cursor is on a step-note (and no authored note is there), it **toggles that step off** (undoable, exactly like toggling it in the Channel Rack). Visual-mode operators (`y`, `d`, transpose, quantize, resize) affect **authored notes only** — step-notes are never yanked or deleted by them.
-- When a channel has Piano Roll notes, its Channel Rack row renders an **FL-style Piano Roll mini-preview** (pitch-scaled bars + live playhead line). Clicking the mini-preview or pressing **`Enter`** on that row opens and focuses its Piano Roll; **`gv`** (`:stepview`) toggles back to raw step buttons.
-- **Clear all notes:** `:clearpr [<ch>]` empties the focused (or given) channel's Piano Roll — notes and slides — while leaving the step grid untouched. Undo with `u`.
+### Unified Single Source of Truth (Channel Rack Steps = Piano Roll Notes)
+- **One note list per channel (FL Studio architecture):** Every Channel Rack step hit is stored directly inside `PianoRollClip` as a real `C4` (`60`) note with `isStepOneShot = true` (emitting `NoteOn` only, no `NoteOff`, so drums and 808s ring out their full tail).
+- **Zero double-triggering:** `AudioEngine` and Song Playlist compilation trigger each channel exclusively from its unified `PianoRollClip` schedule — never from a separate `stepMask` — and legacy `.leeos` v1/v2 `stepMask` bits are migrated automatically on load.
+- **First-class editing:** Step hits appear in the Piano Roll as normal editable notes (draggable, transposable, resizable, and deletable via `x`, `v`+`d`, or `:clearpr`). Resizing/prolonging a step note clears `isStepOneShot = false` so it emits standard `NoteOn` + `NoteOff`.
+- **Automatic step grid vs. mini-preview:** The Channel Rack renders the 16-step button grid whenever all notes on a channel are plain `C4` step-aligned one-shots (or when `gv` / `:stepview` is enabled), and automatically switches to the **Piano Roll mini-preview** as soon as any note is pitched, resized, off-grid, or marked Slide.
+- **Clear parity:** `:clearpr [<ch>]`, `:fill [<ch>] clear`, `/` → **Clear Piano Roll (:clearpr)**, and the Channel Rack right-click menu all clear the channel's unified note list cleanly (undoable with `u`).
 
 ---
 

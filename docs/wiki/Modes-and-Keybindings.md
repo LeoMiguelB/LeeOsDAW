@@ -128,7 +128,7 @@ Examples:
 | `w` / `b` / `e` | Next / prev active step (fallback: 4-step beat) / end of active run | Next / prev note start (snaps pitch; fallback: bar) / note end | Next / prev clip start (fallback: bar) / clip end | `w`: +4 strips; **`b`: FX slot bypass (preserved)** | `w`/`b`: ±5 rows | Yes |
 | `W` / `B` | Jump ±4 steps (1 beat) | Jump ±1 bar (`3840` ticks) | Jump ±4 bars | Jump ±4 strips | Jump ±5 rows | Yes |
 | `j` / `k` | Move down / up across channels | Move pitch **down** / **up** by 1 semitone | Move down / up across Playlist tracks (`1..16`) | Nudge fader **down** (`-0.5 dB`) / **up** (`+0.5 dB`) | Move selection down / up | Yes |
-| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor; if a muted **step-note** (pitch 60) is there instead, toggle that **step** off | Place / remove clip of active Pattern at cursor (uses active pattern length) | *(no-op)* | Activate / open selected directory or load sample | No |
+| `Enter` | Toggle step (or open **Piano Roll** if row shows mini-preview) | Toggle note at cursor (including unified Channel Rack step hits) | Place / remove clip of active Pattern at cursor (uses active pattern length) | *(no-op)* | Activate / open selected directory or load sample | No |
 | `x` | Clear step at cursor | Delete note **overlapping** cursor | Delete clip **overlapping** cursor | **Remove** selected FX slot (`cursor_.fxSlot`) | *(no-op)* | No |
 | `b` | *(no-op)* | *(no-op)* | *(no-op)* | Toggle **bypass** on selected FX slot | *(no-op)* | No |
 | `1`–`8` / `Ctrl-j` / `Ctrl-k` | *(count prefix)* | *(count prefix)* | *(count prefix)* | Select FX slot `1`–`8` / step FX slot down/up | *(count prefix)* | No |
@@ -156,7 +156,7 @@ Press `i` from `NORMAL` mode to enter **`INSERT`** mode.
 
 | Key | In **Channel Rack** | In **Piano Roll** |
 | :--- | :--- | :--- |
-| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps at pattern end) | Toggle note at cursor **and advance right 1 grid snap** (wraps at pattern end); on a muted **step-note** (pitch 60) with no authored note there, toggles that **step** off instead |
+| `Space` or `Enter` | Toggle step at cursor **and advance 1 step right** (wraps at pattern end) | Toggle note at cursor **and advance right 1 grid snap** (wraps at pattern end) |
 | `h` / `l` | Move cursor left / right 1 step | Move cursor left / right 1 grid snap |
 | `j` / `k` | Move cursor down / up 1 channel | Move pitch cursor down / up 1 semitone |
 | `x` | Clear step at cursor (no advance) | Delete note at cursor (no advance) |

@@ -17,7 +17,7 @@ LeeOsDAW is a keyboard-first, mouse-friendly Digital Audio Workstation. Use the 
 | Goal | Go To | Jump Keywords |
 | :--- | :--- | :--- |
 | Build a drum beat from samples | [Make a Beat](workflows/make-a-beat.md) | `kick`, `snare`, `step`, `insert`, `cutself`, `load`, `picker`, `audition`, `fill`, `pitch` |
-| Write chords, melodies, or 808 glides | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) | `piano roll`, `ghost`, `velocity lane`, `slide`, `chord`, `transpose`, `quantize`, `velocity`, `audition`, `ruler`, `drag`, `clearpr`, `step-notes` |
+| Write chords, melodies, or 808 glides | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) | `piano roll`, `ghost`, `velocity lane`, `slide`, `chord`, `transpose`, `quantize`, `velocity`, `audition`, `ruler`, `drag`, `clearpr`, `unified steps` |
 | Turn patterns into a full track | [Arrange a Song](workflows/arrange-a-song.md) | `playlist`, `cliproute`, `clipgain`, `scroll`, `zoom`, `seek`, `ruler`, `g<Space>`, `pattern`, `patclone`, `patdel`, `patrename`, `song`, `clip`, `drag and drop`, `move clip`, `waveform`, `gf`, `slice`, `automation`, `breakpoints`, `fade` |
 | Fit a loop to your project tempo | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) | `stretch`, `fit`, `T`, `{`, `}`, `bpm lock`, `pitch`, `half-time`, `stft` |
 | Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `pan drag`, `reset`, `rmsend`, `badges`, `fx inspector`, `reorder`, `undo coalesce`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |

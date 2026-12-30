@@ -39,8 +39,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `count` | Prefix a number before motions/actions (`4l`, `3p`, `12k`) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `crash` / `recover` / `reload` | `gr` or `:reload [target [slot]]` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `cycle` / `feedback` | Automatic DAG loop rejection on `:route`, `:send`, `:sidechain` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
-| `clearpr` | `:clearpr [<ch>]` — clear channel Piano Roll notes + slides (steps untouched; undoable) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
-| `delete` / `clear` | `x` (single item), `v` -> `d`/`x` (block), `:fill clear` (steps), `:clearpr [<ch>]` (PR notes) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `clearpr` | `:clearpr [<ch>]`, `/` → **Clear Piano Roll**, or Channel Rack context menu — clears unified notes, step hits & slides (undoable) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `delete` / `clear` | `x` (single item), `v` -> `d`/`x` (block), `:fill clear` / `:clearpr [<ch>]` (unified channel clear) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `duck` / `sidechain` | `:sidechain <insU> <insV>` (zero-bleed key input) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `duplicate` / `repeat` | `v` -> `y` -> `3p` | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `editor` / `gui` / `window` / `attach` / `detach` | `go` opens native CLAP/VST3/LV2 GUI in Attached overlay mode (`Ctrl-Shift-d` or `:editor <attach\|detach\|toggle>` switches Attached ↔ Detached; `Ctrl-Esc` closes) | [Use & Recover Plugins](workflows/use-plugins.md) |
@@ -98,7 +98,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `slice` / `split clip` / `chop` / `cut indicator` | `S` (`Shift+s`) on a Playlist clip (left-edge cut line, top notch caret, `Cut @ Bar B.b (S)`, windowed Audio waveforms) | [Arrange a Song](workflows/arrange-a-song.md) |
 | `solo` | `s` (channel or mixer strip; propagates through buses) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `stft` / `time-stretch` | `:stretch <clipId> <on\|off> [ratio] [semi] [origBpm]` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
-| `step-notes` / `rack pr sync` | Channel Rack steps shown as muted pitch-60 notes in PR; both sound together | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |
+| `step-notes` / `rack pr sync` / `unified` | Single source of truth: Channel Rack steps are real `C4` (`60`) `isStepOneShot` notes in `PianoRollClip` (zero double-triggering; editable/deletable in PR) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |
 | `transpose` / `octave` | `K`/`J` (`±1` semi), `Ctrl-k`/`Ctrl-j` (`±12` semi) in `VISUAL` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `triplet` | `:snap 1/3` or `:snap 1/6` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `velocity` | `-` / `=` (`±0.05`) in Piano Roll, or drag stalks in bottom Velocity Lane | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |

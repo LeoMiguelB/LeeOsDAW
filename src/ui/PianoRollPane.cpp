@@ -56,7 +56,6 @@ void PianoRollPane::updateViewState(const ProjectState& state,
         const auto& ch = state.channels()[static_cast<std::size_t>(channelIndex_)];
         channelName_ = ch.name;
         notes_ = ch.pianoRoll.notes();
-        stepMask_ = ch.stepMask;
         for (int other = 0; other < numCh; ++other)
         {
             if (other == channelIndex_)
@@ -69,7 +68,6 @@ void PianoRollPane::updateViewState(const ProjectState& state,
     {
         channelName_.clear();
         notes_.clear();
-        stepMask_ = 0;
     }
 
     const int64_t totalTicks = static_cast<int64_t>(patternLength_) * kTicksPerSixteenth;
@@ -178,7 +176,6 @@ void PianoRollPane::paint(juce::Graphics& g)
     g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
     juce::String headerText = "PIANO ROLL  Ch " + juce::String(channelIndex_ + 1) + ": " + juce::String(channelName_)
                             + "  [" + juce::String(midiNoteLabel(cursor_.midiNote)) + "]";
-    bool cursorOnAuthoredNote = false;
     for (const auto& n : notes_)
     {
         if (n.midiNote == cursor_.midiNote
@@ -189,18 +186,10 @@ void PianoRollPane::paint(juce::Graphics& g)
             headerText += " | Vel: " + juce::String(velPct) + "% | Len: " + juce::String(n.durationTicks) + "t";
             if (n.isSlide)
                 headerText += " [SLIDE]";
-            cursorOnAuthoredNote = true;
+            else if (n.isStepOneShot)
+                headerText += " [STEP]";
             break;
         }
-    }
-    if (!cursorOnAuthoredNote && cursor_.midiNote == 60
-        && cursor_.noteTick >= 0
-        && cursor_.noteTick % static_cast<int64_t>(kTicksPerSixteenth) == 0)
-    {
-        const int stepIdx = static_cast<int>(cursor_.noteTick / static_cast<int64_t>(kTicksPerSixteenth));
-        if (stepIdx >= 0 && stepIdx < patternLength_
-            && (stepMask_ & (uint64_t{1} << stepIdx)) != 0)
-            headerText += " | Step";
     }
     g.drawText(headerText, header.reduced(8, 0), juce::Justification::centredLeft);
 
@@ -375,31 +364,6 @@ void PianoRollPane::paint(juce::Graphics& g)
             g.fillRoundedRectangle(x, y, w, h, 2.0f);
             g.setColour(theme::kCursorBorder);
             g.drawRoundedRectangle(x, y, w, h, 2.0f, 1.5f);
-        }
-    }
-
-    // Draw step-notes (derived from stepMask): minimum-length muted notes at pitch 60
-    {
-        constexpr int kStepNoteMidi = 60;
-        if (kStepNoteMidi >= baseNote && kStepNoteMidi < baseNote + visNotes)
-        {
-            const int row = baseNote + visNotes - 1 - kStepNoteMidi;
-            const float y = static_cast<float>(gridArea.getY()) + static_cast<float>(row) * rowH + 1.0f;
-            const float h = std::max(3.0f, rowH - 2.0f);
-            const float w = std::max(4.0f, 120.0f * pxPerTick);
-            for (int s = 0; s < patternLength_; ++s)
-            {
-                if ((stepMask_ & (uint64_t{1} << s)) == 0)
-                    continue;
-                const int64_t stTick = static_cast<int64_t>(s) * static_cast<int64_t>(kTicksPerSixteenth);
-                if (stTick < firstTick || stTick >= endTick)
-                    continue;
-                const float x = static_cast<float>(gridArea.getX()) + static_cast<float>(stTick - firstTick) * pxPerTick;
-                g.setColour(theme::kStepActive.withAlpha(0.35f));
-                g.fillRoundedRectangle(x, y, w, h, 2.0f);
-                g.setColour(theme::kTextMuted.withAlpha(0.9f));
-                g.drawRoundedRectangle(x, y, w, h, 2.0f, 1.0f);
-            }
         }
     }
 
@@ -727,26 +691,14 @@ void PianoRollPane::simulateNoteClick(int64_t tick, int midiNote)
                 break;
             }
         }
-        const int stepIdx = (nextCursor.midiNote == 60
-                             && nextCursor.noteTick >= 0
-                             && nextCursor.noteTick % static_cast<int64_t>(kTicksPerSixteenth) == 0)
-            ? static_cast<int>(nextCursor.noteTick / static_cast<int64_t>(kTicksPerSixteenth))
-            : -1;
-        const bool stepActive = stepIdx >= 0 && stepIdx < patternLength_
-            && (stepMask_ & (uint64_t{1} << stepIdx)) != 0;
-        if (!hasAuthoredNote && stepActive)
-            dispatchCommand_(cmd::SetStep{channelIndex_, stepIdx, false});
-        else
-        {
-            dispatchCommand_(cmd::TogglePianoRollNote{
-                channelIndex_,
-                nextCursor.noteTick,
-                nextCursor.midiNote,
-                gridSnapTicks_,
-                0.85f});
-            if (!hasAuthoredNote && onAudition_)
-                onAudition_(channelIndex_, nextCursor.midiNote, 0.85f);
-        }
+        dispatchCommand_(cmd::TogglePianoRollNote{
+            channelIndex_,
+            nextCursor.noteTick,
+            nextCursor.midiNote,
+            gridSnapTicks_,
+            0.85f});
+        if (!hasAuthoredNote && onAudition_)
+            onAudition_(channelIndex_, nextCursor.midiNote, 0.85f);
     }
 }
 

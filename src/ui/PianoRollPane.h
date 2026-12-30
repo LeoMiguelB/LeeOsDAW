@@ -79,7 +79,6 @@ private:
     std::vector<PianoRollNote> notes_;
     std::vector<PianoRollNote> ghostNotes_;
     bool ghostNotesEnabled_ = true;
-    uint64_t stepMask_ = 0;
     bool viewportInitialized_ = false;
 
     enum class DragMode { None, Move, Resize, Velocity };

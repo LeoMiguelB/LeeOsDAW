@@ -83,6 +83,7 @@ private:
         int targetInsert = 0;
         bool instrumentCrashed = false;
         std::vector<MiniNote> miniNotes;
+        bool showMiniPreview = false;
     };
 
     enum class StepDragMode : uint8_t

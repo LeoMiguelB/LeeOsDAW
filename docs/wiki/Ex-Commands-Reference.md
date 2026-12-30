@@ -29,7 +29,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Clone Pattern** | `:patclone [<idx> [name]]` | Clone pattern `<idx>` (active when omitted) into the first free slot and select it; undoable |
 | **Delete Pattern** | `:patdel <idx>` | Tombstone pattern `<idx>` (indices stay stable; its playlist clips are removed; last pattern refused); undoable |
 | **Rename Pattern** | `:patrename [<idx>] <name>` | Rename pattern `<idx>` (active when omitted); non-empty, undoable |
-| **Clear Piano Roll** | `:clearpr [<ch>]` | Clear notes + slides of channel `<ch>` (focused when omitted); steps untouched; undoable |
+| **Clear Piano Roll** | `:clearpr [<ch>]` | Clear all unified notes, step hits, and slides on channel `<ch>` (focused when omitted); undoable (also in `/` and Channel Rack menu) |
 | **Channel Pitch** | `:pitch [<ch>] <semitones>` | Sampler transpose `-48..+48` (focused channel when omitted); undoable, persists in `.leeos` |
 | **Transport Mode** | `:mode <pat\|song>` | `pat` / `pattern` or `song` / `playlist` |
 | **Add Channel** | `:add [name]` | Up to `32` total channels |
@@ -480,11 +480,11 @@ The same presets are available without typing: **`F`** in `NORMAL` (Channel Rack
 
 ---
 
-### `:clearpr` — Clear All Piano Roll Notes on a Channel
+### `:clearpr` — Clear All Unified Notes & Step Hits on a Channel
 ```text
 :clearpr [<ch>]
 ```
-Empties the Piano Roll clip (notes **and** slides) of channel `<ch>` (`1..32`), or the **focused channel** when omitted. The channel's **step grid is untouched** — use `:fill <ch> clear` for that. Undoable with `u`.
+Empties the unified `PianoRollClip` (step hits, melodic notes, **and** slides) of channel `<ch>` (`1..32`), or the **focused channel** when omitted — matching `:fill [<ch>] clear`, `/` → **Clear Piano Roll (:clearpr)**, and the Channel Rack right-click menu. Undoable with `u`, and logged under `INFO [edit]` in `leeosdaw.log`.
 
 **Examples:**
 ```text

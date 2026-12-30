@@ -58,7 +58,8 @@ uint32_t PianoRollClip::addNote(int64_t startTick,
                                 int64_t durationTicks,
                                 int midiNote,
                                 float velocity,
-                                bool isSlide)
+                                bool isSlide,
+                                bool isStepOneShot)
 {
     PianoRollNote note;
     note.id = nextId_++;
@@ -67,6 +68,7 @@ uint32_t PianoRollClip::addNote(int64_t startTick,
     note.midiNote = std::clamp(midiNote, kMinMidiNote, kMaxMidiNote);
     note.velocity = std::clamp(velocity, 0.0f, 1.0f);
     note.isSlide = isSlide;
+    note.isStepOneShot = isSlide ? false : isStepOneShot;
     notes_.push_back(note);
     return note.id;
 }
@@ -97,7 +99,7 @@ bool PianoRollClip::toggleNoteAt(int64_t startTick,
         return false;
     }
 
-    addNote(startTick, defaultDuration, midiNote, velocity, false);
+    addNote(startTick, defaultDuration, midiNote, velocity, false, false);
     return true;
 }
 
@@ -128,6 +130,7 @@ bool PianoRollClip::resizeNoteAt(int64_t tick, int midiNote, int64_t deltaTicks)
         return false;
 
     note->durationTicks = std::max<int64_t>(1, note->durationTicks + deltaTicks);
+    note->isStepOneShot = false;
     return true;
 }
 
@@ -173,7 +176,103 @@ bool PianoRollClip::toggleSlideAt(int64_t tick, int midiNote)
         return false;
 
     note->isSlide = !note->isSlide;
+    if (note->isSlide)
+        note->isStepOneShot = false;
     return true;
+}
+
+bool PianoRollClip::hasStepHit(int step) const noexcept
+{
+    if (step < 0 || step >= kMaxSteps)
+        return false;
+    const int64_t tick = static_cast<int64_t>(step) * static_cast<int64_t>(kTicksPerSixteenth);
+    for (const auto& n : notes_)
+    {
+        if (n.startTick == tick && n.midiNote == 60)
+            return true;
+    }
+    return false;
+}
+
+void PianoRollClip::setStepHit(int step, bool active)
+{
+    if (step < 0 || step >= kMaxSteps)
+        return;
+    const int64_t tick = static_cast<int64_t>(step) * static_cast<int64_t>(kTicksPerSixteenth);
+    if (active)
+    {
+        if (!hasStepHit(step))
+            addNote(tick, static_cast<int64_t>(kTicksPerSixteenth), 60, 1.0f, false, true);
+    }
+    else
+    {
+        notes_.erase(std::remove_if(notes_.begin(),
+                                    notes_.end(),
+                                    [tick](const PianoRollNote& n) {
+                                        return n.startTick == tick && n.midiNote == 60;
+                                    }),
+                     notes_.end());
+    }
+}
+
+bool PianoRollClip::toggleStepHit(int step)
+{
+    if (step < 0 || step >= kMaxSteps)
+        return false;
+    const bool next = !hasStepHit(step);
+    setStepHit(step, next);
+    return next;
+}
+
+uint64_t PianoRollClip::deriveStepMask(int patternSteps) const noexcept
+{
+    const int limit = std::clamp(patternSteps, 1, kMaxSteps);
+    const int64_t stepTicks = static_cast<int64_t>(kTicksPerSixteenth);
+    uint64_t mask = 0ULL;
+    for (const auto& n : notes_)
+    {
+        if (n.midiNote == 60 && n.startTick >= 0 && (n.startTick % stepTicks) == 0)
+        {
+            const int64_t s = n.startTick / stepTicks;
+            if (s >= 0 && s < limit)
+                mask |= (uint64_t{1} << s);
+        }
+    }
+    return mask;
+}
+
+bool PianoRollClip::isStepGridCompatible(int patternSteps) const noexcept
+{
+    const int limit = std::clamp(patternSteps, 1, kMaxSteps);
+    const int64_t stepTicks = static_cast<int64_t>(kTicksPerSixteenth);
+    for (const auto& n : notes_)
+    {
+        if (!n.isStepOneShot || n.isSlide || n.midiNote != 60 || n.durationTicks != stepTicks)
+            return false;
+        if (n.startTick < 0 || (n.startTick % stepTicks) != 0)
+            return false;
+        const int64_t s = n.startTick / stepTicks;
+        if (s < 0 || s >= limit)
+            return false;
+    }
+    return true;
+}
+
+bool PianoRollClip::requiresPianoRollPreview(int patternSteps) const noexcept
+{
+    return !notes_.empty() && !isStepGridCompatible(patternSteps);
+}
+
+void PianoRollClip::migrateLegacyStepMask(uint64_t mask, int patternSteps)
+{
+    if (mask == 0ULL)
+        return;
+    const int limit = std::clamp(patternSteps, 1, kMaxSteps);
+    for (int s = 0; s < limit; ++s)
+    {
+        if ((mask & (uint64_t{1} << s)) != 0ULL)
+            setStepHit(s, true);
+    }
 }
 
 PianoRollYankBuffer PianoRollClip::yankRange(int64_t minTick,
@@ -243,7 +342,7 @@ int PianoRollClip::paste(const PianoRollYankBuffer& buf,
         {
             const int64_t newStartTick = targetTick + (note.startTick - buf.baseTick) + repOffset;
             const int newMidiNote = targetPitch + (note.midiNote - buf.basePitch);
-            addNote(newStartTick, note.durationTicks, newMidiNote, note.velocity, note.isSlide);
+            addNote(newStartTick, note.durationTicks, newMidiNote, note.velocity, note.isSlide, note.isStepOneShot);
             ++inserted;
         }
     }
@@ -311,6 +410,7 @@ int PianoRollClip::resizeRange(int64_t minTick,
         if (noteInRect(note, minTick, maxTick, minPitch, maxPitch))
         {
             note.durationTicks = std::max<int64_t>(clampedMin, note.durationTicks + deltaTicks);
+            note.isStepOneShot = false;
             ++affected;
         }
     }
@@ -592,15 +692,18 @@ std::unique_ptr<CompiledNoteSchedule> compileNoteSchedule(
                     ScheduledEventKind::NoteOn,
                     0});
 
-                const int64_t offTick =
-                    std::min(note.startTick + note.durationTicks, schedule->patternLengthTicks);
-                schedule->events.push_back(ScheduledNoteEvent{
-                    offTick,
-                    c,
-                    note.midiNote,
-                    0.0f,
-                    ScheduledEventKind::NoteOff,
-                    0});
+                if (!note.isStepOneShot)
+                {
+                    const int64_t offTick =
+                        std::min(note.startTick + note.durationTicks, schedule->patternLengthTicks);
+                    schedule->events.push_back(ScheduledNoteEvent{
+                        offTick,
+                        c,
+                        note.midiNote,
+                        0.0f,
+                        ScheduledEventKind::NoteOff,
+                        0});
+                }
             }
         }
     }

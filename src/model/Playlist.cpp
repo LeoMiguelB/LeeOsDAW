@@ -689,13 +689,16 @@ std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
                             {
                                 plan->songNoteEvents.push_back(ScheduledNoteEvent{
                                     songOn, ch, n.midiNote, n.velocity, ScheduledEventKind::NoteOn, 0});
-                                plan->songNoteEvents.push_back(ScheduledNoteEvent{
-                                    songOff, ch, n.midiNote, 0.0f, ScheduledEventKind::NoteOff, 0});
+                                if (!n.isStepOneShot)
+                                {
+                                    plan->songNoteEvents.push_back(ScheduledNoteEvent{
+                                        songOff, ch, n.midiNote, 0.0f, ScheduledEventKind::NoteOff, 0});
+                                }
                             }
                         }
                     }
                 }
-                if (pat.channelSteps[chIdx] != 0ULL)
+                else if (pat.channelSteps[chIdx] != 0ULL)
                 {
                     const uint64_t mask = pat.channelSteps[chIdx];
                     for (int64_t loopOrigin = 0; loopOrigin < clip.durationTicks + clip.patternOffsetTicks; loopOrigin += patLenTicks)

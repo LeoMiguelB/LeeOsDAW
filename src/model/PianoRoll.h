@@ -85,6 +85,7 @@ struct PianoRollNote
     int midiNote = 60;
     float velocity = 0.85f;
     bool isSlide = false;
+    bool isStepOneShot = false;
 };
 
 struct PianoRollYankBuffer
@@ -125,7 +126,8 @@ public:
                      int64_t durationTicks,
                      int midiNote,
                      float velocity = 0.85f,
-                     bool isSlide = false);
+                     bool isSlide = false,
+                     bool isStepOneShot = false);
 
     bool removeNoteById(uint32_t id);
 
@@ -142,6 +144,15 @@ public:
     bool setNoteVelocityById(uint32_t id, float velocity);
     bool nudgeVelocityAt(int64_t tick, int midiNote, float deltaVelocity);
     bool toggleSlideAt(int64_t tick, int midiNote);
+
+    // Unified Channel Rack step-sequencer projection & mutation helpers (single source of truth)
+    bool hasStepHit(int step) const noexcept;
+    void setStepHit(int step, bool active);
+    bool toggleStepHit(int step);
+    uint64_t deriveStepMask(int patternSteps = kMaxSteps) const noexcept;
+    bool isStepGridCompatible(int patternSteps = kMaxSteps) const noexcept;
+    bool requiresPianoRollPreview(int patternSteps = kMaxSteps) const noexcept;
+    void migrateLegacyStepMask(uint64_t mask, int patternSteps = kMaxSteps);
 
     PianoRollYankBuffer yankRange(int64_t minTick,
                                   int64_t maxTick,

@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "engine/AudioEngine.h"
+#include "engine/Logger.h"
 #include "engine/SampleLoader.h"
 #include "engine/IPluginHostTransport.h"
 #include "engine/OutOfProcessPluginNode.h"
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -409,7 +411,10 @@ TEST_CASE("ProjectState FL-style step fill presets (every 2/3/4, offset, add/tog
         return state.channels()[static_cast<std::size_t>(ch)].stepMask;
     };
     const auto setMask = [&state](int ch, uint64_t m) {
-        state.channelsMutable()[static_cast<std::size_t>(ch)].stepMask = m;
+        auto& c = state.channelsMutable()[static_cast<std::size_t>(ch)];
+        c.pianoRoll.clear();
+        c.pianoRoll.migrateLegacyStepMask(m, state.patternLength());
+        c.stepMask = c.pianoRoll.deriveStepMask(state.patternLength());
     };
     using Mode = leeos::StepFillMode;
     const auto fill = [&state](int ch, int every, int offset = 0,
@@ -545,7 +550,7 @@ TEST_CASE("Absolute songTick telemetry advances past pattern length while playhe
     REQUIRE(playhead < 480.0);
 }
 
-TEST_CASE(":clearpr clears Piano Roll notes but keeps steps; :pitch sets sampler transpose",
+TEST_CASE(":clearpr clears unified Piano Roll notes and steps; :pitch sets sampler transpose",
           "[model][state][clearpr][pitch]")
 {
     leeos::AudioEngine engine;
@@ -557,10 +562,11 @@ TEST_CASE(":clearpr clears Piano Roll notes but keeps steps; :pitch sets sampler
     state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 240, 64, 240, 0.9f});
     state.applyCommand(leeos::cmd::ToggleNoteSlide{0, 720, 67});
     REQUIRE_FALSE(state.channels()[0].pianoRoll.empty());
+    REQUIRE(state.stepAt(0, 0));
 
     state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
     REQUIRE(state.channels()[0].pianoRoll.empty());
-    REQUIRE(state.stepAt(0, 0)); // steps untouched
+    REQUIRE_FALSE(state.stepAt(0, 0)); // unified single source of truth: step hits cleared too
     REQUIRE(state.lastStatusMessage().find("Piano Roll cleared") != std::string::npos);
 
     REQUIRE(state.undo());
@@ -1092,3 +1098,104 @@ TEST_CASE("Pass 2: live pattern cycling, CreateNewPattern, cross-pattern channel
     std::error_code ec;
     std::filesystem::remove(tmpWav, ec);
 }
+
+TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneShot, zero double-trigger, and edit logs",
+          "[model][piano_roll][unified]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    const auto logDir = std::filesystem::temp_directory_path() / "leeos_unified_edit_log_test";
+    std::error_code ec;
+    std::filesystem::remove_all(logDir, ec);
+    REQUIRE(leeos::Logger::instance().init(logDir, 2));
+
+    // 1. ToggleStep creates an isStepOneShot note at (step*240, 60) with NoteOn-only compilation
+    state.applyCommand(leeos::cmd::ToggleStep{0, 0});
+    REQUIRE(state.stepAt(0, 0));
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+    const auto& n0 = state.channels()[0].pianoRoll.notes()[0];
+    REQUIRE(n0.startTick == 0);
+    REQUIRE(n0.durationTicks == static_cast<int64_t>(leeos::kTicksPerSixteenth));
+    REQUIRE(n0.midiNote == 60);
+    REQUIRE(n0.isStepOneShot == true);
+    REQUIRE_FALSE(state.channels()[0].pianoRoll.requiresPianoRollPreview(state.patternLength()));
+
+    // compileNoteSchedule emits NoteOn only (no NoteOff) for isStepOneShot notes
+    {
+        std::vector<leeos::PianoRollClip> clips{state.channels()[0].pianoRoll};
+        auto sched = leeos::compileNoteSchedule(clips, 16);
+        REQUIRE(sched->events.size() == 1u);
+        REQUIRE(sched->events[0].kind == leeos::ScheduledEventKind::NoteOn);
+    }
+
+    // 2. Resizing the step note clears isStepOneShot -> standard NoteOn + NoteOff + triggers mini-preview
+    state.applyCommand(leeos::cmd::ResizeNote{0, 0, 60, 240});
+    REQUIRE(state.channels()[0].pianoRoll.notes()[0].isStepOneShot == false);
+    REQUIRE(state.channels()[0].pianoRoll.requiresPianoRollPreview(state.patternLength()));
+    {
+        std::vector<leeos::PianoRollClip> clips{state.channels()[0].pianoRoll};
+        auto sched = leeos::compileNoteSchedule(clips, 16);
+        REQUIRE(sched->events.size() == 2u);
+        REQUIRE(sched->events[0].kind == leeos::ScheduledEventKind::NoteOn);
+        REQUIRE(sched->events[1].kind == leeos::ScheduledEventKind::NoteOff);
+    }
+
+    // 3. Visual-style DeletePianoRollRange deletes step hits directly
+    state.applyCommand(leeos::cmd::SetStep{0, 4, true});
+    REQUIRE(state.stepAt(0, 4));
+    state.applyCommand(leeos::cmd::DeletePianoRollRange{0, 0, 3840, 0, 127});
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+    REQUIRE_FALSE(state.stepAt(0, 0));
+    REQUIRE_FALSE(state.stepAt(0, 4));
+
+    // 4. Zero double-triggering in AudioEngine when step hit plays on a hosted instrument plugin
+    struct CountingPlugin final : leeos::IPluginNode
+    {
+        leeos::PluginDescriptor desc{"count:inst", "Counter", "Test", "", leeos::PluginFormat::Test, true, 0, 2, 0};
+        int noteOnCount = 0;
+        const leeos::PluginDescriptor& descriptor() const noexcept override { return desc; }
+        void prepare(double, int) override {}
+        void reset() noexcept override {}
+        void processBlock(float* l, float* r, int n, const leeos::PluginEventSlice& ev) noexcept override
+        {
+            std::fill_n(l, n, 0.0f);
+            std::fill_n(r, n, 0.0f);
+            for (int i = 0; i < ev.count; ++i)
+                if (ev.events[i].kind == leeos::PluginEventKind::NoteOn)
+                    ++noteOnCount;
+        }
+        int ownLatencySamples() const noexcept override { return 0; }
+        bool isBypassed() const noexcept override { return false; }
+        void setBypassed(bool) noexcept override {}
+        int paramCount() const noexcept override { return 0; }
+        leeos::PluginParamInfo paramInfo(int) const override { return {}; }
+        void setParamNormalized(uint32_t, float) noexcept override {}
+        float getParamNormalized(uint32_t) const noexcept override { return 0.0f; }
+        std::vector<uint8_t> saveStateBytes() const override { return {}; }
+        bool loadStateBytes(const std::vector<uint8_t>&) override { return true; }
+    };
+    auto counter = std::make_shared<CountingPlugin>();
+    REQUIRE(state.setChannelInstrumentPlugin(0, counter));
+    state.applyCommand(leeos::cmd::SetStep{0, 0, true});
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    std::vector<float> outL(512, 0.0f), outR(512, 0.0f);
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(counter->noteOnCount == 1); // Exactly 1 trigger, zero double-trigger!
+    state.applyCommand(leeos::cmd::TogglePlay{});
+
+    // 5. :clearpr logs INFO [edit]
+    state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
+    const auto logPath = leeos::Logger::instance().logFilePath();
+    std::ifstream in(logPath);
+    const std::string logText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    REQUIRE(logText.find("[INFO] [edit]") != std::string::npos);
+    REQUIRE(logText.find("Cleared Piano Roll") != std::string::npos);
+
+    leeos::Logger::instance().shutdown();
+    std::filesystem::remove_all(logDir, ec);
+    engine.clearActivePlanForTeardown();
+}
+

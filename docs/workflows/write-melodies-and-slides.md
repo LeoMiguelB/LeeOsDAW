@@ -27,7 +27,7 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
 | Toggle Ghost Notes | Piano Roll (`NORMAL` / `COMMAND`) | `gG` or `:ghost [on\|off\|toggle]` (shows other channels' notes behind active channel; on by default) |
 | Quantize selected notes | Piano Roll (`VISUAL`) | `Q` (`Shift+q`) |
 | Toggle FL-style Slide | Piano Roll (`NORMAL`) | `S` (`Shift+s`) |
-| Clear all PR notes on channel | Anywhere (`COMMAND`) | `:clearpr [<ch>]` (steps untouched; undoable) |
+| Clear all notes & steps on channel | Anywhere (`COMMAND`) / `/` / Rack menu | `:clearpr [<ch>]`, `:fill [<ch>] clear`, or `/` → **Clear Piano Roll** (undoable) |
 
 ---
 
@@ -40,7 +40,7 @@ Use the **960 PPQN Piano Roll** for chords, melodies, hi-hat rolls, and gliding 
    - Press **`gs`** to cycle (`bar`, `1/2`, `1/4`, `1/8`, `1/16`, `1/32`, `1/3`, `1/6`, `none`).
    - Or jump directly with `:snap pr 1/8`, `:snap pr 1/3` (triplets), or `:snap none`.
 
-> **Rack↔PR Sync:** Channel Rack steps appear inside the Piano Roll as muted minimum-length pitch-60 step-notes, and **both steps and Piano Roll notes sound together** (entering the same hit in both places double-triggers). `Enter` or clicking acts on authored Piano Roll notes first; on a step-note with no PR note at the cursor, it toggles that step. Visual operations (`y`, `d`/`x`, transpose, quantize, resize) affect authored Piano Roll notes only. Clear notes+slides with `:clearpr [<ch>]` without touching steps.
+> **Unified Single Source of Truth (FL Studio Architecture):** Channel Rack steps are stored directly inside `PianoRollClip` as real `C4` (`60`) `isStepOneShot` notes (`NoteOn` only, zero double-triggering). Every step hit is a first-class note in the Piano Roll — draggable, transposable, resizable (resizing clears `isStepOneShot` for standard `NoteOn` + `NoteOff`), and deletable via `x`, `v`+`d`, or `:clearpr [<ch>]`. Clear all notes and step hits from `:clearpr`, `:fill clear`, `/` → **Clear Piano Roll**, or the Channel Rack right-click menu.
 
 ### 2. Place notes & chords
 - Move with **`h`/`l`** (time by grid snap) and **`j`/`k`** (pitch by 1 semitone). Prefix counts like `4l` (1 beat at `1/16` snap) or `12k` (1 octave).

@@ -572,32 +572,9 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         }
         else
         {
-            // Pattern mode: 1. Evaluate 16-step bitmasks for ALL channels (steps sound alongside Piano Roll notes)
-            for (int s = 0; s < numSteps; ++s)
-            {
-                const int stepIdx = stepEvents_[static_cast<std::size_t>(s)].stepIndex;
-                const int sampOff = stepEvents_[static_cast<std::size_t>(s)].sampleOffset;
-                if (stepIdx < 0 || stepIdx >= kMaxSteps)
-                    continue;
-                const uint64_t bit = (1ULL << stepIdx);
-                for (int ch = 0; ch < numActiveChannels_; ++ch)
-                {
-                    const auto& st = voicePool_.channelState(ch);
-                    if (!st.active || (st.stepMask & bit) == 0ULL)
-                        continue;
-
-                    if (st.instrumentPlugin != nullptr)
-                    {
-                        pushChannelPluginEvent(ch, PluginEvent{PluginEventKind::NoteOn, sampOff, 60, 1.0f, 0, 0.0f, 0});
-                    }
-                    else
-                    {
-                        voicePool_.triggerVoice(ch, 60, 1.0f, sampOff);
-                    }
-                }
-            }
-
-            // 2. Evaluate 960 PPQN Piano Roll schedule for channels with Piano Roll notes
+            // Pattern mode: unified 960 PPQN CompiledNoteSchedule is the sole trigger source
+            // (Channel Rack step hits are stored as isStepOneShot notes in PianoRollClip; zero double-triggering).
+            (void)numSteps;
             if (noteSchedule != nullptr && clock_.isPlaying() && !noteSchedule->events.empty())
             {
                 const double tps = clock_.ticksPerSample();
