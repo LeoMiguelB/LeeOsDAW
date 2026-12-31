@@ -1,9 +1,9 @@
 ---
 name: create-ticket
-description: Create GitHub issues for this project using changelog-style format. Tickets stay concise in the issue; full implementation details remain in openspec/changes/ when created.
-allowed-tools: Bash(gh:*), Bash(openspec:*)
+description: Create GitHub issues for this project using changelog-style format. Tickets stay concise in the issue; full implementation details remain in separate specification artifacts.
+allowed-tools: Bash(gh:*)
 license: MIT
-compatibility: Requires GitHub CLI (gh) and OpenSpec.
+compatibility: Requires GitHub CLI (gh).
 metadata:
   author: project
   version: "1.0"
@@ -32,14 +32,14 @@ This skill creates GitHub issues for the LeeOsDAW project using a concise change
 ### What Goes in GitHub Issue (Concise)
 - Type/area classification
 - Short summary (the "what")
-- OpenSpec change reference (optional if change not yet created)
 - Status tracking
+- *Implementation details are kept in OpenSpec change artifacts, not the GitHub issue*
 
 ### Workflow (UPDATED - STRICT RULE WITH GITHUB PUSH)
 
 **Whenever you reference a bug, feature, or code change, you MUST also create a ticket:**
 
-**Option A: Create ticket first, then OpenSpec change (recommended)**
+**Option A: Create ticket first (only supported workflow)**
 1. **Create GitHub issue** → Run: `gh issue create --title "<Title>" --body "< formatted body >" --label "<type>" --label "<area>"`
 2. **Create OpenSpec change later** → When actually working on the ticket, run `openspec propose` to create `openspec/changes/<change-name>/` with proposal.md, design.md, etc.
 3. **Link issue to OpenSpec** → After OpenSpec change is created, add `**OpenSpec Change:** openspec/changes/<change-name>` to the issue body
@@ -59,28 +59,9 @@ This skill creates GitHub issues for the LeeOsDAW project using a concise change
    # gh pr create --title "..." --body "..." --base main --head your-branch
    ```
 
-**Option B: Create OpenSpec change first** (traditional flow)
-1. **Create/OpenSpec change first** → `openspec/changes/<name>/` with proposal.md, design.md, etc.
-2. **Create GitHub issue via `gh`** → Include `**OpenSpec Change:** openspec/changes/<change-name>` in the issue body
-3. **Develop** → Code against OpenSpec specs; keep impl details in the change artifacts
-4. **Update OpenSpec** → As you implement, update design.md, add tasks, etc.
-5. **Close** → When done, close the GitHub issue; OpenSpec change can be archived
-6. **Push to GitHub** → Push code changes and update the issue:
-   ```bash
-   # Stage and commit all changes
-   git add .
-   git commit -m "fix: description of the change [issue #XX](URL)"
-   
-   # Push to your branch
-   git push origin your-branch-name
-   
-   # Optionally create a PR if working in a fork/branch
-   # gh pr create --title "..." --body "..." --base main --head your-branch
-   ```
-
 ### Automatic Enforcement
 
-- Any subagent or code review that references a bug/feature MUST see an associated OpenSpec change and ticket (if one has been created for the work)
+- Any subagent or code review that references a bug/feature MUST see an associated ticket
 - If no OpenSpec change exists yet for a ticket, that's acceptable - it will be created when work begins on the ticket
 - Ticket references are checked during PR validation
 
@@ -114,12 +95,12 @@ When creating a ticket, provide:
 1. **Type** - From quick reference: `fix`, `feat`, `perf`, `refactor`, `ui`, `chore`
 2. **Area** - Brief scope category: `plugins`, `transport`, `mixer`, `piano-roll`, `ui`, `audio-engine`, etc.
 3. **Summary** - Concise description (max ~100 chars, changelog-style)
-4. **OpenSpec Change** - Name of existing change, or omit if OpenSpec change not yet created (it will be created when work begins on the ticket)
+4. **OpenSpec Change** - Omitted at ticket creation; added after OpenSpec change is created
 
 ### Example: Ticket Creation (via gh)
 
 ```bash
-# Create the GitHub issue first (OpenSpec change can come later):
+# Create the GitHub issue first (OpenSpec change comes after):
 gh issue create \
   --title "Keyboard input doesn't register after closing plugin editor and toggling play mode" \
   --body "# Keyboard input doesn't register after closing plugin editor and toggling play mode
@@ -128,14 +109,13 @@ gh issue create \
 **Area:** plugins  
 **Summary:** QWERTY keyboard input fails after closing plugin editor and entering play mode  
 
-**OpenSpec Change:** openspec/changes/keyboard-focus-after-plugin-close  
 **Status:** ready for implementation
 ```
 
 ### Example: Using the Skill
 
 ```bash
-# Create ticket - OpenSpec change can be omitted (will be created when work begins):
+# Create ticket - OpenSpec change will be created when work begins:
 create ticket:
   type: fix
   area: plugins
