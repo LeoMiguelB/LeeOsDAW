@@ -8,6 +8,8 @@
 #include <sstream>
 
 namespace leeos
+{
+
 HelpWindow::HelpWindow(const std::string& title,
                        CloseCallback onClose,
                        const std::vector<std::string>& helpPages,
@@ -19,13 +21,15 @@ HelpWindow::HelpWindow(const std::string& title,
     , currentPageIndex_(std::max(0, std::min(initialPageIndex, (int)helpPages_.size() - 1)))
     , onClose_(std::move(onClose))
 {
-    setUsingNativeTitleBar(false);
+    setUsingNativeTitleBar(true);
     setResizable(true, true);
-    setContentOwned(this, true);
+    setResizeLimits(kMinWidth, kMinHeight, 4096, 4096);
+    setWantsKeyboardFocus(true);
     setVisible(true);
 
     // Center the window
     centreWithSize(kMinWidth, kMinHeight);
+    grabKeyboardFocus();
 }
 
 HelpWindow::~HelpWindow()
@@ -38,12 +42,6 @@ void HelpWindow::closeButtonPressed()
     setVisible(false);
     if (onClose_)
         onClose_();
-}
-
-void HelpWindow::otherButtonPressed(int buttonId)
-{
-    // Handle any custom buttons if needed
-    DocumentWindow::otherButtonPressed(buttonId);
 }
 
 void HelpWindow::paint(juce::Graphics& g)
@@ -61,17 +59,22 @@ void HelpWindow::paint(juce::Graphics& g)
 
     // Draw help content
     drawHelpHeader(g);
-    drawHelpContent(g, helpPages_[currentPageIndex_]);
+    if (!helpPages_.empty())
+        drawHelpContent(g, helpPages_[static_cast<size_t>(currentPageIndex_)]);
     drawNavigationBar(g);
 }
 
 void HelpWindow::resized()
 {
-    // Layout will be handled in paint, but ensure minimum size
-    setSize(jmax(getWidth(), kMinWidth), jmax(getHeight(), kMinHeight));
+    // Layout is handled in paint; size limits are set in the constructor.
 }
 
-void HelpWindow::handleHelpKey(const juce::KeyPress& key)
+bool HelpWindow::keyPressed(const juce::KeyPress& key)
+{
+    return handleHelpKey(key);
+}
+
+bool HelpWindow::handleHelpKey(const juce::KeyPress& key)
 {
     const int code = key.getKeyCode();
     const bool isCtrl = key.getModifiers().isCtrlDown();
@@ -81,19 +84,25 @@ void HelpWindow::handleHelpKey(const juce::KeyPress& key)
     if (code == juce::KeyPress::escapeKey || (code == 'q' && !isCtrl))
     {
         closeButtonPressed();
-        return;
+        return true;
+    }
+
+    if (code == juce::KeyPress::F1Key)
+    {
+        closeButtonPressed();
+        return true;
     }
 
     // Page forward/backward
     if (code == juce::KeyPress::leftKey)
     {
         prevPage();
-        return;
+        return true;
     }
     if (code == juce::KeyPress::rightKey)
     {
         nextPage();
-        return;
+        return true;
     }
 
     // Number keys with Ctrl for jumping to page (e.g., Ctrl-1 = page 1)
@@ -104,15 +113,17 @@ void HelpWindow::handleHelpKey(const juce::KeyPress& key)
         {
             goToPage(pageNum);
         }
-        return;
+        return true;
     }
 
     // Tab to cycle focus (basic)
     if (code == juce::KeyPress::tabKey)
     {
         // Could cycle between TOC and content
-        return;
+        return true;
     }
+
+    return false;
 }
 
 void HelpWindow::drawHelpHeader(juce::Graphics& g)
@@ -151,7 +162,7 @@ void HelpWindow::drawHelpContent(juce::Graphics& g, const std::string& page)
     g.fillRect(contentX, contentY, contentW, contentH);
 
     // Split content into lines and display
-    juce::StringArray widePage = content.splitLines();
+    juce::StringArray widePage = juce::StringArray::fromLines(content);
     for (int i = 0; i < std::min((int)widePage.size(), 8); ++i) // Show first 8 lines
     {
         juce::String line = widePage[i];
@@ -228,7 +239,8 @@ void HelpWindow::drawNavigationBar(juce::Graphics& g)
                juce::Justification::centredLeft, true);
 
     // Right side: page info
-    juce::String pageInfo = juce::String("Page ") + (currentPageIndex_ + 1) + "/" + helpPages_.size();
+    juce::String pageInfo = juce::String("Page ") + juce::String(currentPageIndex_ + 1)
+                           + "/" + juce::String(static_cast<int>(helpPages_.size()));
     juce::Rectangle<int> rightArea(getWidth() - 180, getHeight() - kNavBarHeight + 4, 180, kNavBarHeight - 8);
     g.drawText(pageInfo, rightArea, juce::Justification::centredRight, true);
 }
@@ -260,9 +272,4 @@ void HelpWindow::goToPage(int index)
     }
 }
 
-// Static method to toggle help window
-void HelpWindow::toggleHelp(AudioEngine& engine, ProjectState& state, const std::string& title)
-{
-    // This would be called from the WorkspaceComponent's key handler
-    // For now, we just note the intent
-}
+} // namespace leeos

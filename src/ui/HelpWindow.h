@@ -25,15 +25,12 @@ public:
     ~HelpWindow() override;
 
     void closeButtonPressed() override;
-    void otherButtonPressed(int buttonId);
-
-    // Open/close help window
-    static void toggleHelp(AudioEngine& engine, ProjectState& state, const std::string& title);
+    bool keyPressed(const juce::KeyPress& key) override;
 
 private:
     void paint(juce::Graphics& g) override;
     void resized() override;
-    void handleHelpKey(const juce::KeyPress& key);
+    bool handleHelpKey(const juce::KeyPress& key);
 
     // Help navigation
     void prevPage();
