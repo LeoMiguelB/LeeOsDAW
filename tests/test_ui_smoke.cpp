@@ -1662,7 +1662,7 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     sendChar('?');
     REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
     REQUIRE(workspace.helpOverlay().isVisible());
-    REQUIRE(workspace.helpOverlay().getParent() == &workspace);
+    REQUIRE(workspace.helpOverlay().getParentComponent() == &workspace);
     REQUIRE_FALSE(dynamic_cast<juce::DocumentWindow*>(&workspace.helpOverlay()) != nullptr);
     REQUIRE(workspace.helpModel().pageIndex() == 0);
     render();
