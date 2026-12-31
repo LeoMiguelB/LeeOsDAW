@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <vector>
 
 #ifndef LEEOS_SCANNER_EXECUTABLE
 #define LEEOS_SCANNER_EXECUTABLE "leeos_plugin_scanner"
@@ -47,17 +48,25 @@ std::string resolveHelperExecutable(const char* baseName,
     const std::string fileName = baseName;
 #endif
 
-    const auto exeDir = std::filesystem::path(
+    const auto rawExePath = std::filesystem::path(
         juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-            .getParentDirectory()
             .getFullPathName()
             .toStdString());
+    std::error_code exeEc;
+    const auto resolvedExePath = std::filesystem::weakly_canonical(rawExePath, exeEc);
+    const auto exeDir = (exeEc ? rawExePath : resolvedExePath).parent_path();
+    const auto rawExeDir = rawExePath.parent_path();
 
-    const std::filesystem::path candidates[] = {
+    std::vector<std::filesystem::path> candidates = {
         exeDir / fileName,
+        rawExeDir / fileName,
+        rawExeDir / "usr" / "bin" / fileName,
         exeDir / ".." / "libexec" / "leeos" / fileName,
         exeDir / ".." / "lib" / "leeos" / fileName,
     };
+
+    if (const char* appDir = std::getenv("APPDIR"); appDir != nullptr && appDir[0] != '\0')
+        candidates.insert(candidates.begin(), std::filesystem::path(appDir) / "usr" / "bin" / fileName);
 
     for (const auto& candidate : candidates)
     {
