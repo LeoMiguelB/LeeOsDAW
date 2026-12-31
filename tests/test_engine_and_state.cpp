@@ -1264,4 +1264,104 @@ TEST_CASE("ProjectState live MIDI recording captures notes into PianoRollClip wi
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("AudioEngine metronome clicks land on beats only when enabled and playing", "[engine][metronome]")
+{
+    constexpr int kBlock = 512;
+    constexpr int kTotal = 200 * kBlock; // 102400 samples at 48kHz
+    // 120 BPM (default): sixteenth = 6000 samples, beat = 24000, bar = 96000.
+    constexpr int kBeatSamples = 24000;
+
+    auto render = [](leeos::AudioEngine& eng) {
+        std::vector<float> outL(static_cast<std::size_t>(kTotal), 0.0f);
+        std::vector<float> outR(static_cast<std::size_t>(kTotal), 0.0f);
+        for (int off = 0; off < kTotal; off += kBlock)
+            eng.processBlock(outL.data() + off, outR.data() + off, kBlock);
+        return std::pair{outL, outR};
+    };
+    auto peakNear = [](const std::vector<float>& buf, int center) {
+        float peak = 0.0f;
+        for (int i = center; i < std::min(center + 600, static_cast<int>(buf.size())); ++i)
+            peak = std::max(peak, std::abs(buf[static_cast<std::size_t>(i)]));
+        return peak;
+    };
+    auto pushPlay = [](leeos::AudioEngine& eng, bool playing) {
+        leeos::AudioCommand play;
+        play.type = leeos::AudioCommandType::SetTransportPlaying;
+        play.boolValue1 = playing;
+        play.boolValue2 = true;
+        eng.commandQueue().tryPush(play);
+    };
+    auto pushMetro = [](leeos::AudioEngine& eng, bool enabled) {
+        leeos::AudioCommand metro;
+        metro.type = leeos::AudioCommandType::SetMetronomeEnabled;
+        metro.boolValue1 = enabled;
+        eng.commandQueue().tryPush(metro);
+    };
+
+    SECTION("enabled + playing renders accented/regular beat clicks")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        pushMetro(engine, true);
+        pushPlay(engine, true);
+        const auto [outL, outR] = render(engine);
+        REQUIRE(engine.metronomeEnabled());
+        const float downbeat = peakNear(outL, 0);
+        const float beat1 = peakNear(outL, kBeatSamples);
+        const float beat2 = peakNear(outL, 2 * kBeatSamples);
+        const float bar2 = peakNear(outL, 4 * kBeatSamples);
+        REQUIRE(downbeat > 0.1f);
+        REQUIRE(beat1 > 0.05f);
+        REQUIRE(beat2 > 0.05f);
+        REQUIRE(bar2 > 0.1f);
+        REQUIRE(downbeat > beat1 * 1.3f); // downbeat accented over regular beat
+        REQUIRE(peakNear(outR, 0) > 0.1f);
+        // No click energy midway between beats (non-beat steps stay silent).
+        REQUIRE(peakNear(outL, kBeatSamples / 2) == 0.0f);
+    }
+
+    SECTION("disabled + playing is silent")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        pushPlay(engine, true);
+        const auto [outL, outR] = render(engine);
+        REQUIRE(peakNear(outL, 0) == 0.0f);
+        REQUIRE(peakNear(outL, kBeatSamples) == 0.0f);
+        REQUIRE(peakNear(outR, 0) == 0.0f);
+    }
+
+    SECTION("enabled + stopped is silent")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        pushMetro(engine, true);
+        const auto [outL, outR] = render(engine);
+        REQUIRE(engine.metronomeEnabled());
+        REQUIRE(peakNear(outL, 0) == 0.0f);
+        REQUIRE(peakNear(outL, kBeatSamples) == 0.0f);
+    }
+
+    SECTION("ProjectState metronome commands forward state to the engine")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        REQUIRE(state.metronomeEnabled());
+        state.applyCommand(leeos::cmd::TogglePlay{});
+        const auto [outL, outR] = render(engine);
+        REQUIRE(engine.metronomeEnabled());
+        REQUIRE(peakNear(outL, 0) > 0.1f);
+        REQUIRE(peakNear(outL, kBeatSamples) > 0.05f);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{false});
+        REQUIRE_FALSE(state.metronomeEnabled());
+        const auto [offL, offR] = render(engine);
+        REQUIRE_FALSE(engine.metronomeEnabled());
+        REQUIRE(peakNear(offL, 0) == 0.0f);
+    }
+}
+
 

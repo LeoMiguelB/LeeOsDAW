@@ -64,7 +64,8 @@ enum class AudioCommandType : uint8_t
     SetBpm,
     SetArmedChannel,
     TriggerLiveNote,
-    AllNotesOff
+    AllNotesOff,
+    SetMetronomeEnabled
 };
 
 struct AudioCommand
