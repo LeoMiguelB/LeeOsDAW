@@ -136,7 +136,6 @@ struct KeyInput
     bool isBackspace = false;
     bool isSpace = false;
     bool isTab = false;
-    bool isFunction1 = false;
     bool ctrl = false;
     bool shift = false;
     bool alt = false;
@@ -145,6 +144,9 @@ struct KeyInput
     bool isDown = false;
     bool isLeft = false;
     bool isRight = false;
+    // Appended last: existing aggregate initializations are positional
+    // (KeyInput{ch, ..., ctrl}) and must not shift.
+    bool isFunction1 = false;
 };
 
 enum class TargetKind : uint8_t
