@@ -45,7 +45,8 @@ jobs:
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-20 main" | sudo tee /etc/apt/sources.list.d/llvm-20.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-20 lld-20
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20 libclang-rt-20-dev
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
 
       - name: Cache FetchContent dependencies (.deps)
         uses: actions/cache@v4

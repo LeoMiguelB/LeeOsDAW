@@ -120,14 +120,14 @@ void StftStretcher::primeFromSample(const SampleData& sample,
     const float clampedPitch = std::clamp(pitchSemitones, -24.0f, 24.0f);
     impl_->stretch.setTransposeSemitones(clampedPitch);
 
-    // Pre-roll from RAM starting (inputLatency + outputLatency * playbackRate) before startFrame
-    // so the very first emitted sample aligns with startFrame (0 ms effective clip latency).
+    // After reset(), signalsmith-stretch's processing time is inputLatency() input samples
+    // before the first fed sample, and output is delayed by outputLatency() output samples.
+    // Feeding from startFrame and discarding (outLat + ceil(inLat / playbackRate)) output
+    // samples aligns output frame 0 directly with startFrame without truncating the tail.
     const int outLat = std::max(0, impl_->stretch.outputLatency());
     const int inLat = std::max(0, impl_->stretch.inputLatency());
-    analysisPos_ = startFrame - static_cast<double>(inLat) - static_cast<double>(outLat) * playbackRate;
+    analysisPos_ = startFrame;
 
-    // Synthesize and discard exactly the pipeline latency output samples so output frame 0
-    // corresponds to startFrame without skipping into the sample or truncating the tail.
     int remainingDiscard = outLat + static_cast<int>(std::ceil(static_cast<double>(inLat) / playbackRate));
     while (remainingDiscard > 0)
     {
