@@ -365,7 +365,10 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
         engine.processBlock(outL.data(), outR.data(), kBlock);
         REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
         for (int off = kBlock; off < kTotal; off += kBlock)
-            engine.processBlock(outL.data() + off, outR.data() + off, kBlock);
+        {
+            const int n = std::min(kBlock, kTotal - off);
+            engine.processBlock(outL.data() + off, outR.data() + off, n);
+        }
         REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
 
         // Click on every beat of the pre-roll bar.
@@ -393,7 +396,10 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
         std::vector<float> outL(24000, 0.0f);
         std::vector<float> outR(24000, 0.0f);
         for (int off = 0; off < 24000; off += kBlock)
-            engine.processBlock(outL.data() + off, outR.data() + off, kBlock);
+        {
+            const int n = std::min(kBlock, 24000 - off);
+            engine.processBlock(outL.data() + off, outR.data() + off, n);
+        }
         REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
         REQUIRE(peakIn(outL, 3000, 12000) > 0.1f); // sustained note, past click decay
         engine.clearActivePlanForTeardown();
