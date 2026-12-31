@@ -2,10 +2,12 @@
 
 #include "ProjectCommand.h"
 #include "PianoRoll.h"
+#include "QwertyPiano.h"
 
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -194,7 +196,12 @@ public:
             mode_ = InputMode::Normal;
     }
 
+    const QwertyPianoConfig& qwertyConfig() const noexcept { return qwertyConfig_; }
+    void togglePlayQwerty(std::vector<ProjectCommand>& outCmds);
+    void applyQwertyConfig(const cmd::ConfigureQwertyPiano& cfg, std::vector<ProjectCommand>& outCmds);
+
 private:
+    void releaseActiveQwertyNotes(std::vector<ProjectCommand>& outCmds);
     void clampCursor(const GridContext& ctx) noexcept;
     void applyWordMotion(char key, int count, const GridContext& ctx);
     int consumeCountOrDefault(int def = 1) noexcept;
@@ -239,6 +246,9 @@ private:
     std::string grabStatusText_;
     int speedMultiplier_ = 1;
     static constexpr std::size_t kMaxCommandHistory = 64;
+
+    QwertyPianoConfig qwertyConfig_{};
+    std::unordered_map<char, int> activeQwertyNotes_;
 
     std::string commandBuffer_;
     std::vector<std::string> commandHistory_;

@@ -296,14 +296,16 @@ TEST_CASE("ModalInputRouter Phase 2 bindings and 100,000-keystroke randomized fu
     ctx.browserVisible = true;
     ctx.browserItemCount = 12;
 
-    // Test u / Ctrl-r / / / gp / gb / go
+    // Test u / Ctrl-r (Redo on Mixer; Channel Rack/Piano Roll Ctrl-r toggles MIDI Recording) / / / gp / gb / go
     auto cUndo = router.handleKey(KeyInput{'u'}, ctx);
     REQUIRE(cUndo.size() == 1);
     REQUIRE(std::holds_alternative<cmd::Undo>(cUndo[0]));
 
+    router.syncFocusAndCursor(FocusedPane::Mixer, CursorPos{}, ctx);
     auto cRedo = router.handleKey(KeyInput{'r', false, false, false, false, false, true}, ctx);
     REQUIRE(cRedo.size() == 1);
     REQUIRE(std::holds_alternative<cmd::Redo>(cRedo[0]));
+    router.syncFocusAndCursor(FocusedPane::ChannelRack, CursorPos{}, ctx);
 
     auto cPal = router.handleKey(KeyInput{'/'}, ctx);
     REQUIRE(router.mode() == InputMode::FuzzyPalette);

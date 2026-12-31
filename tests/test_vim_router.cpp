@@ -1603,4 +1603,171 @@ TEST_CASE("ModalInputRouter logs executed Ex commands (INFO cmd) and parse error
     std::filesystem::remove_all(logDir, ec);
 }
 
+TEST_CASE("QWERTY Piano FL-style 2-row layout, Ctrl+T toggle, octave/velocity, scale lock, and Ex commands",
+          "[vim][qwerty][router]")
+{
+    auto ctx = makeCtx(4, 16);
+    ModalInputRouter router;
+
+    auto ctrlKey = [](char c) {
+        KeyInput k;
+        k.ch = c;
+        k.ctrl = true;
+        return k;
+    };
+    auto keyUp = [](char c) {
+        KeyInput k;
+        k.ch = c;
+        k.isKeyUp = true;
+        return k;
+    };
+
+    // 1. Ctrl+T toggles PlayQwerty on and off (with AllNotesOff on exit)
+    REQUIRE(router.mode() == InputMode::Normal);
+    router.handleKey(ctrlKey('t'), ctx);
+    REQUIRE(router.mode() == InputMode::PlayQwerty);
+
+    // 2. Full 2-row chromatic layout at default baseOctave=4 (C4=60) including l . ; / and 9 o 0 p
+    auto playNote = [&](char c) -> int {
+        auto cmds = router.handleKey(kChar(c), ctx);
+        REQUIRE(cmds.size() == 1);
+        const auto& tn = std::get<cmd::TriggerLiveNote>(cmds[0]);
+        REQUIRE(tn.isNoteOn);
+        return tn.midiNote;
+    };
+    REQUIRE(playNote('z') == 60); // C4
+    REQUIRE(playNote(',') == 72); // C5
+    REQUIRE(playNote('l') == 73); // C#5
+    REQUIRE(playNote('.') == 74); // D5
+    REQUIRE(playNote(';') == 75); // D#5
+    REQUIRE(playNote('/') == 76); // E5
+    REQUIRE(playNote('q') == 72); // C5
+    REQUIRE(playNote('i') == 84); // C6
+    REQUIRE(playNote('9') == 85); // C#6
+    REQUIRE(playNote('o') == 86); // D6
+    REQUIRE(playNote('0') == 87); // D#6
+    REQUIRE(playNote('p') == 88); // E6
+
+    // Exit with Ctrl+T emits AllNotesOff
+    auto exitCmds = router.handleKey(ctrlKey('t'), ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(exitCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::AllNotesOff>(exitCmds[0]));
+
+    // 3. Octave shift ([ / ] and Left / Right) clamps to [0, 8] and releases held notes cleanly (no stuck notes)
+    router.handleKey(kChar('P'), ctx); // Shift+P enters PlayQwerty
+    REQUIRE(router.mode() == InputMode::PlayQwerty);
+    auto holdZ = router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(holdZ[0]).midiNote == 60);
+
+    // Shifting octave up while holding 'z' must emit NoteOff for MIDI 60 before shifting!
+    auto octUp = router.handleKey(kChar(']'), ctx);
+    REQUIRE(router.qwertyConfig().baseOctave == 5);
+    REQUIRE(octUp.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(octUp[0]).midiNote == 60);
+    REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(octUp[0]).isNoteOn);
+
+    // New 'z' press now maps to C5 (72)
+    REQUIRE(playNote('z') == 72);
+    router.handleKey(keyUp('z'), ctx);
+
+    // Clamp lower [0] and upper [8]
+    for (int i = 0; i < 12; ++i)
+    {
+        KeyInput left;
+        left.isLeft = true;
+        router.handleKey(left, ctx);
+    }
+    REQUIRE(router.qwertyConfig().baseOctave == 0);
+    for (int i = 0; i < 12; ++i)
+    {
+        KeyInput right;
+        right.isRight = true;
+        router.handleKey(right, ctx);
+    }
+    REQUIRE(router.qwertyConfig().baseOctave == 8);
+
+    // Reset to octave 4 via [
+    for (int i = 0; i < 4; ++i)
+        router.handleKey(kChar('['), ctx);
+    REQUIRE(router.qwertyConfig().baseOctave == 4);
+
+    // 4. Velocity control (Up/Down and =/-) clamps [10, 127] and drives TriggerLiveNote::velocity
+    REQUIRE(router.qwertyConfig().velocity == 100);
+    router.handleKey(kChar('='), ctx);
+    REQUIRE(router.qwertyConfig().velocity == 110);
+    KeyInput up; up.isUp = true;
+    router.handleKey(up, ctx);
+    router.handleKey(up, ctx);
+    REQUIRE(router.qwertyConfig().velocity == 127);
+
+    for (int i = 0; i < 20; ++i)
+        router.handleKey(kChar('-'), ctx);
+    REQUIRE(router.qwertyConfig().velocity == 10);
+
+    auto velCmd = router.handleKey(kChar('z'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(velCmd[0]).velocity == Catch::Approx(10.0f / 127.0f).margin(1e-4f));
+    router.handleKey(keyUp('z'), ctx);
+
+    // 5. Scale lock presets (Tab cycles scale, Shift+Tab cycles root) map strictly in-key
+    KeyInput tab; tab.isTab = true;
+    router.handleKey(tab, ctx); // Chromatic -> Major
+    REQUIRE(router.qwertyConfig().scale == QwertyScale::Major);
+    // C Major lower row: z=C4(60), x=D4(62), c=E4(64), v=F4(65), b=G4(67), n=A4(69), m=B4(71), ,=C5(72)
+    REQUIRE(playNote('z') == 60);
+    REQUIRE(playNote('x') == 62);
+    REQUIRE(playNote('c') == 64);
+    REQUIRE(playNote('v') == 65);
+    REQUIRE(playNote('b') == 67);
+    REQUIRE(playNote('n') == 69);
+    REQUIRE(playNote('m') == 71);
+    REQUIRE(playNote(',') == 72);
+    // Black-key row 's' is ignored in scale-locked mode
+    REQUIRE(router.handleKey(kChar('s'), ctx).empty());
+
+    // Shift+Tab cycles root C -> C# (1), so 'z' becomes C#4 (61)
+    KeyInput shiftTab; shiftTab.isTab = true; shiftTab.shift = true;
+    router.handleKey(shiftTab, ctx);
+    REQUIRE(router.qwertyConfig().rootNote == 1);
+    REQUIRE(playNote('z') == 61);
+
+    // Status badge reflects scale, root, octave, velocity, and REC flag
+    const std::string badge = router.qwertyConfig().formatStatusBadge(true);
+    REQUIRE(badge.find("C# Major") != std::string::npos);
+    REQUIRE(badge.find("REC") != std::string::npos);
+
+    // 6. Ctrl+R in PLAY mode emits ToggleMidiRecording
+    auto recCmds = router.handleKey(ctrlKey('r'), ctx);
+    REQUIRE(recCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::ToggleMidiRecording>(recCmds[0]));
+
+    // 7. Ex commands :qwerty and :midirec parse cleanly
+    {
+        auto pToggle = CommandParser::parse(":qwerty");
+        REQUIRE(pToggle.ok());
+        REQUIRE(std::holds_alternative<cmd::TogglePlayQwerty>(*pToggle.command));
+
+        auto pScale = CommandParser::parse(":qwerty scale pentatonic_minor");
+        REQUIRE(pScale.ok());
+        REQUIRE(std::get<cmd::ConfigureQwertyPiano>(*pScale.command).scale == QwertyScale::PentatonicMinor);
+
+        auto pRoot = CommandParser::parse(":qwerty root F#");
+        REQUIRE(pRoot.ok());
+        REQUIRE(std::get<cmd::ConfigureQwertyPiano>(*pRoot.command).rootNote == 6);
+
+        auto pOct = CommandParser::parse(":qwerty oct 3");
+        REQUIRE(pOct.ok());
+        REQUIRE(std::get<cmd::ConfigureQwertyPiano>(*pOct.command).baseOctave == 3);
+
+        auto pVel = CommandParser::parse(":qwerty vel 90");
+        REQUIRE(pVel.ok());
+        REQUIRE(std::get<cmd::ConfigureQwertyPiano>(*pVel.command).velocity == 90);
+
+        auto pRec = CommandParser::parse(":midirec on");
+        REQUIRE(pRec.ok());
+        REQUIRE(std::get<cmd::ToggleMidiRecording>(*pRec.command).setState == true);
+    }
+}
+
+
 

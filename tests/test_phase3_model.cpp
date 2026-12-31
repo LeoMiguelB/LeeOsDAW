@@ -158,13 +158,17 @@ TEST_CASE("CommandParser and ModalInputRouter Phase 3 grammar and 100,000-keystr
     ctx.playlistVisible = true;
     ctx.browserItemCount = 8;
 
-    // Test ga and Ctrl-t
+    // Test ga and Ctrl-t (FL Studio-style QWERTY Piano toggle)
     router.handleKey(KeyInput{'g'}, ctx);
     auto gaCmds = router.handleKey(KeyInput{'a'}, ctx);
     REQUIRE(std::holds_alternative<cmd::TogglePlaylist>(gaCmds[0]));
 
-    auto ctCmds = router.handleKey(KeyInput{'t', false, false, false, false, false, true}, ctx);
-    REQUIRE(std::holds_alternative<cmd::SetTransportMode>(ctCmds[0]));
+    router.handleKey(KeyInput{'t', false, false, false, false, false, true}, ctx);
+    REQUIRE(router.mode() == InputMode::PlayQwerty);
+    auto ctOffCmds = router.handleKey(KeyInput{'t', false, false, false, false, false, true}, ctx);
+    REQUIRE(router.mode() == InputMode::Normal);
+    REQUIRE(ctOffCmds.size() == 1);
+    REQUIRE(std::holds_alternative<cmd::AllNotesOff>(ctOffCmds[0]));
 
     // 100,000-keystroke deterministic fuzz across all 5 panes & 6 modes
     std::mt19937 rng(2026);

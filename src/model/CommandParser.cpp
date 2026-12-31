@@ -1325,6 +1325,85 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::ToggleStepView{}, {}};
     }
 
+    if (cmdName == "qwerty")
+    {
+        if (tokens.size() == 1)
+            return {cmd::TogglePlayQwerty{}, {}};
+
+        const std::string sub = toLowerAscii(tokens[1]);
+        if (sub == "scale")
+        {
+            if (tokens.size() < 3)
+                return {std::nullopt, "Usage: :qwerty scale <chromatic|major|minor|harmonic_minor|pentatonic_major|pentatonic_minor|blues|dorian|mixolydian>"};
+            std::string scaleName;
+            for (std::size_t i = 2; i < tokens.size(); ++i)
+            {
+                if (i > 2) scaleName.push_back(' ');
+                scaleName += tokens[i];
+            }
+            auto parsed = parseQwertyScale(scaleName);
+            if (!parsed.has_value())
+                return {std::nullopt, "Unknown QWERTY scale: " + scaleName};
+            cmd::ConfigureQwertyPiano cfg;
+            cfg.scale = *parsed;
+            return {cfg, {}};
+        }
+        if (sub == "root")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :qwerty root <C|C#|...|B>"};
+            auto parsed = parsePitchClass(tokens[2]);
+            if (!parsed.has_value())
+                return {std::nullopt, "Invalid root note (expected C..B, e.g. C, F#, Bb): " + tokens[2]};
+            cmd::ConfigureQwertyPiano cfg;
+            cfg.rootNote = *parsed;
+            return {cfg, {}};
+        }
+        if (sub == "oct" || sub == "octave")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :qwerty oct <0-8>"};
+            int oct = 0;
+            if (!parseInt(tokens[2], oct) || oct < 0 || oct > 8)
+                return {std::nullopt, "QWERTY octave must be in [0, 8]"};
+            cmd::ConfigureQwertyPiano cfg;
+            cfg.baseOctave = oct;
+            return {cfg, {}};
+        }
+        if (sub == "vel" || sub == "velocity")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :qwerty vel <1-127>"};
+            int vel = 0;
+            if (!parseInt(tokens[2], vel) || vel < 1 || vel > 127)
+                return {std::nullopt, "QWERTY velocity must be in [1, 127]"};
+            cmd::ConfigureQwertyPiano cfg;
+            cfg.velocity = std::clamp(vel, 10, 127);
+            return {cfg, {}};
+        }
+        return {std::nullopt, "Usage: :qwerty [scale <name>|root <C..B>|oct <0-8>|vel <1-127>]"};
+    }
+
+    if (cmdName == "midirec")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :midirec [on|off|toggle]"};
+        cmd::ToggleMidiRecording cmdRec;
+        if (tokens.size() == 2)
+        {
+            const std::string arg = toLowerAscii(tokens[1]);
+            if (arg == "on" || arg == "1")
+                cmdRec.setState = true;
+            else if (arg == "off" || arg == "0")
+                cmdRec.setState = false;
+            else if (arg == "toggle")
+                cmdRec.setState = std::nullopt;
+            else
+                return {std::nullopt, "midirec argument must be on, off, or toggle"};
+        }
+        return {cmdRec, {}};
+    }
+
     return {std::nullopt, "Unknown command: " + tokens[0]};
 }
 

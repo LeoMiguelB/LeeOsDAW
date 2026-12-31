@@ -11,45 +11,6 @@ namespace leeos
 namespace
 {
 
-int mapQwertyToMidiNote(char ch) noexcept
-{
-    const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    switch (lower)
-    {
-    // Lower row: C4 (60) .. C5 (72)
-    case 'z': return 60;
-    case 's': return 61;
-    case 'x': return 62;
-    case 'd': return 63;
-    case 'c': return 64;
-    case 'v': return 65;
-    case 'g': return 66;
-    case 'b': return 67;
-    case 'h': return 68;
-    case 'n': return 69;
-    case 'j': return 70;
-    case 'm': return 71;
-    case ',': return 72;
-
-    // Upper row: C5 (72) .. C6 (84)
-    case 'q': return 72;
-    case '2': return 73;
-    case 'w': return 74;
-    case '3': return 75;
-    case 'e': return 76;
-    case 'r': return 77;
-    case '5': return 78;
-    case 't': return 79;
-    case '6': return 80;
-    case 'y': return 81;
-    case '7': return 82;
-    case 'u': return 83;
-    case 'i': return 84;
-
-    default: return -1;
-    }
-}
-
 int hexDigitValue(char c) noexcept
 {
     if (c >= '0' && c <= '9') return c - '0';
@@ -422,6 +383,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         std::vector<ProjectCommand> cmds;
         if (mode_ == InputMode::PlayQwerty)
         {
+            activeQwertyNotes_.clear();
             cmds.push_back(cmd::AllNotesOff{});
         }
         else if (mode_ == InputMode::SamplePicker)
@@ -448,6 +410,16 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         commandDraft_.clear();
         fuzzyQuery_.clear();
         samplePickerQuery_.clear();
+        return cmds;
+    }
+
+    // FL Studio-style Ctrl+T toggles QWERTY Piano (PLAY) mode from any non-text-input mode.
+    if (key.ctrl && (key.ch == 't' || key.ch == 'T')
+        && mode_ != InputMode::CommandBar && mode_ != InputMode::FuzzyPalette
+        && mode_ != InputMode::SamplePicker && mode_ != InputMode::PathsManager)
+    {
+        std::vector<ProjectCommand> cmds;
+        togglePlayQwerty(cmds);
         return cmds;
     }
 
@@ -652,17 +624,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         return cmds;
     }
 
-    if (key.ctrl && (key.ch == 't' || key.ch == 'T'))
-    {
-        clearPendingCount();
-        cmds.push_back(cmd::SetTransportMode{TransportMode::Pattern, true});
-        return cmds;
-    }
-
     if (key.ctrl && (key.ch == 'r' || key.ch == 'R'))
     {
         clearPendingCount();
-        cmds.push_back(cmd::Redo{});
+        if (focusedPane_ == FocusedPane::ChannelRack || focusedPane_ == FocusedPane::PianoRoll)
+            cmds.push_back(cmd::ToggleMidiRecording{});
+        else
+            cmds.push_back(cmd::Redo{});
         return cmds;
     }
 
@@ -2193,10 +2161,118 @@ std::vector<ProjectCommand> ModalInputRouter::handleVisual(const KeyInput& key, 
     return cmds;
 }
 
+void ModalInputRouter::releaseActiveQwertyNotes(std::vector<ProjectCommand>& outCmds)
+{
+    for (const auto& [k, midiNote] : activeQwertyNotes_)
+    {
+        (void)k;
+        outCmds.push_back(cmd::TriggerLiveNote{cursor_.channel, midiNote, 0.0f, false});
+    }
+    activeQwertyNotes_.clear();
+}
+
+void ModalInputRouter::togglePlayQwerty(std::vector<ProjectCommand>& outCmds)
+{
+    clearPendingCount();
+    ctrlWPending_ = false;
+    gPrefixPending_ = false;
+    zPrefixPending_ = false;
+    bracketPrefix_ = 0;
+    visual_.active = false;
+
+    if (mode_ == InputMode::PlayQwerty)
+    {
+        activeQwertyNotes_.clear();
+        mode_ = InputMode::Normal;
+        outCmds.push_back(cmd::AllNotesOff{});
+        lastStatusMessage_ = "QWERTY Piano: OFF";
+    }
+    else
+    {
+        if (mode_ == InputMode::PlaylistGrab)
+        {
+            cursor_ = grabPreCursor_;
+            grabStatusText_.clear();
+            outCmds.push_back(cmd::CancelUndoTransaction{});
+        }
+        mode_ = InputMode::PlayQwerty;
+        lastStatusMessage_ = "QWERTY Piano: ON";
+    }
+}
+
+void ModalInputRouter::applyQwertyConfig(const cmd::ConfigureQwertyPiano& cfg, std::vector<ProjectCommand>& outCmds)
+{
+    bool mappingChanged = false;
+    if (cfg.baseOctave.has_value())
+    {
+        const int nextOct = std::clamp(*cfg.baseOctave, 0, 8);
+        if (nextOct != qwertyConfig_.baseOctave)
+        {
+            mappingChanged = true;
+            qwertyConfig_.baseOctave = nextOct;
+        }
+    }
+    if (cfg.velocity.has_value())
+    {
+        qwertyConfig_.velocity = std::clamp(*cfg.velocity, 10, 127);
+    }
+    if (cfg.scale.has_value())
+    {
+        if (*cfg.scale != qwertyConfig_.scale)
+        {
+            mappingChanged = true;
+            qwertyConfig_.scale = *cfg.scale;
+        }
+    }
+    if (cfg.rootNote.has_value())
+    {
+        const int nextRoot = ((*cfg.rootNote % 12) + 12) % 12;
+        if (nextRoot != qwertyConfig_.rootNote)
+        {
+            mappingChanged = true;
+            qwertyConfig_.rootNote = nextRoot;
+        }
+    }
+    if (cfg.cycleScale)
+    {
+        mappingChanged = true;
+        qwertyConfig_.scale = static_cast<QwertyScale>(
+            (static_cast<int>(qwertyConfig_.scale) + 1) % kQwertyScaleCount);
+    }
+    if (cfg.cycleRoot)
+    {
+        mappingChanged = true;
+        qwertyConfig_.rootNote = (qwertyConfig_.rootNote + 1) % 12;
+    }
+
+    if (mappingChanged && !activeQwertyNotes_.empty())
+        releaseActiveQwertyNotes(outCmds);
+
+    lastStatusMessage_ = qwertyConfig_.formatStatusBadge(false);
+}
+
 std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& key)
 {
     std::vector<ProjectCommand> cmds;
-    if (key.isSpace && !key.isKeyUp)
+
+    if (key.isKeyUp)
+    {
+        const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+        const auto it = activeQwertyNotes_.find(lower);
+        if (it != activeQwertyNotes_.end())
+        {
+            const int midiNote = it->second;
+            activeQwertyNotes_.erase(it);
+            cmds.push_back(cmd::TriggerLiveNote{cursor_.channel, midiNote, 0.0f, false});
+            return cmds;
+        }
+        const int fallbackMidi = qwertyConfig_.mapKeyToMidiNote(key.ch);
+        if (fallbackMidi >= 0)
+            cmds.push_back(cmd::TriggerLiveNote{cursor_.channel, fallbackMidi, 0.0f, false});
+        return cmds;
+    }
+
+    if (key.isSpace)
     {
         if (key.ctrl)
             cmds.push_back(cmd::TogglePause{});
@@ -2205,10 +2281,67 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
         return cmds;
     }
 
-    const int midiNote = mapQwertyToMidiNote(key.ch);
+    if (key.ctrl && (key.ch == 'r' || key.ch == 'R'))
+    {
+        cmds.push_back(cmd::ToggleMidiRecording{});
+        return cmds;
+    }
+
+    // Octave shift: [ / Left = down, ] / Right = up (release held notes cleanly first)
+    if (key.isLeft || (!key.ctrl && !key.alt && key.ch == '['))
+    {
+        if (qwertyConfig_.baseOctave > 0)
+        {
+            releaseActiveQwertyNotes(cmds);
+            --qwertyConfig_.baseOctave;
+        }
+        return cmds;
+    }
+    if (key.isRight || (!key.ctrl && !key.alt && key.ch == ']'))
+    {
+        if (qwertyConfig_.baseOctave < 8)
+        {
+            releaseActiveQwertyNotes(cmds);
+            ++qwertyConfig_.baseOctave;
+        }
+        return cmds;
+    }
+
+    // Velocity step: Up / = / + = +10, Down / - = -10 (clamped [10, 127])
+    if (key.isUp || (!key.ctrl && !key.alt && (key.ch == '=' || key.ch == '+')))
+    {
+        qwertyConfig_.velocity = std::min(127, qwertyConfig_.velocity + 10);
+        return cmds;
+    }
+    if (key.isDown || (!key.ctrl && !key.alt && key.ch == '-'))
+    {
+        qwertyConfig_.velocity = std::max(10, qwertyConfig_.velocity - 10);
+        return cmds;
+    }
+
+    // Scale / Root cycle: Tab cycles scale preset, Shift+Tab cycles root note
+    if (key.isTab)
+    {
+        releaseActiveQwertyNotes(cmds);
+        if (key.shift)
+            qwertyConfig_.rootNote = (qwertyConfig_.rootNote + 1) % 12;
+        else
+            qwertyConfig_.scale = static_cast<QwertyScale>(
+                (static_cast<int>(qwertyConfig_.scale) + 1) % kQwertyScaleCount);
+        return cmds;
+    }
+
+    if (key.ctrl || key.alt)
+        return cmds;
+
+    const int midiNote = qwertyConfig_.mapKeyToMidiNote(key.ch);
     if (midiNote >= 0)
     {
-        cmds.push_back(cmd::TriggerLiveNote{cursor_.channel, midiNote, 1.0f, !key.isKeyUp});
+        const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+        activeQwertyNotes_[lower] = midiNote;
+        qwertyConfig_.lastMidiNote = midiNote;
+        cmds.push_back(cmd::TriggerLiveNote{
+            cursor_.channel, midiNote, qwertyConfig_.normalizedVelocity(), true});
     }
     return cmds;
 }

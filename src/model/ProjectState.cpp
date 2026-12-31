@@ -362,7 +362,10 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::CommitUndoTransaction>(cmd)
         && !std::holds_alternative<cmd::CancelUndoTransaction>(cmd)
         && !std::holds_alternative<cmd::ViewportZoom>(cmd)
-        && !std::holds_alternative<cmd::SetGhostNotes>(cmd);
+        && !std::holds_alternative<cmd::SetGhostNotes>(cmd)
+        && !std::holds_alternative<cmd::TogglePlayQwerty>(cmd)
+        && !std::holds_alternative<cmd::ConfigureQwertyPiano>(cmd)
+        && !std::holds_alternative<cmd::ToggleMidiRecording>(cmd);
 }
 
 void ProjectState::beginUndoTransaction()
@@ -929,6 +932,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     engine_.commandQueue().tryPush(mc);
                 }
             }
+            if (!starting)
+                finalizeAllRecordedNotes(currentPatternTickForRecording());
             isPlaying_ = starting;
             AudioCommand ac;
             ac.type = AudioCommandType::SetTransportPlaying;
@@ -960,6 +965,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                     engine_.commandQueue().tryPush(mc);
                 }
             }
+            if (!starting)
+                finalizeAllRecordedNotes(currentPatternTickForRecording());
             isPlaying_ = starting;
             AudioCommand ac;
             ac.type = AudioCommandType::SetTransportPlaying;
@@ -983,9 +990,40 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.floatValue1 = c.velocity;
             ac.boolValue1 = c.isNoteOn;
             engine_.commandQueue().tryPush(ac);
+
+            if (c.midiNote >= 0 && c.midiNote < 128)
+                heldLiveNotes_.set(static_cast<std::size_t>(c.midiNote), c.isNoteOn);
+
+            if (c.channel >= 0 && c.channel < static_cast<int>(channels_.size())
+                && c.midiNote >= 0 && c.midiNote <= 127)
+            {
+                if (c.isNoteOn && midiRecording_ && isPlaying_)
+                {
+                    const int64_t patLenTicks =
+                        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+                    int64_t startTick = currentPatternTickForRecording();
+                    const int64_t q = gridSnapQuantizeTicks(pianoRollSnap_);
+                    if (q > 0)
+                    {
+                        startTick = ((startTick + q / 2) / q) * q;
+                        if (startTick >= patLenTicks)
+                            startTick = 0;
+                    }
+                    const int key = (c.channel << 8) | (c.midiNote & 0x7F);
+                    activeRecordedNotes_[key] = ActiveRecordedNote{
+                        startTick,
+                        std::clamp(c.velocity, 0.05f, 1.0f)};
+                }
+                else if (!c.isNoteOn && !activeRecordedNotes_.empty())
+                {
+                    finalizeRecordedNote(c.channel, c.midiNote, currentPatternTickForRecording());
+                }
+            }
         },
         [this](const cmd::AllNotesOff&)
         {
+            heldLiveNotes_.reset();
+            finalizeAllRecordedNotes(currentPatternTickForRecording());
             AudioCommand ac;
             ac.type = AudioCommandType::AllNotesOff;
             engine_.commandQueue().tryPush(ac);
@@ -2226,6 +2264,22 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastStatusMessage_ = "No plugin catalog configured";
             }
+        },
+        [this](const cmd::TogglePlayQwerty&)
+        {
+            // Mode transition is handled by ModalInputRouter / WorkspaceComponent.
+        },
+        [this](const cmd::ConfigureQwertyPiano&)
+        {
+            // QWERTY piano settings are held by ModalInputRouter / WorkspaceComponent.
+        },
+        [this](const cmd::ToggleMidiRecording& c)
+        {
+            const bool next = c.setState.has_value() ? *c.setState : !midiRecording_;
+            if (midiRecording_ && !next)
+                finalizeAllRecordedNotes(currentPatternTickForRecording());
+            midiRecording_ = next;
+            lastStatusMessage_ = midiRecording_ ? "MIDI Record: ON" : "MIDI Record: OFF";
         },
         [this](const cmd::AuditionSample& c)
         {
@@ -4184,6 +4238,87 @@ DeserializeResult ProjectState::loadFromFile(const std::string& path)
     restoreSnapshot(*res.snapshot);
     currentProjectPath_ = path;
     return res;
+}
+
+int64_t ProjectState::currentPatternTickForRecording() const noexcept
+{
+    const int64_t patLenTicks =
+        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+    const int64_t rawTick =
+        static_cast<int64_t>(std::llround(engine_.telemetry().playheadTick.load(std::memory_order_relaxed)));
+    int64_t tick = rawTick % patLenTicks;
+    if (tick < 0)
+        tick += patLenTicks;
+    return tick;
+}
+
+void ProjectState::finalizeRecordedNote(int channel, int midiNote, int64_t endTick)
+{
+    const int key = (channel << 8) | (midiNote & 0x7F);
+    const auto it = activeRecordedNotes_.find(key);
+    if (it == activeRecordedNotes_.end())
+        return;
+
+    const ActiveRecordedNote rec = it->second;
+    activeRecordedNotes_.erase(it);
+
+    if (channel < 0 || channel >= static_cast<int>(channels_.size()))
+        return;
+
+    const int64_t patLenTicks =
+        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+    const int64_t minTicks = (pianoRollSnap_ == GridSnap::None)
+        ? kNoneSnapMicroStepTicks
+        : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
+
+    // If transport wrapped around the pattern loop while holding the note, close at pattern end.
+    int64_t dur = (endTick <= rec.startTick)
+        ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
+        : std::max<int64_t>(minTicks, endTick - rec.startTick);
+    dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
+
+    undoStack_.push(captureSnapshot());
+    channels_[static_cast<std::size_t>(channel)].pianoRoll.addNote(
+        rec.startTick, dur, midiNote, rec.velocity, false, false);
+    rebuildAndPushNoteSchedule();
+}
+
+void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
+{
+    if (activeRecordedNotes_.empty())
+        return;
+
+    const int64_t patLenTicks =
+        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+    const int64_t minTicks = (pianoRollSnap_ == GridSnap::None)
+        ? kNoneSnapMicroStepTicks
+        : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
+
+    bool anyAdded = false;
+    ProjectSnapshot preSnap = captureSnapshot();
+    for (const auto& [key, rec] : activeRecordedNotes_)
+    {
+        const int channel = key >> 8;
+        const int midiNote = key & 0x7F;
+        if (channel < 0 || channel >= static_cast<int>(channels_.size()))
+            continue;
+
+        int64_t dur = (endTick <= rec.startTick)
+            ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
+            : std::max<int64_t>(minTicks, endTick - rec.startTick);
+        dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
+
+        channels_[static_cast<std::size_t>(channel)].pianoRoll.addNote(
+            rec.startTick, dur, midiNote, rec.velocity, false, false);
+        anyAdded = true;
+    }
+    activeRecordedNotes_.clear();
+
+    if (anyAdded)
+    {
+        undoStack_.push(std::move(preSnap));
+        rebuildAndPushNoteSchedule();
+    }
 }
 
 } // namespace leeos

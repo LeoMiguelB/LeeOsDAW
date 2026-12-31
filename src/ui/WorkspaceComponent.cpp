@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <variant>
 
 namespace leeos
@@ -377,7 +378,12 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
             input.ch = static_cast<char>(code);
     }
 
-    if (router_.mode() == InputMode::PlayQwerty && !input.isEscape && !input.isSpace && input.ch != 0)
+    if (router_.mode() == InputMode::PlayQwerty
+        && !input.ctrl && !input.alt
+        && !input.isEscape && !input.isSpace && !input.isTab
+        && !input.isLeft && !input.isRight && !input.isUp && !input.isDown
+        && input.ch != 0
+        && router_.qwertyConfig().mapKeyToMidiNote(input.ch) >= 0)
     {
         if (!heldKeys_.onKeyDown(code, input.ch))
             return true; // Suppress OS key auto-repeat NoteOn
@@ -602,6 +608,30 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
 {
     state_.setFocusedCursorForReload(router_.cursor());
+
+    if (std::holds_alternative<cmd::TogglePlayQwerty>(cmd))
+    {
+        std::vector<ProjectCommand> followUps;
+        router_.togglePlayQwerty(followUps);
+        if (router_.mode() != InputMode::PlayQwerty)
+            heldKeys_.clear();
+        for (const auto& fc : followUps)
+            dispatchCommand(fc);
+        refreshViews();
+        return;
+    }
+
+    if (const auto* qcfg = std::get_if<cmd::ConfigureQwertyPiano>(&cmd))
+    {
+        std::vector<ProjectCommand> followUps;
+        router_.applyQwertyConfig(*qcfg, followUps);
+        if (!followUps.empty())
+            heldKeys_.clear();
+        for (const auto& fc : followUps)
+            dispatchCommand(fc);
+        refreshViews();
+        return;
+    }
 
     if (const auto* resize = std::get_if<cmd::ResizePane>(&cmd))
     {
@@ -833,6 +863,21 @@ void WorkspaceComponent::rebuildFuzzyEntries()
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern", "Pattern", "action:next_pattern", "]p"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern", "Pattern", "action:prev_pattern", "[p"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording", "Audio", "action:toggle_recording", ":rec"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_qwerty", "Toggle QWERTY Piano Mode (Ctrl+T)", "Play", "action:toggle_qwerty", "Ctrl-t"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_midirec", "Toggle MIDI Recording (Ctrl+R)", "Play", "action:toggle_midirec", "Ctrl-r"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "qwerty_cycle_scale", "QWERTY Piano: Cycle Scale Preset", "Play", "action:qwerty_cycle_scale", "Tab"});
+        for (int s = 0; s < kQwertyScaleCount; ++s)
+        {
+            const auto sc = static_cast<QwertyScale>(s);
+            const std::string sName = qwertyScaleName(sc);
+            entries.push_back(FuzzyEntry{
+                FuzzyEntryKind::Action,
+                "qwerty_scale_" + std::to_string(s),
+                "QWERTY Scale: " + sName,
+                "Play",
+                "action:qwerty_scale:" + std::to_string(s),
+                ":qwerty scale"});
+        }
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "export_wav", "Export WAV", "Audio", "action:export_wav", ":export"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "undo", "Undo", "Edit", "action:undo", "u"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "redo", "Redo", "Edit", "action:redo", "Ctrl-r"});
@@ -919,6 +964,23 @@ void WorkspaceComponent::executeFuzzyEntry(const FuzzyEntry& entry)
         dispatchCommand(cmd::CyclePattern{-1});
     else if (entry.payload == "action:toggle_recording")
         dispatchCommand(cmd::ToggleRecording{});
+    else if (entry.payload == "action:toggle_qwerty")
+        dispatchCommand(cmd::TogglePlayQwerty{});
+    else if (entry.payload == "action:toggle_midirec")
+        dispatchCommand(cmd::ToggleMidiRecording{});
+    else if (entry.payload == "action:qwerty_cycle_scale")
+    {
+        cmd::ConfigureQwertyPiano cfg;
+        cfg.cycleScale = true;
+        dispatchCommand(cfg);
+    }
+    else if (entry.payload.rfind("action:qwerty_scale:", 0) == 0)
+    {
+        const int idx = std::clamp(std::atoi(entry.payload.c_str() + 20), 0, kQwertyScaleCount - 1);
+        cmd::ConfigureQwertyPiano cfg;
+        cfg.scale = static_cast<QwertyScale>(idx);
+        dispatchCommand(cfg);
+    }
     else if (entry.payload == "action:export_wav")
         router_.openCommandBarWithText("export ");
     else if (entry.payload == "action:undo")

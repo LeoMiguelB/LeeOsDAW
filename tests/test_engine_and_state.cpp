@@ -1199,3 +1199,69 @@ TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneS
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("ProjectState live MIDI recording captures notes into PianoRollClip with quantize, loop-wrap safety, heldLiveNotes, and undo",
+          "[model][state][midirec][qwerty]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    // 1. Toggle MIDI recording on
+    REQUIRE_FALSE(state.isMidiRecording());
+    state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+    REQUIRE(state.isMidiRecording());
+
+    // Start playback so live MIDI notes record
+    state.applyCommand(leeos::cmd::TogglePlay{});
+    REQUIRE(state.isPlaying());
+
+    // Trigger NoteOn at tick 0 -> heldLiveNotes tracks bit 64
+    engine.telemetry().playheadTick.store(0.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 100.0f / 127.0f, true});
+    REQUIRE(state.heldLiveNotes().test(64));
+    REQUIRE(state.channels()[0].pianoRoll.empty()); // Note finalized on NoteOff
+
+    // Advance playhead to tick 480 and release note -> note recorded into PianoRollClip
+    engine.telemetry().playheadTick.store(480.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.0f, false});
+    REQUIRE_FALSE(state.heldLiveNotes().test(64));
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+    {
+        const auto& n = state.channels()[0].pianoRoll.notes()[0];
+        REQUIRE(n.midiNote == 64);
+        REQUIRE(n.startTick == 0);
+        REQUIRE(n.durationTicks == 480);
+        REQUIRE(n.velocity == Catch::Approx(100.0f / 127.0f).margin(1e-4f));
+        REQUIRE_FALSE(n.isStepOneShot);
+    }
+
+    // 2. Undo / Redo works on recorded MIDI notes
+    REQUIRE(state.undo());
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+    REQUIRE(state.redo());
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+
+    // 3. Loop-wrap safety: note started near pattern end (3600) and released after wrap (240) closes at pattern end (3840)
+    engine.telemetry().playheadTick.store(3600.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.85f, true});
+    engine.telemetry().playheadTick.store(240.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.size() == 2u);
+    const auto* wrapped = state.channels()[0].pianoRoll.findNoteAt(3600, 67);
+    REQUIRE(wrapped != nullptr);
+    REQUIRE(wrapped->durationTicks == 240); // 3840 - 3600
+
+    // 4. AllNotesOff clears heldLiveNotes and finalizes any in-progress recorded notes
+    engine.telemetry().playheadTick.store(960.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 72, 0.9f, true});
+    REQUIRE(state.heldLiveNotes().test(72));
+    engine.telemetry().playheadTick.store(1440.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::AllNotesOff{});
+    REQUIRE_FALSE(state.heldLiveNotes().any());
+    REQUIRE(state.channels()[0].pianoRoll.findNoteAt(960, 72) != nullptr);
+
+    engine.clearActivePlanForTeardown();
+}
+
+

@@ -298,6 +298,35 @@ Toggles between FL-style automatic Piano Roll mini-previews on channels containi
 
 ---
 
+### `:qwerty` — Toggle or Configure QWERTY Piano (`PLAY` Mode)
+```text
+:qwerty
+:qwerty scale <chromatic|major|minor|harmonic_minor|pentatonic_major|pentatonic_minor|blues|dorian|mixolydian>
+:qwerty root <C|C#|...|B>
+:qwerty oct <0..8>
+:qwerty vel <1..127>
+```
+With no arguments, toggles FL Studio–style **`PLAY`** mode (equivalent to **`Ctrl-t`**). With sub-arguments, sets the active scale lock preset, root pitch class, base octave (`0..8`, default `4`), or live velocity (`10..127`, default `100`), cleanly releasing held notes on mapping changes.
+
+**Examples:**
+```text
+:qwerty
+:qwerty scale minor
+:qwerty root F#
+:qwerty oct 3
+:qwerty vel 110
+```
+
+---
+
+### `:midirec` — Toggle Live MIDI Recording into Piano Roll
+```text
+:midirec [on|off|toggle]
+```
+Arms or disarms live MIDI recording into the active channel's `PianoRollClip` (equivalent to **`Ctrl-r`** in `PLAY` mode or when focused on Channel Rack / Piano Roll). While playing, live QWERTY or hardware MIDI notes are quantized to the active Piano Roll snap (or left unquantized when `:snap none`) and recorded undoably on key release.
+
+---
+
 ### `:load` — Load an Audio Sample into a Channel (or Open Picker / OS Dialog)
 ```text
 :load [ch] [path]

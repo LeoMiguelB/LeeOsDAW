@@ -16,6 +16,7 @@
 #include "model/UndoStack.h"
 
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -186,6 +187,8 @@ public:
     bool playlistStretchMode() const noexcept { return playlistStretchMode_; }
     int armedInsert() const noexcept { return engine_.recorder().armedInsert(); }
     bool isRecording() const noexcept { return engine_.recorder().isRecording(); }
+    bool isMidiRecording() const noexcept { return midiRecording_; }
+    const std::bitset<128>& heldLiveNotes() const noexcept { return heldLiveNotes_; }
 
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const std::string& lastError() const noexcept { return lastError_; }
@@ -381,6 +384,19 @@ private:
     bool pluginEditorAttached_ = true;
     PluginSandboxManager sandboxManager_;
     CursorPos focusedCursor_{};
+
+    struct ActiveRecordedNote
+    {
+        int64_t startTick = 0;
+        float velocity = 0.8f;
+    };
+    int64_t currentPatternTickForRecording() const noexcept;
+    void finalizeRecordedNote(int channel, int midiNote, int64_t endTick);
+    void finalizeAllRecordedNotes(int64_t endTick);
+
+    bool midiRecording_ = false;
+    std::bitset<128> heldLiveNotes_{};
+    std::unordered_map<int, ActiveRecordedNote> activeRecordedNotes_;
 
     std::string lastStatusMessage_;
     std::string lastError_;

@@ -64,11 +64,14 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 - Library roots persist across sessions. Add one with **`Ctrl-b`** in `TREE` mode or `:roots add <dir>`; the Browser pane (`gb`) shows them too.
 - **`Ctrl-v`** pastes clipboard text into `COMMAND`, `PALETTE`, and `PICKER` prompts. `file://` links are decoded and spaced paths are auto-quoted in the Command Bar.
 
-### Play Live: QWERTY & Hardware MIDI
+### Play Live: QWERTY Piano, Scale Lock & Live MIDI Recording
 - **Hardware MIDI keyboards** work immediately in *every* mode.
-- **QWERTY piano:** Focus any channel and press **`P`** (`Shift+p`) to enter `PLAY` mode:
-  - Lower row `z`–`,` plays `C4`–`C5`; upper row `q`–`i` plays `C5`–`C6`.
-  - `Space` still toggles Play/Stop; `Esc` sends All Notes Off and returns to `NORMAL`.
+- **FL Studio–style QWERTY piano:** Focus any channel and press **`Ctrl-t`** (or **`P`** / `:qwerty`) to toggle `PLAY` mode:
+  - Lower row `z`–`/` plays `C4`–`E5`; upper row `q`–`p` plays `C5`–`E6` (with full black-key rows `s d g h j l ;` and `2 3 5 6 7 9 0`).
+  - Shift octave with **`[` / `]`** (or `Left` / `Right`); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
+  - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).
+  - Press **`Ctrl-r`** (or `:midirec`) to arm **Live MIDI Recording** and hit **`Space`** to record played notes straight into the active channel's Piano Roll (quantized to Piano Roll snap, undoable with `u`). Pressed keys light up live on the Piano Roll keyboard strip.
+  - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, sends All Notes Off, and finalizes any held recorded notes.
 
 ### Save, Load & Undo
 - **`u` / `Ctrl-r`** undoes/redoes up to 128 musical or mixing edits without glitching playback.

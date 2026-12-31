@@ -84,9 +84,9 @@ Works in **`NORMAL`** and **`VISUAL`** modes (or click any pane with the mouse):
 | `Arrow keys` | Map `Left`/`Right`/`Up`/`Down` to `h`/`l`/`k`/`j` outside text-entry modals |
 | `0` / `^` | Jump to **start** of row/timeline/strip/list (`0` extends count if a count is active) |
 | `$` | Jump to **end** of row/timeline/strip/list (also extends selection in `VISUAL` mode) |
-| `Ctrl-t` | Toggle transport mode between **Pattern (`PAT`)** and **Song (`SONG`)** |
+| `Ctrl-t` | Toggle **`PLAY`** mode (FL Studio–style QWERTY Piano) from any non-text-input mode |
 | `u` | **Undo** last editing command (up to 128 history steps) |
-| `Ctrl-r` | **Redo** undone command |
+| `Ctrl-r` | Toggle **MIDI Recording** on Channel Rack / Piano Roll / `PLAY` mode; **Redo** undone command on Mixer / Playlist / Browser |
 | `/` | Open the **`PALETTE`** (Fuzzy Search) overlay |
 
 ---
@@ -113,9 +113,9 @@ Examples:
 | :--- | :--- |
 | `Space` | Play / **Stop & rewind** to `1:1:1` (sends All Notes Off, matching FL Studio) |
 | `Ctrl+Space` | Play / **Pause in place** (holds playhead tick for resume; sends All Notes Off) |
-| `Ctrl-t` | Toggle **Pattern (`PAT`)** ↔ **Song (`SONG`)** transport mode |
+| `Ctrl-t` / `P` (`Shift+p`) | Toggle / enter **`PLAY`** mode (FL Studio–style QWERTY Piano) |
+| `Ctrl-r` | Toggle **MIDI Recording** (Channel Rack / Piano Roll / `PLAY`) or **Redo** (Mixer / Playlist / Browser) |
 | `i` | Enter **`INSERT`** mode |
-| `P` (`Shift+p`) | Enter **`PLAY`** mode |
 | `v` | Enter **`VISUAL`** mode (anchors at current cursor) |
 | `:` | Enter **`COMMAND`** mode |
 | `/` | Enter **`PALETTE`** mode (Fuzzy Search) |
@@ -189,38 +189,46 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 
 ---
 
-## `PLAY` Mode (2-Row QWERTY Piano)
+## `PLAY` Mode (FL Studio–Style 2-Row QWERTY Piano & Live MIDI Recording)
 
-Press **`P`** (`Shift+p`) from `NORMAL` mode to jam live on whichever channel your cursor is currently on (sampler or hosted instrument plugin). OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker`) so sustained synth and 808 notes stop cleanly without pressing `Esc`.
+Press **`Ctrl-t`** (from any non-text-input mode) or **`P`** (`Shift+p`) in `NORMAL` mode — or run `:qwerty` / pick `"Toggle QWERTY Piano Mode (Ctrl+T)"` in `/` — to turn your computer keyboard into a full FL Studio–style 2-row polyphonic MIDI controller for the focused channel. OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker` + exact key-down note tracking) so sustained synth and 808 notes never hang. Pressed keys highlight in real time on the **Piano Roll** left keyboard strip, and the statusline shows `PLAY [Oct C4-E6 | Vel 100 | Chromatic | REC]`.
 
-- **`Space`** still toggles Play/Stop so you can jam along with your beat.
-- **`Esc`** sends All Notes Off and returns to `NORMAL` mode.
+| Key (`PLAY` Mode) | Action |
+| :--- | :--- |
+| `Ctrl-t` / `Esc` | Exit `PLAY` mode, send **All Notes Off**, and finalize any in-progress recorded MIDI notes |
+| `Space` / `Ctrl+Space` | Play/Stop (or Pause in place) while jamming or recording |
+| `Ctrl-r` | Toggle **Live MIDI Recording** (`:midirec`) into the active channel's `PianoRollClip` (quantized to Piano Roll snap when snap != `none`; undoable) |
+| `[` / `Left` and `]` / `Right` | Shift base octave down / up (`0..8`, default `4 = C4`; cleanly releases held notes first) |
+| `Down` / `-` and `Up` / `=` | Step live velocity `-10` / `+10` (clamped `10..127`, default `100`) |
+| `Tab` / `Shift+Tab` | Cycle **Scale Lock** preset (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major`, `Pentatonic Minor`, `Blues`, `Dorian`, `Mixolydian`) / cycle **Root Note** (`C..B`) |
 
-### Upper Row: `C5` (MIDI 72) to `C6` (MIDI 84)
+### Upper Row (Chromatic Default, Oct 4): `C5` (72) to `E6` (88)
 
 ```mermaid
 flowchart LR
-    subgraph UpperOctave["Upper Row — C5 (MIDI 72) to C6 (MIDI 84)"]
+    subgraph UpperOctave["Upper Row — C5 (MIDI 72) to E6 (MIDI 88)"]
         direction LR
-        q["q<br/>C5 (72)"]:::white --> k2["2<br/>C#5 (73)"]:::black --> w["w<br/>D5 (74)"]:::white --> k3["3<br/>D#5 (75)"]:::black --> e["e<br/>E5 (76)"]:::white --> r["r<br/>F5 (77)"]:::white --> k5["5<br/>F#5 (78)"]:::black --> t["t<br/>G5 (79)"]:::white --> k6["6<br/>G#5 (80)"]:::black --> y["y<br/>A5 (81)"]:::white --> k7["7<br/>A#5 (82)"]:::black --> u["u<br/>B5 (83)"]:::white --> i["i<br/>C6 (84)"]:::white
+        q["q<br/>C5"]:::white --> k2["2<br/>C#5"]:::black --> w["w<br/>D5"]:::white --> k3["3<br/>D#5"]:::black --> e["e<br/>E5"]:::white --> r["r<br/>F5"]:::white --> k5["5<br/>F#5"]:::black --> t["t<br/>G5"]:::white --> k6["6<br/>G#5"]:::black --> y["y<br/>A5"]:::white --> k7["7<br/>A#5"]:::black --> u["u<br/>B5"]:::white --> i["i<br/>C6"]:::white --> k9["9<br/>C#6"]:::black --> o["o<br/>D6"]:::white --> k0["0<br/>D#6"]:::black --> p["p<br/>E6"]:::white
     end
 
     classDef white fill:#f6f8fa,stroke:#57606a,color:#24292f;
     classDef black fill:#24292f,stroke:#111111,color:#ffffff;
 ```
 
-### Lower Row: `C4` (MIDI 60) to `C5` (MIDI 72)
+### Lower Row (Chromatic Default, Oct 4): `C4` (60) to `E5` (76)
 
 ```mermaid
 flowchart LR
-    subgraph LowerOctave["Lower Row — C4 (MIDI 60) to C5 (MIDI 72)"]
+    subgraph LowerOctave["Lower Row — C4 (MIDI 60) to E5 (MIDI 76)"]
         direction LR
-        z["z<br/>C4 (60)"]:::white --> s["s<br/>C#4 (61)"]:::black --> x["x<br/>D4 (62)"]:::white --> d["d<br/>D#4 (63)"]:::black --> c["c<br/>E4 (64)"]:::white --> v["v<br/>F4 (65)"]:::white --> g["g<br/>F#4 (66)"]:::black --> b["b<br/>G4 (67)"]:::white --> h["h<br/>G#4 (68)"]:::black --> n["n<br/>A4 (69)"]:::white --> j["j<br/>A#4 (70)"]:::black --> m["m<br/>B4 (71)"]:::white --> comma[",<br/>C5 (72)"]:::white
+        z["z<br/>C4"]:::white --> s["s<br/>C#4"]:::black --> x["x<br/>D4"]:::white --> d["d<br/>D#4"]:::black --> c["c<br/>E4"]:::white --> v["v<br/>F4"]:::white --> g["g<br/>F#4"]:::black --> b["b<br/>G4"]:::white --> h["h<br/>G#4"]:::black --> n["n<br/>A4"]:::white --> j["j<br/>A#4"]:::black --> m["m<br/>B4"]:::white --> comma[",<br/>C5"]:::white --> l["l<br/>C#5"]:::black --> dot[".<br/>D5"]:::white --> semi[";<br/>D#5"]:::black --> slash["/<br/>E5"]:::white
     end
 
     classDef white fill:#f6f8fa,stroke:#57606a,color:#24292f;
     classDef black fill:#24292f,stroke:#111111,color:#ffffff;
 ```
+
+When a **Scale Lock** preset (non-Chromatic) is active, the lower white-key row (`z x c v b n m , . /`) and upper white-key row (`q w e r t y u i o p`) map consecutively across scale degrees from `rootNote` at `baseOctave` and `baseOctave + 1`, so every keypress is guaranteed in-key.
 
 > **Note:** Hardware MIDI keyboards work at all times—even in `NORMAL`, `INSERT`, `VISUAL`, `COMMAND`, or `PALETTE` mode.
 

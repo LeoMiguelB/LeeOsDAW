@@ -8,8 +8,10 @@
 #include "model/PaneLayout.h"
 #include "model/PianoRoll.h"
 #include "model/Playlist.h"
+#include "model/QwertyPiano.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -969,6 +971,25 @@ struct ClearPluginBlacklist
 {
 };
 
+struct TogglePlayQwerty
+{
+};
+
+struct ConfigureQwertyPiano
+{
+    std::optional<int> baseOctave;
+    std::optional<int> velocity;
+    std::optional<QwertyScale> scale;
+    std::optional<int> rootNote;
+    bool cycleScale = false;
+    bool cycleRoot = false;
+};
+
+struct ToggleMidiRecording
+{
+    std::optional<bool> setState; // nullopt = toggle
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -1093,6 +1114,9 @@ using ProjectCommand = std::variant<
     cmd::RemovePluginPath,
     cmd::TogglePluginPath,
     cmd::ListPluginPaths,
-    cmd::ClearPluginBlacklist>;
+    cmd::ClearPluginBlacklist,
+    cmd::TogglePlayQwerty,
+    cmd::ConfigureQwertyPiano,
+    cmd::ToggleMidiRecording>;
 
 } // namespace leeos

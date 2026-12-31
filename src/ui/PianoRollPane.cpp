@@ -46,6 +46,7 @@ void PianoRollPane::updateViewState(const ProjectState& state,
     gridSnapTicks_ = gridSnapTicks(state.pianoRollSnap());
     isPlaying_ = telemetry.isPlaying.load(std::memory_order_relaxed);
     playheadTick_ = static_cast<int64_t>(telemetry.playheadTick.load(std::memory_order_relaxed));
+    heldLiveNotes_ = state.heldLiveNotes();
 
     const int numCh = state.channelCount();
     channelIndex_ = (numCh > 0) ? std::clamp(cursor_.channel, 0, numCh - 1) : 0;
@@ -242,13 +243,16 @@ void PianoRollPane::paint(juce::Graphics& g)
         g.setColour(black ? juce::Colour(0xff14161d) : juce::Colour(0xff1b1e28));
         g.fillRect(static_cast<float>(gridArea.getX()), y, static_cast<float>(gridArea.getWidth()), rowH);
 
-        g.setColour(black ? juce::Colour(0xff202330) : juce::Colour(0xff2c3142));
+        const bool liveHeld = (midi >= 0 && midi < 128) && heldLiveNotes_.test(static_cast<std::size_t>(midi));
+        g.setColour(liveHeld ? theme::kModePlay
+                             : (black ? juce::Colour(0xff202330) : juce::Colour(0xff2c3142)));
         g.fillRect(static_cast<float>(keyStrip.getX()), y, static_cast<float>(keyStrip.getWidth() - 2), rowH - 1.0f);
 
-        if (midi % 12 == 0 || midi == cursor_.midiNote)
+        if (liveHeld || midi % 12 == 0 || midi == cursor_.midiNote)
         {
-            g.setColour(midi == cursor_.midiNote ? theme::kCursorBorder : theme::kTextMuted);
-            g.setFont(juce::FontOptions(10.0f));
+            g.setColour(liveHeld ? theme::kBgWindow
+                                 : (midi == cursor_.midiNote ? theme::kCursorBorder : theme::kTextMuted));
+            g.setFont(liveHeld ? juce::FontOptions(10.0f, juce::Font::bold) : juce::FontOptions(10.0f));
             g.drawText(midiNoteLabel(midi),
                        keyStrip.getX() + 2,
                        static_cast<int>(y),

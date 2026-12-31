@@ -66,10 +66,10 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `new channel from sample` | `Shift-Enter` in the picker | [Make a Beat](workflows/make-a-beat.md) |
 | `logs` / `diagnostics` | `~/.local/share/LeeOsDAW/logs/leeosdaw.log` & `crash.log` | [Plugins & Workflow](wiki/Plugins-and-Workflow.md) |
 | `loop` / `steps` / `pattern length` | `:steps <1..64>` | [Make a Beat](workflows/make-a-beat.md) |
-| `midi` / `qwerty` / `play mode` | Hardware MIDI always live; `P` (`Shift+p`) for QWERTY piano | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `mini-preview` / `stepview` | `gv` or `:stepview` | [Make a Beat](workflows/make-a-beat.md) |
 | `mixer` / `strip` | `Ctrl-w l` to focus Mixer, `h`/`l` switch strips | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
-| `mode` / `pat` / `song` | `Ctrl-t` or `:mode pat\|song` | [Arrange a Song](workflows/arrange-a-song.md) |
+| `mode` / `pat` / `song` | `:mode pat\|song` or `/` Palette `Toggle Pattern / Song Mode` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `mute` | `m` (channel, clip, or mixer strip) | [Mix, Route & Sidechain](workflows/mix-and-route.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `ghost` / `ghost notes` | `gG` or `:ghost [on\|off\|toggle]` — toggle non-editable Piano Roll ghost notes from other channels | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `history` / `command history` | `Up` / `Down` in `COMMAND` mode (`:` bar, 64-entry cap, draft preservation) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
@@ -87,8 +87,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `pre` / `post` / `send` | `:send <insU> <dest> <gainDb> [pre\|post]` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `quantize` | `Q` (`Shift+q`) in Piano Roll `VISUAL` mode | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `quit` / `exit` | `:q` / `:quit` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
-| `record` / `rec` / `take` | `:rec [path]` (auto-imports WAV onto Playlist) | [Record & Export](workflows/record-and-export.md) |
-| `redo` / `undo` | `u` (undo) / `Ctrl-r` (redo), 128 steps | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `record` / `rec` / `take` | `:rec [path]` (audio take onto Playlist); `Ctrl-r` / `:midirec` (live MIDI record into Piano Roll) | [Record & Export](workflows/record-and-export.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `redo` / `undo` | `u` (undo) / `Ctrl-r` (redo on Mixer/Playlist/Browser, or `/` Palette `Redo`), 128 steps | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `remove fx` / `rmfx` | `:rmfx <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `rename` | `R` (`Shift+r`) or `:rename [ch] <name>` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `reverb` / `parallel` | `:send ins2 ins10 -6.0 post` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |

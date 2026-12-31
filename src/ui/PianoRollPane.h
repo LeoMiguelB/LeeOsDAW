@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -78,6 +79,7 @@ private:
     int64_t playheadTick_ = 0;
     std::vector<PianoRollNote> notes_;
     std::vector<PianoRollNote> ghostNotes_;
+    std::bitset<128> heldLiveNotes_{};
     bool ghostNotesEnabled_ = true;
     bool viewportInitialized_ = false;
 

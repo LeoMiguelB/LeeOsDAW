@@ -25,6 +25,7 @@ public:
     const std::string& displayedFuzzyQuery() const noexcept { return fuzzyQuery_; }
     const std::string& displayedPendingOp() const noexcept { return pendingOp_; }
     const std::string& displayedGrabStatus() const noexcept { return grabStatus_; }
+    const std::string& displayedPlayQwertyStatus() const noexcept { return playQwertyStatus_; }
     int displayedSpeedMultiplier() const noexcept { return speedMultiplier_; }
 
 private:
@@ -34,6 +35,8 @@ private:
     std::string pendingCount_;
     std::string pendingOp_;
     std::string grabStatus_;
+    std::string playQwertyStatus_;
+    bool midiRecording_ = false;
     std::string commandBuffer_;
     std::string fuzzyQuery_;
     std::string message_;

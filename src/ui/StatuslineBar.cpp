@@ -21,6 +21,10 @@ void StatuslineBar::updateViewState(const ModalInputRouter& router,
     pendingCount_ = router.pendingCountString();
     pendingOp_ = router.pendingOperatorString();
     grabStatus_ = router.grabStatusText();
+    midiRecording_ = state.isMidiRecording();
+    playQwertyStatus_ = (mode_ == InputMode::PlayQwerty)
+        ? router.qwertyConfig().formatStatusBadge(midiRecording_)
+        : std::string{};
     commandBuffer_ = router.commandBuffer();
     fuzzyQuery_ = router.fuzzyQuery();
     speedMultiplier_ = router.speedMultiplier();
@@ -119,6 +123,15 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.drawText("PATHS manager", x, 0, 140, getHeight(), juce::Justification::centredLeft);
         x += 144;
     }
+    else if (mode_ == InputMode::PlayQwerty && !playQwertyStatus_.empty())
+    {
+        g.setColour(midiRecording_ ? theme::kError : theme::kModePlay);
+        g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
+        const int maxW = std::max(140, getWidth() - x - 240);
+        g.drawText(playQwertyStatus_, x, 0, maxW, getHeight(), juce::Justification::centredLeft, true);
+        g.setFont(juce::FontOptions(12.0f));
+        x += std::min(maxW, 380);
+    }
     else if (mode_ == InputMode::PlaylistGrab && !grabStatus_.empty())
     {
         g.setColour(theme::kModeGrab);
@@ -133,7 +146,7 @@ void StatuslineBar::paint(juce::Graphics& g)
         x += 104;
     }
 
-    if (mode_ != InputMode::CommandBar && !message_.empty())
+    if (mode_ != InputMode::CommandBar && mode_ != InputMode::PlayQwerty && !message_.empty())
     {
         g.setColour(isError_ ? theme::kError : theme::kTextPrimary);
         g.drawText(message_, x, 0, std::max(80, getWidth() - x - 240), getHeight(),
