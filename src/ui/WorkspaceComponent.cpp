@@ -17,7 +17,6 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     , state_(state)
     , deviceController_(deviceController)
     , pluginCatalog_(pluginCatalog)
-    , helpPages_()
     , transportBar_([this](const ProjectCommand& cmd) { dispatchCommand(cmd); })
     , browserPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
@@ -142,6 +141,15 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               closePathsManagerModal();
               refreshViews();
           }})
+    , helpOverlay_(HelpOverlay::Callbacks{
+          [this]() {
+              closeHelpModal();
+              refreshViews();
+          },
+          [this](int deltaLines, int visibleLines) {
+              helpModel_.scrollBy(deltaLines, visibleLines);
+              refreshViews();
+          }})
     , clipboardReader_([]() { return juce::SystemClipboard::getTextFromClipboard().toStdString(); })
     , fileDialogBackend_(std::make_unique<JuceFileDialogBackend>())
 {
@@ -157,6 +165,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(fuzzyPalette_);
     addChildComponent(samplePickerOverlay_);
     addChildComponent(pathsManagerOverlay_);
+    addChildComponent(helpOverlay_);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -192,44 +201,13 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
         scheduleAuditionNote(ch, midiNote, vel);
     });
 
+    // Help content: embedded src/ui/help_pages/*.md (single source of truth).
+    // Loaded into the pure model only; no window is created in the ctor.
+    helpModel_.setEmbeddedPages();
+
     refreshViews();
-    // Initialize help pages
-    helpPages_.push_back(
-        "LeeOsDAW Help\n\n"
-        "=== Basic Navigation ===\n\n"
-        "• Use arrow keys or vi-style motions (h, j, k, l) to move around the workspace\n"
-        "• Press F1 to toggle this help window\n"
-        "• Press Q or Esc to close this help window\n\n"
-        "=== Using Plugins ===\n\n"
-        "• Host plugins via the plugin browser\n"
-        "• Plugin GUIs can be detached with Ctrl+Shift+D\n"
-        "• Use [go] on a plugin slot to pop out its native GUI\n\n"
-        "=== Keyboard Shortcuts ===\n\n"
-        "• Transport: Space to play/pause\n"
-        "• Record: R to start/stop recording\n"
-        "• Cycle through modes with various key combinations\n"
-        "• Command bar: Press : to enter ex-command mode\n\n"
-        "=== File Operations ===\n\n"
-        "• Open project: Ctrl+O\n"
-        "• Save project: Ctrl+S\n"
-        "• Export WAV: Ctrl+E\n\n"
-        "=== Modemodes ===\n\n"
-        "• Normal mode: Default navigation and command mode\n"
-        "• Insert step mode: Add steps to the grid\n"
-        "• Play mode: Qwerty piano keyboard playing\n"
-        "• Visual mode: Select and edit ranges of steps");
 
     startTimerHz(30);
-
-    // Create the help window with our help pages
-    if (helpWindow_ == nullptr)
-    {
-        helpWindow_ = std::make_unique<HelpWindow>(
-            "LeeOsDAW Help",
-            [this]() { helpWindow_.reset(); },
-            helpPages_);
-        helpWindow_->toFront(true);
-    }
 }
 
 WorkspaceComponent::~WorkspaceComponent()
@@ -285,6 +263,8 @@ void WorkspaceComponent::resized()
     samplePickerOverlay_.toFront(false);
     pathsManagerOverlay_.setBounds(getLocalBounds());
     pathsManagerOverlay_.toFront(false);
+    helpOverlay_.setBounds(getLocalBounds());
+    helpOverlay_.toFront(false);
 
     notifyHostWindowMovedOrResized();
 }
@@ -344,26 +324,6 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     const bool isCtrl = key.getModifiers().isCtrlDown();
     const bool isShift = key.getModifiers().isShiftDown();
 
-    // F1 key: toggle help window
-    if (code == juce::KeyPress::F1Key)
-    {
-        if (helpWindow_ == nullptr || !helpWindow_->isShowing())
-        {
-            // Create and show help window
-            helpWindow_ = std::make_unique<HelpWindow>(
-                "LeeOsDAW Help",
-                [this]() { helpWindow_.reset(); },
-                helpPages_);
-            helpWindow_->toFront(true);
-        }
-        else
-        {
-            // Close help window
-            helpWindow_.reset();
-        }
-        return true;
-    }
-
     const bool isPaste = (isCtrl && (code == 'V' || code == 'v'))
                       || (isShift && code == juce::KeyPress::insertKey);
     if (isPaste && (router_.mode() == InputMode::CommandBar
@@ -419,6 +379,8 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
         input.isLeft = true;
     else if (code == juce::KeyPress::rightKey)
         input.isRight = true;
+    else if (code == juce::KeyPress::F1Key)
+        input.isFunction1 = true;
     else if (input.ctrl && (code >= 'A' && code <= 'Z'))
         input.ch = static_cast<char>(code - 'A' + 'a');
     else if (input.ctrl && (code >= 'a' && code <= 'z'))
@@ -498,6 +460,26 @@ void WorkspaceComponent::handlePasteText(std::string_view rawText)
 
 void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 {
+    // F1 toggles the in-DAW help overlay from any mode.
+    if (key.isFunction1)
+    {
+        if (router_.mode() == InputMode::Help)
+            closeHelpModal();
+        else
+            openHelpModal(0);
+        refreshViews();
+        return;
+    }
+
+    if (router_.mode() == InputMode::Help)
+    {
+        const auto res = helpModel_.handleKey(key, helpOverlay_.visibleLines());
+        if (res.closeModal)
+            closeHelpModal();
+        refreshViews();
+        return;
+    }
+
     if (router_.mode() == InputMode::PathsManager)
     {
         const int blCount = pluginCatalog_ ? static_cast<int>(pluginCatalog_->blacklist().size()) : 0;
@@ -627,6 +609,10 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     if (auto pmReq = state_.consumePathsManagerRequest())
     {
         openPathsManagerModal(pmReq->initialTab);
+    }
+    if (auto helpReq = state_.consumeHelpRequest())
+    {
+        openHelpModal(helpReq->pageIndex);
     }
     if (auto dirReq = state_.consumeDirectoryPickerRequest())
     {
@@ -764,6 +750,10 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
     if (auto pmReq = state_.consumePathsManagerRequest())
     {
         openPathsManagerModal(pmReq->initialTab);
+    }
+    if (auto helpReq = state_.consumeHelpRequest())
+    {
+        openHelpModal(helpReq->pageIndex);
     }
     if (auto dirReq = state_.consumeDirectoryPickerRequest())
     {
@@ -1218,6 +1208,29 @@ void WorkspaceComponent::closePathsManagerModal()
     pathsManagerOverlay_.setVisible(false);
 }
 
+void WorkspaceComponent::openHelpModal(int pageIndex)
+{
+    const bool wasPlayQwerty = (router_.mode() == InputMode::PlayQwerty);
+    helpModel_.open(pageIndex);
+    router_.openHelp();
+    if (wasPlayQwerty)
+    {
+        heldKeys_.clear();
+        state_.applyCommand(cmd::AllNotesOff{});
+    }
+    helpOverlay_.setVisible(true);
+    helpOverlay_.toFront(false);
+    grabKeyboardFocus(); // focus stays in the workspace; no OS window
+}
+
+void WorkspaceComponent::closeHelpModal()
+{
+    helpModel_.close();
+    router_.closeHelp();
+    helpOverlay_.setVisible(false);
+    grabKeyboardFocus();
+}
+
 void WorkspaceComponent::handlePathsManagerResult(const PathsManagerKeyResult& res)
 {
     if (!res.statusMessage.empty())
@@ -1612,6 +1625,18 @@ void WorkspaceComponent::refreshViews()
     else
     {
         pathsManagerOverlay_.setVisible(false);
+    }
+
+    if (router_.mode() == InputMode::Help)
+    {
+        helpModel_.setVisibleLines(helpOverlay_.visibleLines());
+        helpOverlay_.setViewData(helpModel_);
+        helpOverlay_.setVisible(true);
+        helpOverlay_.toFront(false);
+    }
+    else
+    {
+        helpOverlay_.setVisible(false);
     }
 }
 

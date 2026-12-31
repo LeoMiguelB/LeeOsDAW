@@ -196,6 +196,28 @@ public:
             mode_ = InputMode::Normal;
     }
 
+    void openHelp() noexcept
+    {
+        if (mode_ != InputMode::Help)
+            helpReturnMode_ = mode_;
+        mode_ = InputMode::Help;
+        clearPendingCount();
+        ctrlWPending_ = false;
+        gPrefixPending_ = false;
+        zPrefixPending_ = false;
+        bracketPrefix_ = 0;
+        // visual_ intentionally preserved: closing help restores the exact
+        // prior mode, including an active VISUAL selection opened via F1.
+    }
+
+    void closeHelp() noexcept
+    {
+        if (mode_ == InputMode::Help)
+            mode_ = (helpReturnMode_ == InputMode::Help) ? InputMode::Normal : helpReturnMode_;
+    }
+
+    InputMode helpReturnMode() const noexcept { return helpReturnMode_; }
+
     const QwertyPianoConfig& qwertyConfig() const noexcept { return qwertyConfig_; }
     void togglePlayQwerty(std::vector<ProjectCommand>& outCmds);
     void applyQwertyConfig(const cmd::ConfigureQwertyPiano& cfg, std::vector<ProjectCommand>& outCmds);
@@ -222,6 +244,7 @@ private:
     void updateGrabStatusText();
 
     InputMode mode_ = InputMode::Normal;
+    InputMode helpReturnMode_ = InputMode::Normal;
     FocusedPane focusedPane_ = FocusedPane::ChannelRack;
     CursorPos cursor_;
     VisualSelection visual_;

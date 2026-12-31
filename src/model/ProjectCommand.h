@@ -31,7 +31,8 @@ enum class InputMode : uint8_t
     CommandBar,
     FuzzyPalette,
     SamplePicker,
-    PathsManager
+    PathsManager,
+    Help
 };
 
 enum class GrabKind : uint8_t
@@ -63,6 +64,7 @@ inline const char* inputModeName(InputMode mode) noexcept
     case InputMode::FuzzyPalette: return "PALETTE";
     case InputMode::SamplePicker: return "PICKER";
     case InputMode::PathsManager: return "PATHS";
+    case InputMode::Help:         return "HELP";
     }
     return "NORMAL";
 }
@@ -142,6 +144,9 @@ struct KeyInput
     bool isDown = false;
     bool isLeft = false;
     bool isRight = false;
+    // Appended last: existing aggregate initializations are positional
+    // (KeyInput{ch, ..., ctrl}) and must not shift.
+    bool isFunction1 = false;
 };
 
 enum class TargetKind : uint8_t
@@ -942,6 +947,11 @@ struct OpenPathsManager
     int initialTab = 0; // 0 = PluginPaths, 1 = SampleRoots, 2 = RecordingsExport
 };
 
+struct OpenHelp
+{
+    int pageIndex = 0; // 0-based; clamped by HelpModel
+};
+
 struct OpenDirectoryPicker
 {
     int purpose = 0; // cast from DirectoryPickPurpose
@@ -1123,6 +1133,7 @@ using ProjectCommand = std::variant<
     cmd::SetGhostNotes,
     cmd::SetNoteVelocity,
     cmd::OpenPathsManager,
+    cmd::OpenHelp,
     cmd::OpenDirectoryPicker,
     cmd::AddPluginPath,
     cmd::RemovePluginPath,

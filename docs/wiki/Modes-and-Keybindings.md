@@ -35,7 +35,7 @@ stateDiagram-v2
 
 ---
 
-## The 7 Modes at a Glance
+## The 8 Modes at a Glance
 
 | Mode Badge | How to Enter | What It's For |
 | :---: | :---: | :--- |
@@ -45,6 +45,7 @@ stateDiagram-v2
 | **`VISUAL`** | `v` | Select a rectangular block of steps (**Channel Rack**), notes (**Piano Roll**), or clips (**Playlist**) to yank, delete, transpose, or quantize. |
 | **`COMMAND`** | `:` | Type Ex commands (`:bpm 130`, `:cliproute ins5`, `:clipgain -3.5`, `:stretch on 1.5`, `:rmsend ins1 ins5`, `:ghost toggle`, `:export! 16b`, `:w!`, `:e`). Press `Up`/`Down` to browse 64-entry command history (draft preserved). |
 | **`PALETTE`** | `/` | Fuzzy-search and run any **Action**, **Plugin**, **Parameter**, or **Sample** instantaneously. |
+| **`HELP`** | `F1` / `?` (NORMAL) / `:help [page]` | In-DAW centred help overlay (no separate OS window): scrollable help pages with Vim motions; closing restores the exact prior mode/focus. |
 | **`PICKER`** | `gf` / `:pick` / `:load` | Neovim-style floating **Sample Picker** modal with `FUZZY` multi-token search, `TREE` browsing, live waveform/audio audition, persistent library roots, and `Ctrl-o` native OS dialog fallback. |
 
 ---
@@ -119,6 +120,7 @@ Examples:
 | `v` | Enter **`VISUAL`** mode (anchors at current cursor) |
 | `:` | Enter **`COMMAND`** mode |
 | `/` | Enter **`PALETTE`** mode (Fuzzy Search) |
+| `?` | Open **`HELP`** overlay (also `F1` from any mode, `:help [page]`) |
 
 ### Pane-Aware Navigation & Editing
 
@@ -287,6 +289,21 @@ Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument t
 ---
 
 **Navigation:** [Wiki Home](Home.md) | [Getting Started](Getting-Started.md) | [Piano Roll](Piano-Roll.md) | [Playlist & Stretch](Playlist-and-Stretch.md) | [Plugins & Workflow](Plugins-and-Workflow.md) | [Recording & Export](Recording-and-Export.md) | [Ex Commands Reference](Ex-Commands-Reference.md) | [Mixer & Signal Flow](Mixer-and-Signal-Flow.md)
+
+## `HELP` Mode (In-DAW Help Overlay)
+
+Press `F1` (from any mode), `?` in `NORMAL` mode, or run `:help [page]` (1-based page number). Help opens as a centred overlay inside the DAW window — no separate OS window — with every line of the page reachable by scrolling. Pages come from `src/ui/help_pages/*.md` (embedded at build time).
+
+| Key | Action |
+| :--- | :--- |
+| `j` / `k`, `Up` / `Down` | Scroll by one line (counts supported, e.g. `5j`) |
+| `Ctrl-d` / `Ctrl-u` | Half-page down / up |
+| `gg` / `G` | Top / bottom |
+| `h` / `l`, `[` / `]` | Previous / next help page |
+| Mouse wheel | Scroll by line |
+| `q` / `Esc` / `F1` | Close; restores the exact mode/focus active before opening |
+
+While `HELP` is open it swallows all keys — nothing leaks to the panes underneath.
 
 ## `PATHS` Mode & Unified Directory Picker
 

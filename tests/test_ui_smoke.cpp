@@ -1624,4 +1624,117 @@ TEST_CASE("Unified Piano Roll single source of truth UI smoke: step->PR edit/del
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mode", "[ui][smoke][help]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    // Short viewport: the overlay shows ~12 lines, so page 1 (22 lines)
+    // genuinely scrolls under 5j/G in this test.
+    workspace.setBounds(0, 0, 1280, 420);
+    workspace.resized();
+
+    const auto sendChar = [&workspace](char c) {
+        leeos::KeyInput k;
+        k.ch = c;
+        k.shift = (c >= 'A' && c <= 'Z') || c == '?' || c == ':';
+        workspace.handleKeyInput(k);
+    };
+    const auto render = [&workspace]() {
+        juce::Image img(juce::Image::ARGB, workspace.getWidth(), workspace.getHeight(), true);
+        juce::Graphics g(img);
+        workspace.paintEntireComponent(g, true);
+        REQUIRE(img.isValid());
+    };
+
+    // Startup: no OS window, overlay hidden (not created eagerly).
+    REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+    REQUIRE(workspace.helpModel().pageCount() == 5);
+    REQUIRE(workspace.helpModel().pages()[0].title == "Basic Navigation");
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    // '?' in NORMAL opens the in-DAW overlay as a workspace child component.
+    sendChar('?');
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
+    REQUIRE(workspace.helpOverlay().isVisible());
+    REQUIRE(workspace.helpOverlay().getParentComponent() == &workspace);
+    REQUIRE_FALSE(dynamic_cast<juce::DocumentWindow*>(&workspace.helpOverlay()) != nullptr);
+    REQUIRE(workspace.helpModel().pageIndex() == 0);
+    render();
+
+    // Vim motions: counts, gg/G, page keys; unknown keys never leak through.
+    const auto cursorBefore = workspace.router().cursor();
+    sendChar('x');
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
+    REQUIRE(workspace.router().cursor().step == cursorBefore.step);
+
+    for (char c : std::string("5j"))
+        sendChar(c);
+    REQUIRE(workspace.helpModel().scrollOffset() == 5);
+
+    sendChar('G');
+    const int visible = workspace.helpOverlay().visibleLines();
+    REQUIRE(visible > 0);
+    REQUIRE(workspace.helpModel().scrollOffset() == workspace.helpModel().maxScrollOffset(visible));
+
+    for (char c : std::string("gg"))
+        sendChar(c);
+    REQUIRE(workspace.helpModel().scrollOffset() == 0);
+
+    sendChar('l');
+    REQUIRE(workspace.helpModel().pageIndex() == 1);
+    REQUIRE(workspace.helpModel().pageIndicator().rfind("Page 2/5", 0) == 0);
+    render();
+
+    // Wheel scrolling through the overlay callback path.
+    workspace.helpOverlay().simulateWheelScroll(-1.0f);
+    REQUIRE(workspace.helpModel().scrollOffset() > 0);
+
+    // q closes and restores NORMAL exactly.
+    sendChar('q');
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+
+    // :help 2 opens on page 2; Esc closes back to NORMAL.
+    sendChar(':');
+    for (char c : std::string("help 2"))
+        sendChar(c);
+    leeos::KeyInput enter;
+    enter.isEnter = true;
+    workspace.handleKeyInput(enter);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
+    REQUIRE(workspace.helpModel().pageIndex() == 1);
+    render();
+
+    leeos::KeyInput esc;
+    esc.isEscape = true;
+    workspace.handleKeyInput(esc);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+
+    // F1 toggles from any mode and restores the exact prior mode (VISUAL).
+    sendChar('v');
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Visual);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
+    REQUIRE(workspace.helpOverlay().isVisible());
+    render();
+
+    sendChar('q');
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Visual);
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Help);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Visual);
+    REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+
+    engine.clearActivePlanForTeardown();
+}
+
 
