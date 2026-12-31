@@ -8,8 +8,6 @@
 #include <sstream>
 
 namespace leeos
-{
-
 HelpWindow::HelpWindow(const std::string& title,
                        CloseCallback onClose,
                        const std::vector<std::string>& helpPages,
@@ -87,14 +85,6 @@ void HelpWindow::handleHelpKey(const juce::KeyPress& key)
     }
 
     // Page forward/backward
-    if (code == juce::KeyPress::returnKey && !isCtrl && !isShift)
-    {
-        // Could be used for link selection, but for now just dismiss
-        closeButtonPressed();
-        return;
-    }
-
-    // Left/right arrow for page navigation
     if (code == juce::KeyPress::leftKey)
     {
         prevPage();
@@ -106,30 +96,10 @@ void HelpWindow::handleHelpKey(const juce::KeyPress& key)
         return;
     }
 
-    // Up/down for TOC navigation (basic)
-    if (code == juce::KeyPress::upKey)
-    {
-        // TODO: scroll TOC up
-        return;
-    }
-    if (code == juce::KeyPress::downKey)
-    {
-        // TODO: scroll TOC down
-        return;
-    }
-
-    // F1 re-opens help if closed (toggle behavior handled externally)
-    if (code == juce::KeyPress::f1Key)
-    {
-        // Re-open help - will be handled by the caller
-        closeButtonPressed();
-        return;
-    }
-
     // Number keys with Ctrl for jumping to page (e.g., Ctrl-1 = page 1)
     if (isCtrl && code >= '1' && code <= '9')
     {
-        int pageNum = code - '0' - 1; // 0-indexed
+        int pageNum = code - '1'; // 0-indexed
         if (pageNum >= 0 && pageNum < (int)helpPages_.size())
         {
             goToPage(pageNum);
@@ -150,9 +120,7 @@ void HelpWindow::drawHelpHeader(juce::Graphics& g)
     // Title text
     g.setColour(theme::kTextPrimary);
     g.setFont(juce::FontOptions(13.0f).withStyle("Bold"));
-    const juce::String titleText = juce::String(helpPages_[currentPageIndex_].empty() ? "LeeOsDAW Help" : "LeeOsDAW Help");
-    // We'll extract the first line as the page title from the content
-    // For now just show the window title
+    juce::String titleText = juce::String("LeeOsDAW Help");
     juce::Rectangle<int> titleArea(8, 4, getWidth() - 16, kTitleBarHeight - 8);
     g.drawText(titleText, titleArea, juce::Justification::centredLeft);
 
@@ -161,7 +129,7 @@ void HelpWindow::drawHelpHeader(juce::Graphics& g)
     juce::Rectangle<int> closeBtnArea(getWidth() - 24, 4, 20, 20);
     g.drawText("X", closeBtnArea, juce::Justification::centred);
 
-    // Maybe add a small help hint
+    // Navigation hint at bottom of header
     g.setFont(juce::FontOptions(10.0f));
     g.drawText("Press Q/Esc to close, ←/→ to navigate pages", getWidth() - 200, getHeight() - 20, 200, 20,
                juce::Justification::centredRight, false);
@@ -169,20 +137,8 @@ void HelpWindow::drawHelpHeader(juce::Graphics& g)
 
 void HelpWindow::drawHelpContent(juce::Graphics& g, const std::string& page)
 {
-    // Parse simple markdown-like content
-    // For now, just display the page as formatted text
-    // We'll support: headers (lines starting with #), code blocks (fenced), lists
-
     // Get the help page text and draw it
     juce::String content = juce::String(page);
-
-    // Split into lines for rendering
-    // Simple approach: draw the full text in a scrollable area
-    // In a full implementation, we'd have proper markdown parsing
-
-    // For now, draw a simplified version
-    g.setColour(theme::kTextPrimary);
-    g.setFont(juce::Font(12.0f));
 
     // Calculate content area - below the title bar, above the nav bar, with TOC on left
     int contentX = kTOCWidth + 16; // Start after TOC
@@ -194,12 +150,7 @@ void HelpWindow::drawHelpContent(juce::Graphics& g, const std::string& page)
     g.setColour(theme::kBgPane);
     g.fillRect(contentX, contentY, contentW, contentH);
 
-    // Draw simple text - in a full implementation, parse markdown
-    // For now, just show the first few lines as a sample
-    // We'll split by newlines and display
-
-    // Find the "title" line (first # line or first non-empty line)
-    std::vector<juce::String> lines;
+    // Split content into lines and display
     juce::StringArray widePage = content.splitLines();
     for (int i = 0; i < std::min((int)widePage.size(), 8); ++i) // Show first 8 lines
     {
@@ -210,13 +161,13 @@ void HelpWindow::drawHelpContent(juce::Graphics& g, const std::string& page)
             if (line.startsWithChar('#'))
             {
                 g.setFont(juce::FontOptions(14.0f).withStyle("Bold"));
-                g.drawText(line.fromWide(), contentX + 8, contentY + (i * 20), contentW - 16, 20,
+                g.drawText(line, contentX + 8, contentY + (i * 20), contentW - 16, 20,
                            juce::Justification::centredLeft, true);
             }
             else
             {
                 g.setFont(juce::FontOptions(12.0f));
-                g.drawText(line.fromWide(), contentX + 8, contentY + (i * 20), contentW - 16, 20,
+                g.drawText(line, contentX + 8, contentY + (i * 20), contentW - 16, 20,
                            juce::Justification::left, true);
             }
         }
@@ -309,4 +260,9 @@ void HelpWindow::goToPage(int index)
     }
 }
 
-} // namespace leeos
+// Static method to toggle help window
+void HelpWindow::toggleHelp(AudioEngine& engine, ProjectState& state, const std::string& title)
+{
+    // This would be called from the WorkspaceComponent's key handler
+    // For now, we just note the intent
+}

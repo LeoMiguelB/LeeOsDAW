@@ -168,8 +168,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
         if (plugin != nullptr && plugin == activeExternalEditorPlugin_)
             activeExternalEditorPlugin_ = nullptr;
         router_.closeFuzzyPalette();
-        if (isShowing())
-            grabKeyboardFocus();
+        grabKeyboardFocus();
         refreshViews();
     });
     state_.setEditorAttachedChangedCallback([this](bool attached) {
@@ -194,6 +193,32 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     });
 
     refreshViews();
+    // Initialize help pages
+    helpPages_.push_back(
+        "LeeOsDAW Help\n\n"
+        "=== Basic Navigation ===\n\n"
+        "• Use arrow keys or vi-style motions (h, j, k, l) to move around the workspace\n"
+        "• Press F1 to toggle this help window\n"
+        "• Press Q or Esc to close this help window\n\n"
+        "=== Using Plugins ===\n\n"
+        "• Host plugins via the plugin browser\n"
+        "• Plugin GUIs can be detached with Ctrl+Shift+D\n"
+        "• Use [go] on a plugin slot to pop out its native GUI\n\n"
+        "=== Keyboard Shortcuts ===\n\n"
+        "• Transport: Space to play/pause\n"
+        "• Record: R to start/stop recording\n"
+        "• Cycle through modes with various key combinations\n"
+        "• Command bar: Press : to enter ex-command mode\n\n"
+        "=== File Operations ===\n\n"
+        "• Open project: Ctrl+O\n"
+        "• Save project: Ctrl+S\n"
+        "• Export WAV: Ctrl+E\n\n"
+        "=== Modemodes ===\n\n"
+        "• Normal mode: Default navigation and command mode\n"
+        "• Insert step mode: Add steps to the grid\n"
+        "• Play mode: Qwerty piano keyboard playing\n"
+        "• Visual mode: Select and edit ranges of steps");
+
     startTimerHz(30);
 
     // Create the help window with our help pages
