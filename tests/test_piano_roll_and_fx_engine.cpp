@@ -296,3 +296,106 @@ TEST_CASE("AudioEngine hosts TestPluginNode Synth as channel instrument with zer
 
     engine.clearActivePlanForTeardown();
 }
+
+TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks on every beat", "[engine][countin]")
+{
+    // 120 BPM at 48 kHz: beat = 24000 samples, bar = 96000 samples.
+    constexpr int kBlock = 512;
+    constexpr int kPreRoll = 96000; // 1 bar
+    constexpr int kTotal = kPreRoll + 24000;
+
+    auto peakIn = [](const std::vector<float>& buf, int begin, int end) {
+        float peak = 0.0f;
+        for (int i = begin; i < end && i < static_cast<int>(buf.size()); ++i)
+            peak = std::max(peak, std::abs(buf[static_cast<size_t>(i)]));
+        return peak;
+    };
+
+    auto setup = [](AudioEngine& engine, std::shared_ptr<CompiledAudioPlan>& planOut,
+                    std::shared_ptr<const CompiledNoteSchedule>& schedOut,
+                    std::shared_ptr<SampleData>& sampleOut, int countInBars) {
+        std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+        std::vector<MixerEdgeSpec> edges;
+        for (int i = 0; i < kNumMixerNodes; ++i)
+        {
+            nodes[static_cast<size_t>(i)].nodeId = i;
+            nodes[static_cast<size_t>(i)].fxSlotCount = 0;
+        }
+        for (int i = 1; i < kNumMixerNodes; ++i)
+            edges.push_back(MixerEdgeSpec{i, kMasterNodeId});
+        auto compiled = MixerDag::compile(nodes, edges, 4096, 48000.0);
+        planOut = compiled.plan;
+
+        sampleOut = makeSineSample(48000.0, 200.0, 48000);
+        std::vector<PianoRollClip> clips(1);
+        clips[0].addNote(0, 960, 60, 1.0f, false);
+        schedOut = compileNoteSchedule(clips, 16);
+
+        AudioCommand c;
+        c.type = AudioCommandType::SwapPlan; c.ptrValue = planOut.get();
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SwapNoteSchedule; c.ptrValue = schedOut.get();
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetChannelSample; c.channelIndex = 0; c.ptrValue = sampleOut.get();
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetChannelParams; c.channelIndex = 0;
+        c.floatValue1 = 1.0f; c.floatValue2 = 0.0f; c.intValue = 1;
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetBpm; c.doubleValue = 120.0;
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetMetronomeEnabled; c.boolValue1 = true;
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetCountInBars; c.intValue = countInBars;
+        engine.commandQueue().tryPush(c);
+        c = AudioCommand{}; c.type = AudioCommandType::SetTransportPlaying; c.boolValue1 = true; c.boolValue2 = true;
+        engine.commandQueue().tryPush(c);
+    };
+
+    SECTION("1-bar count-in: clicks during pre-roll, note only after it ends")
+    {
+        AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        std::shared_ptr<CompiledAudioPlan> plan;
+        std::shared_ptr<const CompiledNoteSchedule> sched;
+        std::shared_ptr<SampleData> sample;
+        setup(engine, plan, sched, sample, 1);
+
+        std::vector<float> outL(static_cast<size_t>(kTotal), 0.0f);
+        std::vector<float> outR(static_cast<size_t>(kTotal), 0.0f);
+        engine.processBlock(outL.data(), outR.data(), kBlock);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        for (int off = kBlock; off < kTotal; off += kBlock)
+            engine.processBlock(outL.data() + off, outR.data() + off, kBlock);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+
+        // Click on every beat of the pre-roll bar.
+        REQUIRE(peakIn(outL, 0, 600) > 0.05f);
+        REQUIRE(peakIn(outL, 24000, 24600) > 0.05f);
+        REQUIRE(peakIn(outL, 48000, 48600) > 0.05f);
+        REQUIRE(peakIn(outL, 72000, 72600) > 0.05f);
+        // No pattern note energy between clicks during pre-roll (gated).
+        REQUIRE(peakIn(outL, 12000, 23000) == 0.0f);
+        REQUIRE(peakIn(outL, 60000, 71000) == 0.0f);
+        // Note sounds after pre-roll ends (past the downbeat click decay).
+        REQUIRE(peakIn(outL, kPreRoll + 3000, kPreRoll + 12000) > 0.1f);
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("count-in 0: note starts immediately")
+    {
+        AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        std::shared_ptr<CompiledAudioPlan> plan;
+        std::shared_ptr<const CompiledNoteSchedule> sched;
+        std::shared_ptr<SampleData> sample;
+        setup(engine, plan, sched, sample, 0);
+
+        std::vector<float> outL(24000, 0.0f);
+        std::vector<float> outR(24000, 0.0f);
+        for (int off = 0; off < 24000; off += kBlock)
+            engine.processBlock(outL.data() + off, outR.data() + off, kBlock);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+        REQUIRE(peakIn(outL, 3000, 12000) > 0.1f); // sustained note, past click decay
+        engine.clearActivePlanForTeardown();
+    }
+}

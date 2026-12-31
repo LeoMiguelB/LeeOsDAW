@@ -472,3 +472,108 @@ TEST_CASE("SampleLoader loadAudioClipAsync decodes sample, 64 waveform bins, dur
     std::error_code ec;
     std::filesystem::remove(wavPath, ec);
 }
+
+TEST_CASE("TransportClock count-in pre-roll emits beat steps then starts at position 0", "[clock][countin]")
+{
+    // 120 BPM at 48 kHz: step = 6000 samples, beat = 24000, bar (4 beats) = 96000.
+    constexpr int kBlock = 512;
+    leeos::TransportClock clock;
+    clock.prepare(48000.0);
+    clock.setBpm(120.0);
+    clock.setPatternSteps(16);
+    clock.reset();
+    clock.setCountInBars(1);
+    clock.setPlaying(true);
+
+    REQUIRE(clock.isInCountIn());
+    REQUIRE(clock.countInBarsRemaining() == 1);
+    REQUIRE(clock.countInEndTick() == Catch::Approx(0.0));
+    // Display helpers never go negative during pre-roll.
+    REQUIRE(clock.currentBar() == 1);
+    REQUIRE(clock.currentBeat() == 1);
+
+    std::vector<int64_t> beatPositions;
+    std::array<leeos::StepCrossingEvent, 64> events{};
+    int64_t total = 0;
+    while (total < 96000)
+    {
+        const int blockNow = static_cast<int>(std::min<int64_t>(kBlock, 96000 - total));
+        const int n = clock.advanceBlock(blockNow, events.data(), static_cast<int>(events.size()));
+        for (int i = 0; i < n; ++i)
+        {
+            if (events[static_cast<size_t>(i)].stepIndex % 4 == 0)
+                beatPositions.push_back(total + events[static_cast<size_t>(i)].sampleOffset);
+        }
+        total += blockNow;
+    }
+    // Clicks on every beat during the pre-roll bar (the #11 contract), and
+    // the pre-roll ends exactly at the transport start position.
+    REQUIRE(beatPositions == std::vector<int64_t>{0, 24000, 48000, 72000});
+    REQUIRE_FALSE(clock.isInCountIn());
+    REQUIRE(clock.countInBarsRemaining() == 0);
+    REQUIRE(clock.totalTicks() == Catch::Approx(0.0).margin(1e-3));
+
+    // Step 0 fires at the start position once pre-roll has elapsed.
+    const int n = clock.advanceBlock(kBlock, events.data(), static_cast<int>(events.size()));
+    REQUIRE(n >= 1);
+    REQUIRE(events[0].stepIndex == 0);
+    REQUIRE(events[0].sampleOffset == 0);
+}
+
+TEST_CASE("TransportClock count-in cancellation: pause, countin 0, seek, reset", "[clock][countin]")
+{
+    leeos::TransportClock clock;
+    clock.prepare(48000.0);
+    clock.setBpm(120.0);
+    clock.setPatternSteps(16);
+    std::array<leeos::StepCrossingEvent, 64> events{};
+
+    SECTION("pause mid-pre-roll jumps to start; resume plays immediately with no pre-roll")
+    {
+        clock.reset();
+        clock.setCountInBars(2);
+        clock.setPlaying(true);
+        REQUIRE(clock.isInCountIn());
+        (void)clock.advanceBlock(24000, events.data(), static_cast<int>(events.size()));
+        clock.setPlaying(false); // pause
+        REQUIRE_FALSE(clock.isInCountIn());
+        REQUIRE(clock.totalTicks() == Catch::Approx(0.0).margin(1e-3));
+        clock.setPlaying(true); // resume: no resumed pre-roll (design D3)
+        REQUIRE_FALSE(clock.isInCountIn());
+        clock.setPlaying(false);
+        clock.reset(); // fresh stop->play counts in again
+        clock.setPlaying(true);
+        REQUIRE(clock.isInCountIn());
+        REQUIRE(clock.countInBarsRemaining() == 2);
+    }
+
+    SECTION("setCountInBars(0) mid-pre-roll starts the pattern immediately")
+    {
+        clock.reset();
+        clock.setCountInBars(1);
+        clock.setPlaying(true);
+        (void)clock.advanceBlock(12000, events.data(), static_cast<int>(events.size()));
+        clock.setCountInBars(0);
+        REQUIRE_FALSE(clock.isInCountIn());
+        REQUIRE(clock.totalTicks() == Catch::Approx(0.0).margin(1e-3));
+        REQUIRE(clock.isPlaying());
+    }
+
+    SECTION("seek and reset cancel pre-roll; count-in 0 is immediate")
+    {
+        clock.reset();
+        clock.setCountInBars(1);
+        clock.seekToTick(3840); // bar 2
+        clock.setPlaying(true);
+        REQUIRE(clock.isInCountIn());
+        REQUIRE(clock.countInEndTick() == Catch::Approx(3840.0));
+        clock.seekToTick(3840);
+        REQUIRE_FALSE(clock.isInCountIn());
+
+        clock.setPlaying(false);
+        clock.reset();
+        clock.setCountInBars(0);
+        clock.setPlaying(true);
+        REQUIRE_FALSE(clock.isInCountIn());
+    }
+}

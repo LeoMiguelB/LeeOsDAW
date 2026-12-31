@@ -28,6 +28,18 @@ public:
     void setPatternSteps(int steps) noexcept;
     int patternSteps() const noexcept;
 
+    // Effective count-in bars (0 = disabled). Stored here, not derived from
+    // any metronome flag: the command layer forwards 0 when the metronome
+    // is off. See openspec/changes/transport-metronome-count-in/design.md.
+    void setCountInBars(int bars) noexcept;
+    int countInBars() const noexcept { return countInBars_; }
+    bool isInCountIn() const noexcept;
+    int countInBarsRemaining() const noexcept;
+    // Tick at which pre-roll ends and playback begins (the transport start
+    // position). -inf-equivalent (very negative) when no pre-roll is armed,
+    // so engine gating comparisons are inert when count-in is unused.
+    double countInEndTick() const noexcept { return countInEndTick_; }
+
     void reset() noexcept;
     void seekToTick(int64_t tick) noexcept;
 
@@ -45,6 +57,9 @@ public:
     double lastBlockEndTotalTicks() const noexcept { return lastBlockEndTotalTicks_; }
 
 private:
+    void beginCountIn() noexcept;
+    void cancelCountIn(bool jumpToEnd) noexcept;
+
     double sampleRate_ = 48000.0;
     std::atomic<double> bpm_{120.0};
     bool playing_ = false;
@@ -57,6 +72,13 @@ private:
     double segmentStartTicks_ = 0.0;
     double activeBpm_ = 120.0;
     int64_t lastFiredStepTotalIndex_ = -1;
+    int countInBars_ = 0;
+    bool countInActive_ = false;
+    // Set when a pause cancels a running pre-roll by jumping to the start
+    // position: the following resume plays immediately (design D3). Cleared
+    // by reset()/seek/a count-in change, so a fresh stop->play counts in again.
+    bool resumeSkipsCountIn_ = false;
+    double countInEndTick_ = -1e18;
 };
 
 } // namespace leeos

@@ -942,6 +942,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::SetTransportPlaying;
             ac.boolValue1 = isPlaying_;
             ac.boolValue2 = !isPlaying_; // Stop rewinds to tick 0; Play starts from current tick.
+            if (isPlaying_)
+            {
+                AudioCommand ci;
+                ci.type = AudioCommandType::SetCountInBars;
+                ci.intValue = metronomeEnabled_ ? metronomeCountInBars_ : 0;
+                engine_.commandQueue().tryPush(ci);
+            }
             engine_.commandQueue().tryPush(ac);
             lastStatusMessage_ = isPlaying_
                 ? (transportMode_ == TransportMode::Song ? "Playing (SONG)" : "Playing (PAT)")
@@ -975,6 +982,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::SetTransportPlaying;
             ac.boolValue1 = isPlaying_;
             ac.boolValue2 = false; // Pause preserves playhead tick for in-place resume.
+            if (isPlaying_)
+            {
+                AudioCommand ci;
+                ci.type = AudioCommandType::SetCountInBars;
+                ci.intValue = metronomeEnabled_ ? metronomeCountInBars_ : 0;
+                engine_.commandQueue().tryPush(ci);
+            }
             engine_.commandQueue().tryPush(ac);
             lastStatusMessage_ = isPlaying_ ? "Resumed" : "Paused";
         },
@@ -1000,7 +1014,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             if (c.channel >= 0 && c.channel < static_cast<int>(channels_.size())
                 && c.midiNote >= 0 && c.midiNote <= 127)
             {
-                if (c.isNoteOn && midiRecording_ && isPlaying_)
+                if (c.isNoteOn && midiRecording_ && isPlaying_
+                    && engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0)
                 {
                     const int64_t patLenTicks =
                         static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
@@ -2409,6 +2424,12 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::SetMetronomeEnabled;
             ac.boolValue1 = metronomeEnabled_;
             engine_.commandQueue().tryPush(ac);
+            {
+                AudioCommand ci;
+                ci.type = AudioCommandType::SetCountInBars;
+                ci.intValue = metronomeEnabled_ ? metronomeCountInBars_ : 0;
+                engine_.commandQueue().tryPush(ci);
+            }
             lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
         },
         [this](const cmd::SetMetronomeEnabled& c)
@@ -2418,11 +2439,23 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::SetMetronomeEnabled;
             ac.boolValue1 = metronomeEnabled_;
             engine_.commandQueue().tryPush(ac);
+            {
+                AudioCommand ci;
+                ci.type = AudioCommandType::SetCountInBars;
+                ci.intValue = metronomeEnabled_ ? metronomeCountInBars_ : 0;
+                engine_.commandQueue().tryPush(ci);
+            }
             lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
         },
         [this](const cmd::SetMetronomeCountIn& c)
         {
             metronomeCountInBars_ = std::clamp(c.bars, 0, 8);
+            {
+                AudioCommand ci;
+                ci.type = AudioCommandType::SetCountInBars;
+                ci.intValue = metronomeEnabled_ ? metronomeCountInBars_ : 0;
+                engine_.commandQueue().tryPush(ci);
+            }
             lastStatusMessage_ = "Metronome count-in: " + std::to_string(metronomeCountInBars_) + " bars";
         },
         [this](const cmd::SetNoteVelocity& c)
