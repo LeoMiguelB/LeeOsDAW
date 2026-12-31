@@ -131,8 +131,7 @@ After the grilling phase produces clarified requirements, create the GitHub issu
    - Map from grill: The aspect selected determines the type (e.g., "Latency" → `perf`)
 2. **Area** - Brief scope category: `plugins`, `transport`, `mixer`, `piano-roll`, `ui`, `audio-engine`, etc.
    - Map from grill: Based on the component being tracked
-3. **Summary** - Concise description (max ~100 chars, changelog-style)
-   - Map from grill: Synthesis of all three answers into a concise summary
+3. **Problem / Expected / Scope / Acceptance criteria** - Expand the grill answers into the structured sections in `references/ticket-format.md`; a one-line summary alone is not a ticket
 4. **OpenSpec link** - Not a body field; reference the change in an issue comment once it exists
 
 ### Example Workflow
@@ -146,13 +145,10 @@ After the grilling phase produces clarified requirements, create the GitHub issu
 # 2. Create ticket with clarified details
 gh issue create \
   --title "Performance tracking system - latency monitoring" \
-  --body "# Performance tracking system - latency monitoring
-
-**Type:** perf  
-**Area:** audio-engine  
-**Summary:** Implement latency performance tracking metrics with high-level summaries and export to file  
-
-**Status:** ready for implementation
+  --body-file <file-in-template-format> \
+  --label enhancement
+# Body follows references/ticket-format.md: Type/Area/Status header, Problem,
+# Expected behaviour, Scope, Out of scope, Acceptance criteria, Evidence.
 ```
 
 ### Ticket Reference
@@ -171,13 +167,9 @@ The created ticket ID (e.g., #10) should be referenced in any subsequent code ch
 # Create the GitHub issue first (OpenSpec change comes after):
 gh issue create \
   --title "Keyboard input doesn't register after closing plugin editor and toggling play mode" \
-  --body "# Keyboard input doesn't register after closing plugin editor and toggling play mode
-
-**Type:** fix  
-**Area:** plugins  
-**Summary:** QWERTY keyboard input fails after closing plugin editor and entering play mode  
-
-**Status:** ready for implementation
+  --body-file <file-in-template-format> \
+  --label bug
+# Body follows references/ticket-format.md: repro in Problem, Evidence file:line.
 ```
 
 ### Example: Using the Skill
