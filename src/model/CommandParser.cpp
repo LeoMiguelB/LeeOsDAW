@@ -948,6 +948,34 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::TogglePlaylist{}, {}};
     }
 
+    if (cmdName == "metronome" || cmdName == "metro" || cmdName == "click")
+    {
+        if (tokens.size() == 1)
+            return {cmd::ToggleMetronome{}, {}};
+        if (tokens.size() == 2)
+        {
+            const std::string arg = toLowerAscii(tokens[1]);
+            if (arg == "on" || arg == "enable")
+                return {cmd::SetMetronomeEnabled{true}, {}};
+            if (arg == "off" || arg == "disable")
+                return {cmd::SetMetronomeEnabled{false}, {}};
+            if (arg == "toggle")
+                return {cmd::ToggleMetronome{}, {}};
+            return {std::nullopt, "Usage: :metronome [on|off|toggle]"};
+        }
+        return {std::nullopt, "Usage: :metronome [on|off|toggle]"};
+    }
+
+    if (cmdName == "countin")
+    {
+        if (tokens.size() != 2)
+            return {std::nullopt, "Usage: :countin <bars>"};
+        int bars = 0;
+        if (!parseInt(tokens[1], bars) || bars < 0 || bars > 8)
+            return {std::nullopt, "Count-in bars must be in [0, 8]"};
+        return {cmd::SetMetronomeCountIn{bars}, {}};
+    }
+
     if (cmdName == "clip")
     {
         if (tokens.size() < 5)

@@ -990,6 +990,20 @@ struct ToggleMidiRecording
     std::optional<bool> setState; // nullopt = toggle
 };
 
+struct ToggleMetronome
+{
+};
+
+struct SetMetronomeEnabled
+{
+    bool enabled = false;
+};
+
+struct SetMetronomeCountIn
+{
+    int bars = 0; // 0 disables count-in
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -1117,6 +1131,9 @@ using ProjectCommand = std::variant<
     cmd::ClearPluginBlacklist,
     cmd::TogglePlayQwerty,
     cmd::ConfigureQwertyPiano,
-    cmd::ToggleMidiRecording>;
+    cmd::ToggleMidiRecording,
+    cmd::ToggleMetronome,
+    cmd::SetMetronomeEnabled,
+    cmd::SetMetronomeCountIn>;
 
 } // namespace leeos

@@ -164,7 +164,8 @@ int parseTestLatency(const PluginDescriptor& desc)
 void applyX11WindowHints(juce::ComponentPeer* peer,
                          uint64_t parentWindowHandle,
                          bool attached,
-                         bool isMapped = true) noexcept
+                         bool isMapped = true,
+                         bool remap = false) noexcept
 {
 #if defined(__linux__)
     if (peer == nullptr)
@@ -197,6 +198,8 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
     using SendEventFn = int (*)(void*, unsigned long, int, long, void*);
     using SyncFn = int (*)(void*, int);
     using FlushFn = int (*)(void*);
+    using WithdrawWindowFn = int (*)(void*, unsigned long, int);
+    using MapWindowFn = int (*)(void*, unsigned long);
 
     auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
     auto closeDisplay = reinterpret_cast<CloseDisplayFn>(::dlsym(x11, "XCloseDisplay"));
@@ -209,6 +212,8 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
     auto sendEvent = reinterpret_cast<SendEventFn>(::dlsym(x11, "XSendEvent"));
     auto syncFn = reinterpret_cast<SyncFn>(::dlsym(x11, "XSync"));
     auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
+    auto withdrawWindow = reinterpret_cast<WithdrawWindowFn>(::dlsym(x11, "XWithdrawWindow"));
+    auto mapWindow = reinterpret_cast<MapWindowFn>(::dlsym(x11, "XMapWindow"));
 
     constexpr unsigned long kXaAtom = 4ul;
     constexpr int kPropModeReplace = 0;
@@ -217,6 +222,19 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
     {
         if (void* dpy = openDisplay(nullptr))
         {
+            const bool doRemap = remap && isMapped
+                && withdrawWindow != nullptr && defaultScreen != nullptr && mapWindow != nullptr;
+            if (doRemap)
+            {
+                // ICCCM withdraw-reconfigure-remap on the same X11 Window ID so tiling WMs
+                // (i3, bspwm, awesome, etc.) re-evaluate WM_TRANSIENT_FOR / _NET_WM_WINDOW_TYPE
+                // without destroying embedded CLAP/VST3 child windows.
+                withdrawWindow(dpy, childWin, defaultScreen(dpy));
+                if (syncFn != nullptr)
+                    syncFn(dpy, 0);
+                isMapped = false;
+            }
+
             if (attached && parentWindowHandle != 0u && setTransient != nullptr)
             {
                 setTransient(dpy, childWin, static_cast<unsigned long>(parentWindowHandle));
@@ -303,7 +321,13 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
                 }
             }
 
-            if (syncFn != nullptr)
+            if (doRemap)
+            {
+                mapWindow(dpy, childWin);
+                if (syncFn != nullptr)
+                    syncFn(dpy, 0);
+            }
+            else if (syncFn != nullptr)
                 syncFn(dpy, 0);
             else if (flushFn != nullptr)
                 flushFn(dpy);
@@ -544,7 +568,7 @@ public:
 #if !defined(__linux__)
         setAlwaysOnTop(attached_);
 #endif
-        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_, isVisible());
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_, isVisible(), changed && isVisible());
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
 

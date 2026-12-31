@@ -17,6 +17,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     , state_(state)
     , deviceController_(deviceController)
     , pluginCatalog_(pluginCatalog)
+    , helpPages_()
     , transportBar_([this](const ProjectCommand& cmd) { dispatchCommand(cmd); })
     , browserPane_(
           [this](const ProjectCommand& cmd) { dispatchCommand(cmd); },
@@ -194,6 +195,16 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
 
     refreshViews();
     startTimerHz(30);
+
+    // Create the help window with our help pages
+    if (helpWindow_ == nullptr)
+    {
+        helpWindow_ = std::make_unique<HelpWindow>(
+            "LeeOsDAW Help",
+            [this]() { helpWindow_.reset(); },
+            helpPages_);
+        helpWindow_->toFront(true);
+    }
 }
 
 WorkspaceComponent::~WorkspaceComponent()
@@ -307,6 +318,26 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     const int code = key.getKeyCode();
     const bool isCtrl = key.getModifiers().isCtrlDown();
     const bool isShift = key.getModifiers().isShiftDown();
+
+    // F1 key: toggle help window
+    if (code == juce::KeyPress::F1Key)
+    {
+        if (helpWindow_ == nullptr || !helpWindow_->isShowing())
+        {
+            // Create and show help window
+            helpWindow_ = std::make_unique<HelpWindow>(
+                "LeeOsDAW Help",
+                [this]() { helpWindow_.reset(); },
+                helpPages_);
+            helpWindow_->toFront(true);
+        }
+        else
+        {
+            // Close help window
+            helpWindow_.reset();
+        }
+        return true;
+    }
 
     const bool isPaste = (isCtrl && (code == 'V' || code == 'v'))
                       || (isShift && code == juce::KeyPress::insertKey);

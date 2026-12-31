@@ -365,7 +365,10 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::SetGhostNotes>(cmd)
         && !std::holds_alternative<cmd::TogglePlayQwerty>(cmd)
         && !std::holds_alternative<cmd::ConfigureQwertyPiano>(cmd)
-        && !std::holds_alternative<cmd::ToggleMidiRecording>(cmd);
+        && !std::holds_alternative<cmd::ToggleMidiRecording>(cmd)
+        && !std::holds_alternative<cmd::ToggleMetronome>(cmd)
+        && !std::holds_alternative<cmd::SetMetronomeEnabled>(cmd)
+        && !std::holds_alternative<cmd::SetMetronomeCountIn>(cmd);
 }
 
 void ProjectState::beginUndoTransaction()
@@ -2398,6 +2401,21 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             else
                 ghostNotesEnabled_ = !ghostNotesEnabled_;
             lastStatusMessage_ = ghostNotesEnabled_ ? "Ghost notes: ON" : "Ghost notes: OFF";
+        },
+        [this](const cmd::ToggleMetronome&)
+        {
+            metronomeEnabled_ = !metronomeEnabled_;
+            lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
+        },
+        [this](const cmd::SetMetronomeEnabled& c)
+        {
+            metronomeEnabled_ = c.enabled;
+            lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
+        },
+        [this](const cmd::SetMetronomeCountIn& c)
+        {
+            metronomeCountInBars_ = std::clamp(c.bars, 0, 8);
+            lastStatusMessage_ = "Metronome count-in: " + std::to_string(metronomeCountInBars_) + " bars";
         },
         [this](const cmd::SetNoteVelocity& c)
         {

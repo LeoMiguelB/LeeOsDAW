@@ -202,6 +202,10 @@ public:
     void clearFuzzyPaletteRequest() noexcept { fuzzyPaletteRequested_ = false; }
     bool ghostNotesEnabled() const noexcept { return ghostNotesEnabled_; }
     void setGhostNotesEnabled(bool enabled) noexcept { ghostNotesEnabled_ = enabled; }
+    bool metronomeEnabled() const noexcept { return metronomeEnabled_; }
+    void setMetronomeEnabled(bool enabled) noexcept { metronomeEnabled_ = enabled; }
+    int metronomeCountInBars() const noexcept { return metronomeCountInBars_; }
+    void setMetronomeCountInBars(int bars) noexcept { metronomeCountInBars_ = bars; }
 
     struct SamplePickerRequest
     {
@@ -327,6 +331,8 @@ private:
     bool playlistVisible_ = false;
     bool playlistStretchMode_ = false;
     bool ghostNotesEnabled_ = true;
+    bool metronomeEnabled_ = false;
+    int metronomeCountInBars_ = 0;
     bool stepViewOverride_ = false;
     GridSnap pianoRollSnap_ = GridSnap::Sixteenth;
     GridSnap playlistSnap_ = GridSnap::Bar;

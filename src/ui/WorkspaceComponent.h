@@ -17,6 +17,7 @@
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
+#include "ui/HelpWindow.h"
 #include "ui/SamplePickerOverlay.h"
 #include "ui/StatuslineBar.h"
 #include "ui/TransportBar.h"
@@ -160,6 +161,8 @@ private:
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
+    std::unique_ptr<HelpWindow> helpWindow_;
+    std::vector<std::string> helpPages_;
     PaneLayout paneLayout_;
     WorkspacePaneRects lastPaneRects_{};
     PaneSplitterId activeSplitter_ = PaneSplitterId::None;

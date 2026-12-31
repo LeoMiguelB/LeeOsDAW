@@ -708,6 +708,35 @@ Sets the isolation policy for newly loaded live plugins:
 
 ---
 
+### `:metronome` — Toggle Metronome Click
+```text
+:metronome [on | off | toggle]
+```
+Toggles the RT-safe synthesized metronome click (accented downbeat + regular beats).
+
+**Examples:**
+```text
+:metronome
+:metronome on
+:metronome off
+```
+
+---
+
+### `:countin` — Set Metronome Count-In Bars
+```text
+:countin <0..8>
+```
+Sets the number of count-in bars before playback/recording (0 disables).
+
+**Examples:**
+```text
+:countin 2
+:countin 0
+```
+
+---
+
 ### `:editor` — Switch Plugin GUI Attached (Overlay) vs. Detached Mode
 ```text
 :editor <attach | detach | toggle>
