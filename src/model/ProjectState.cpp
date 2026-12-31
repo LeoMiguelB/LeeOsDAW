@@ -4277,7 +4277,7 @@ void ProjectState::finalizeRecordedNote(int channel, int midiNote, int64_t endTi
         : std::max<int64_t>(minTicks, endTick - rec.startTick);
     dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
 
-    undoStack_.push(captureSnapshot());
+    undoStack_.pushUndo(captureSnapshot());
     channels_[static_cast<std::size_t>(channel)].pianoRoll.addNote(
         rec.startTick, dur, midiNote, rec.velocity, false, false);
     rebuildAndPushNoteSchedule();
@@ -4316,7 +4316,7 @@ void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
 
     if (anyAdded)
     {
-        undoStack_.push(std::move(preSnap));
+        undoStack_.pushUndo(std::move(preSnap));
         rebuildAndPushNoteSchedule();
     }
 }

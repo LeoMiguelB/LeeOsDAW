@@ -319,13 +319,18 @@ TEST_CASE("Phase 3 UI: PlaylistPane offscreen render, ga/Ctrl-t routing, and mou
     workspace.setBounds(0, 0, 1280, 720);
     workspace.resized();
 
-    // Open Playlist via ga and toggle Song mode via Ctrl-t
+    // Open Playlist via ga, verify Ctrl-t toggles QWERTY Piano mode, and switch to Song mode
     REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
     REQUIRE(workspace.keyPressed(juce::KeyPress('a', juce::ModifierKeys{}, 'a')));
     REQUIRE(state.playlistVisible());
     REQUIRE(workspace.router().focusedPane() == leeos::FocusedPane::Playlist);
 
     REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PlayQwerty);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+
+    state.applyCommand(leeos::cmd::SetTransportMode{leeos::TransportMode::Song});
     REQUIRE(state.transportMode() == leeos::TransportMode::Song);
 
     // Mouse-to-Vim parity on Playlist: click track 0, bar 1 (tick 0)

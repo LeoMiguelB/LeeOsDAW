@@ -863,9 +863,9 @@ void WorkspaceComponent::rebuildFuzzyEntries()
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "next_pattern", "Next Pattern", "Pattern", "action:next_pattern", "]p"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "prev_pattern", "Previous Pattern", "Pattern", "action:prev_pattern", "[p"});
         entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_recording", "Toggle Recording", "Audio", "action:toggle_recording", ":rec"});
-        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_qwerty", "Toggle QWERTY Piano Mode (Ctrl+T)", "Play", "action:toggle_qwerty", "Ctrl-t"});
-        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_midirec", "Toggle MIDI Recording (Ctrl+R)", "Play", "action:toggle_midirec", "Ctrl-r"});
-        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "qwerty_cycle_scale", "QWERTY Piano: Cycle Scale Preset", "Play", "action:qwerty_cycle_scale", "Tab"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_qwerty", "Toggle QWERTY Piano Mode (Ctrl+T)", "MIDI", "action:toggle_qwerty", "Ctrl-t"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "toggle_midirec", "Toggle MIDI Recording (Ctrl+R)", "MIDI", "action:toggle_midirec", "Ctrl-r"});
+        entries.push_back(FuzzyEntry{FuzzyEntryKind::Action, "qwerty_cycle_scale", "QWERTY Piano: Cycle Scale Preset", "MIDI", "action:qwerty_cycle_scale", "Tab"});
         for (int s = 0; s < kQwertyScaleCount; ++s)
         {
             const auto sc = static_cast<QwertyScale>(s);
@@ -874,7 +874,7 @@ void WorkspaceComponent::rebuildFuzzyEntries()
                 FuzzyEntryKind::Action,
                 "qwerty_scale_" + std::to_string(s),
                 "QWERTY Scale: " + sName,
-                "Play",
+                "MIDI",
                 "action:qwerty_scale:" + std::to_string(s),
                 ":qwerty scale"});
         }
