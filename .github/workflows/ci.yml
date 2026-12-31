@@ -85,7 +85,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Linux build dependencies & Clang 20
+      - name: Install Linux build dependencies & Clang 22
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -97,9 +97,9 @@ jobs:
             libxinerama-dev libxrandr-dev libxrender-dev \
             libgtk-3-dev libcurl4-openssl-dev
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
-          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-20 main" | sudo tee /etc/apt/sources.list.d/llvm-20.list
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-20 lld-20 libclang-rt-20-dev
+          sudo apt-get install -y --no-install-recommends clang-22 lld-22 libclang-rt-22-dev
           sudo sysctl -w vm.mmap_rnd_bits=28 || true
 
       - name: Cache FetchContent dependencies (.deps)
@@ -114,16 +114,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .ccache
-          key: ccache-linux-clang20-${{ matrix.preset }}-${{ github.sha }}
+          key: ccache-linux-clang22-${{ matrix.preset }}-${{ github.sha }}
           restore-keys: |
-            ccache-linux-clang20-${{ matrix.preset }}-
-            ccache-linux-clang20-
+            ccache-linux-clang22-${{ matrix.preset }}-
+            ccache-linux-clang22-
 
       - name: Configure (${{ matrix.preset }})
         run: |
           cmake --preset ${{ matrix.preset }} \
-            -DCMAKE_C_COMPILER=clang-20 \
-            -DCMAKE_CXX_COMPILER=clang++-20 \
+            -DCMAKE_C_COMPILER=clang-22 \
+            -DCMAKE_CXX_COMPILER=clang++-22 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
