@@ -52,6 +52,7 @@ inline juce::Colour modeColour(InputMode mode) noexcept
     case InputMode::FuzzyPalette: return kModePalette;
     case InputMode::SamplePicker: return kModePalette;
     case InputMode::PathsManager: return kAccent;
+    case InputMode::Help:         return kModePalette;
     }
     return kModeNormal;
 }

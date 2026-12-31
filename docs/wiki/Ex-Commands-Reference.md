@@ -737,6 +737,20 @@ Sets the number of count-in bars before playback/recording (0 disables).
 
 ---
 
+### `:help` — Open In-DAW Help Overlay
+```text
+:help [page]
+```
+Opens the in-DAW help overlay (same as `F1`, or `?` in `NORMAL` mode) at the given 1-based page number (default: first page). Inside `HELP` mode: `j`/`k` (counts allowed), `Ctrl-d`/`Ctrl-u`, `gg`/`G`, `h`/`l` for pages, `q`/`Esc`/`F1` to close. See [Modes & Keybindings](Modes-and-Keybindings.md).
+
+**Examples:**
+```text
+:help
+:help 3
+```
+
+---
+
 ### `:editor` — Switch Plugin GUI Attached (Overlay) vs. Detached Mode
 ```text
 :editor <attach | detach | toggle>

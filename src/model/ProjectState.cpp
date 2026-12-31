@@ -341,6 +341,7 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::OpenSamplePicker>(cmd)
         && !std::holds_alternative<cmd::OpenFileDialog>(cmd)
         && !std::holds_alternative<cmd::OpenPathsManager>(cmd)
+        && !std::holds_alternative<cmd::OpenHelp>(cmd)
         && !std::holds_alternative<cmd::OpenDirectoryPicker>(cmd)
         && !std::holds_alternative<cmd::AddPluginPath>(cmd)
         && !std::holds_alternative<cmd::RemovePluginPath>(cmd)
@@ -2213,6 +2214,10 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::OpenPathsManager& c)
         {
             pathsManagerRequest_ = PathsManagerRequest{c.initialTab};
+        },
+        [this](const cmd::OpenHelp& c)
+        {
+            helpRequest_ = HelpRequest{c.pageIndex};
         },
         [this](const cmd::OpenDirectoryPicker& c)
         {

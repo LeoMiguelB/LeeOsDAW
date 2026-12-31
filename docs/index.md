@@ -47,7 +47,7 @@ Short, task-focused pages that explain controls in terms of what you're doing:
 ### Complete Reference
 Deep lookup tables when you want every key or parameter:
 - [Ex Commands Reference](wiki/Ex-Commands-Reference.md) — All `:` commands, syntax, ranges, and examples.
-- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 7-mode cheat sheet (incl. `PICKER`), `Ctrl-w`, `g`-prefix, counts, FL-style 2-row QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`).
+- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 8-mode cheat sheet (incl. `PICKER` and the `HELP` overlay on `F1`/`?`/`:help`), `Ctrl-w`, `g`-prefix, counts, FL-style 2-row QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`).
 - [Mixer & Signal Flow](wiki/Mixer-and-Signal-Flow.md) — Plain-English audio routing, DAG cycle rejection, and multi-path PDC.
 - [Piano Roll Reference](wiki/Piano-Roll.md) — Deep dive on 960 PPQN timing and Slide mechanics.
 - [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) — Deep dive on clip types and STFT compilation.

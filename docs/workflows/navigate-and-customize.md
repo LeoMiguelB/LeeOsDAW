@@ -23,6 +23,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Fuzzy-search actions, plugins, params, samples | `/` (`PALETTE` mode) |
 | Fill focused channel steps with a preset (FL-style) | `F` = every 2 steps, `<count>F` = every `<count>` steps (`NORMAL` Channel Rack, `VISUAL` range fill), `gF`, or `:fill [<ch>] <every> [offset] [add\|toggle]` |
 | Open the floating Sample Picker | `gf`, `:pick`, or `:load` (`PICKER` mode) |
+| Open the in-DAW help overlay | `F1`, `?` (NORMAL), or `:help [page]` (`HELP` mode) |
 | Paste from the clipboard into a prompt | `Ctrl-v` / `Ctrl-Shift-v` / `Shift-Insert` (`COMMAND`, `PALETTE`, `PICKER`) |
 | Clear / delete word in a prompt | `Ctrl-u` / `Ctrl-w` |
 | Manage sample library roots | `:roots`, `:roots add <dir>`, `:roots rm <n>` |

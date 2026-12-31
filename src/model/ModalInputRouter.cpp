@@ -380,6 +380,16 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
 
     if (key.isEscape)
     {
+        if (mode_ == InputMode::Help)
+        {
+            closeHelp();
+            clearPendingCount();
+            ctrlWPending_ = false;
+            gPrefixPending_ = false;
+            zPrefixPending_ = false;
+            bracketPrefix_ = 0;
+            return {};
+        }
         std::vector<ProjectCommand> cmds;
         if (mode_ == InputMode::PlayQwerty)
         {
@@ -413,10 +423,26 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         return cmds;
     }
 
+    if (key.isFunction1)
+    {
+        std::vector<ProjectCommand> cmds;
+        if (mode_ == InputMode::Help)
+        {
+            closeHelp();
+        }
+        else
+        {
+            openHelp();
+            cmds.push_back(cmd::OpenHelp{0});
+        }
+        return cmds;
+    }
+
     // FL Studio-style Ctrl+T toggles QWERTY Piano (PLAY) mode from any non-text-input mode.
     if (key.ctrl && (key.ch == 't' || key.ch == 'T')
         && mode_ != InputMode::CommandBar && mode_ != InputMode::FuzzyPalette
-        && mode_ != InputMode::SamplePicker && mode_ != InputMode::PathsManager)
+        && mode_ != InputMode::SamplePicker && mode_ != InputMode::PathsManager
+        && mode_ != InputMode::Help)
     {
         std::vector<ProjectCommand> cmds;
         togglePlayQwerty(cmds);
@@ -426,7 +452,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
     KeyInput effectiveKey = key;
     if (mode_ != InputMode::CommandBar && mode_ != InputMode::FuzzyPalette
         && mode_ != InputMode::SamplePicker && mode_ != InputMode::PathsManager
-        && mode_ != InputMode::PlayQwerty)
+        && mode_ != InputMode::Help && mode_ != InputMode::PlayQwerty)
     {
         if (effectiveKey.isLeft) { effectiveKey.ch = 'h'; effectiveKey.isLeft = false; }
         else if (effectiveKey.isRight) { effectiveKey.ch = 'l'; effectiveKey.isRight = false; }
@@ -445,6 +471,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
     case InputMode::FuzzyPalette: return handleFuzzyPalette(effectiveKey);
     case InputMode::SamplePicker: return handleSamplePicker(effectiveKey);
     case InputMode::PathsManager: return {};
+    case InputMode::Help:         return {};
     }
 
     return {};
@@ -801,6 +828,13 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
         visual_.endPlaylistTrack = cursor_.playlistTrack;
         visual_.anchorPlaylistTick = cursor_.playlistTick;
         visual_.endPlaylistTick = cursor_.playlistTick;
+        return cmds;
+    }
+    if (!key.ctrl && key.ch == '?')
+    {
+        clearPendingCount();
+        openHelp();
+        cmds.push_back(cmd::OpenHelp{0});
         return cmds;
     }
     if (key.ch == ':')

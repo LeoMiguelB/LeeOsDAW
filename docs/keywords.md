@@ -32,6 +32,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `bus` / `submix` / `group` | `:route ins1 ins5` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `bypass` | `:bypass <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `choke` / `cutself` / `cut self` | `c`, `C` button, or `:cutself <ch> [on\|off\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
+| `help` / `F1` / `?` | Open in-DAW help overlay (`HELP` mode: `j`/`k` counts, `Ctrl-d`/`Ctrl-u`, `gg`/`G`, `h`/`l` pages, `q`/`Esc` close), or `:help [page]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `chord` | Place overlapping notes at the same tick in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `clap` / `vst3` / `lv2` | Scan & host plugins (`:scan`, `:plugin`, `:fx`) | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `clip` | `:clip pat` / `:clip audio`, `Enter` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |

@@ -669,6 +669,20 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::LoadProject{{}, true}, {}};
     }
 
+    if (cmdName == "help")
+    {
+        if (tokens.size() > 2)
+            return {std::nullopt, "Usage: :help [page]"};
+        int page = 0;
+        if (tokens.size() == 2)
+        {
+            if (!parseInt(tokens[1], page) || page < 1)
+                return {std::nullopt, "Page number must be a positive integer"};
+            page -= 1;
+        }
+        return {cmd::OpenHelp{page}, {}};
+    }
+
     if (cmdName == "paths")
     {
         if (tokens.size() > 2)

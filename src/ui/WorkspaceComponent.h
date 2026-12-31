@@ -2,6 +2,7 @@
 
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
+#include "model/HelpModel.h"
 #include "model/ModalInputRouter.h"
 #include "model/PaneLayout.h"
 #include "model/PluginCatalog.h"
@@ -17,7 +18,7 @@
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
-#include "ui/HelpWindow.h"
+#include "ui/HelpOverlay.h"
 #include "ui/SamplePickerOverlay.h"
 #include "ui/StatuslineBar.h"
 #include "ui/TransportBar.h"
@@ -88,6 +89,9 @@ public:
     SamplePickerOverlay& samplePickerOverlay() noexcept { return samplePickerOverlay_; }
     const PathsManagerOverlay& pathsManagerOverlay() const noexcept { return pathsManagerOverlay_; }
     PathsManagerOverlay& pathsManagerOverlay() noexcept { return pathsManagerOverlay_; }
+    const HelpModel& helpModel() const noexcept { return helpModel_; }
+    const HelpOverlay& helpOverlay() const noexcept { return helpOverlay_; }
+    HelpOverlay& helpOverlay() noexcept { return helpOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
     PlaylistPane& playlistPane() noexcept { return playlistPane_; }
     PianoRollPane& pianoRollPane() noexcept { return pianoRollPane_; }
@@ -108,6 +112,8 @@ private:
     void handleDirectorySelected(const std::string& dir);
     void openPathsManagerModal(int initialTab = 0);
     void closePathsManagerModal();
+    void openHelpModal(int pageIndex = 0);
+    void closeHelpModal();
     void handlePathsManagerResult(const PathsManagerKeyResult& res);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
@@ -155,14 +161,14 @@ private:
     SamplePickerModel samplePickerModel_;
     SamplePickerOverlay samplePickerOverlay_;
     PathsManagerOverlay pathsManagerOverlay_;
+    HelpModel helpModel_;
+    HelpOverlay helpOverlay_;
     bool returnToPathsManagerOnClose_ = false;
     ClipboardReader clipboardReader_;
     std::unique_ptr<IFileDialogBackend> fileDialogBackend_;
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
-    std::unique_ptr<HelpWindow> helpWindow_;
-    std::vector<std::string> helpPages_;
     PaneLayout paneLayout_;
     WorkspacePaneRects lastPaneRects_{};
     PaneSplitterId activeSplitter_ = PaneSplitterId::None;

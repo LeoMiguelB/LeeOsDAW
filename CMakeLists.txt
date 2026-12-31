@@ -105,6 +105,25 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(signalsmith_stretch)
 
+# Embed the in-DAW help pages (src/ui/help_pages/*.md) at build time as the
+# single source of help content; generated TU defines embeddedHelpPageTexts().
+file(GLOB LEEOS_HELP_PAGES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/help_pages/*.md")
+list(SORT LEEOS_HELP_PAGES)
+set(LEEOS_HELP_PAGES_CPP
+    "#include \"model/HelpModel.h\"\n\nnamespace leeos\n{\n\nstd::vector<std::string> embeddedHelpPageTexts()\n{\n    return {\n")
+foreach(LEEOS_HELP_PAGE IN LISTS LEEOS_HELP_PAGES)
+    file(READ "${LEEOS_HELP_PAGE}" LEEOS_HELP_PAGE_CONTENT)
+    if(LEEOS_HELP_PAGE_CONTENT MATCHES "LEEOS_HELP_RAW_DELIM_9f3a")
+        message(FATAL_ERROR "Help page ${LEEOS_HELP_PAGE} contains the raw-string delimiter")
+    endif()
+    string(APPEND LEEOS_HELP_PAGES_CPP "        R\"LEEOS_HELP_RAW_DELIM_9f3a(${LEEOS_HELP_PAGE_CONTENT})LEEOS_HELP_RAW_DELIM_9f3a\",\n")
+endforeach()
+string(APPEND LEEOS_HELP_PAGES_CPP "    };\n}\n\n} // namespace leeos\n")
+set(LEEOS_HELP_PAGES_CPP_PATH "${CMAKE_CURRENT_BINARY_DIR}/generated/HelpPagesData.cpp")
+file(WRITE "${LEEOS_HELP_PAGES_CPP_PATH}.tmp" "${LEEOS_HELP_PAGES_CPP}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${LEEOS_HELP_PAGES_CPP_PATH}.tmp" "${LEEOS_HELP_PAGES_CPP_PATH}")
+
 # Headless real-time audio engine static library (no juce_gui_basics)
 add_library(leeos_engine STATIC
     src/engine/Logger.cpp
@@ -135,6 +154,8 @@ add_library(leeos_engine STATIC
     src/model/SamplePickerModel.cpp
     src/model/PathsManagerModel.cpp
     src/model/BrowserModel.cpp
+    src/model/HelpModel.cpp
+    ${LEEOS_HELP_PAGES_CPP_PATH}
 )
 
 target_include_directories(leeos_engine
@@ -276,7 +297,7 @@ add_library(leeos_ui STATIC
     src/ui/SamplePickerOverlay.cpp
     src/ui/PathsManagerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
-    src/ui/HelpWindow.cpp
+    src/ui/HelpOverlay.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
 )
@@ -371,6 +392,7 @@ if(LEEOS_BUILD_TESTS)
         tests/test_plugin_sandbox.cpp
         tests/test_sample_picker.cpp
         tests/test_paths_manager.cpp
+        tests/test_help_model.cpp
     )
 
     target_link_libraries(leeos_tests

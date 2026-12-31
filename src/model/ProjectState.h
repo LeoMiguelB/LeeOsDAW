@@ -253,6 +253,18 @@ public:
         int initialTab = 0;
     };
 
+    struct HelpRequest
+    {
+        int pageIndex = 0;
+    };
+
+    std::optional<HelpRequest> consumeHelpRequest() noexcept
+    {
+        auto req = helpRequest_;
+        helpRequest_.reset();
+        return req;
+    }
+
     struct DirectoryPickerRequest
     {
         DirectoryPickPurpose purpose = DirectoryPickPurpose::AddSampleRoot;
@@ -343,6 +355,7 @@ private:
     std::optional<SamplePickerRequest> samplePickerRequest_;
     std::optional<FileDialogRequest> fileDialogRequest_;
     std::optional<PathsManagerRequest> pathsManagerRequest_;
+    std::optional<HelpRequest> helpRequest_;
     std::optional<DirectoryPickerRequest> directoryPickerRequest_;
     bool quitRequested_ = false;
 
