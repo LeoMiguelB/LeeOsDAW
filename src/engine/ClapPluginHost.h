@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace leeos
@@ -60,17 +61,28 @@ public:
     std::string lastEditorError() const override;
 
     static const char* selectClapGuiApi() noexcept;
+    const clap_host_t* clapHost() const noexcept { return host_.get(); }
+    bool isConstructingThread() const noexcept { return std::this_thread::get_id() == mainThreadId_; }
 
     // Called by clap_host_t callbacks
     void onLatencyChanged() noexcept;
     void refreshParams();
+    void onRequestCallback() noexcept;
     void onGuiResizeHintsChanged() noexcept;
     bool onGuiRequestResize(uint32_t width, uint32_t height) noexcept;
     bool onGuiRequestShow() noexcept;
     bool onGuiRequestHide() noexcept;
     void onGuiClosed(bool wasDestroyed) noexcept;
+    bool onTimerRegister(uint32_t periodMs, clap_id* timerId) noexcept;
+    bool onTimerUnregister(clap_id timerId) noexcept;
+#if defined(__linux__)
+    bool onPosixFdRegister(int fd, clap_posix_fd_flags_t flags) noexcept;
+    bool onPosixFdModify(int fd, clap_posix_fd_flags_t flags) noexcept;
+    bool onPosixFdUnregister(int fd) noexcept;
+#endif
 
     struct GuiBridge;
+    struct HostState;
 
 private:
     struct ParamMeta
@@ -97,6 +109,7 @@ private:
     double normalizedToPlain(uint32_t paramId, float normalized) const noexcept;
     float plainToNormalized(uint32_t paramId, double plain) const noexcept;
     void teardownGuiLockedOrSafe() noexcept;
+    void teardownHostCallbacks() noexcept;
 
     PluginDescriptor descriptor_;
     void* libraryHandle_ = nullptr;
@@ -108,8 +121,14 @@ private:
     const clap_plugin_latency_t* extLatency_ = nullptr;
     const clap_plugin_state_t* extState_ = nullptr;
     const clap_plugin_gui_t* extGui_ = nullptr;
+    const clap_plugin_timer_support_t* extTimer_ = nullptr;
+#if defined(__linux__)
+    const clap_plugin_posix_fd_support_t* extPosixFd_ = nullptr;
+#endif
 
     std::shared_ptr<GuiBridge> guiBridge_;
+    std::shared_ptr<HostState> hostState_;
+    std::thread::id mainThreadId_{};
     std::string lastEditorError_;
 
     std::atomic<bool> isActivated_{false};

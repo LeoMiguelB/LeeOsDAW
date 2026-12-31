@@ -1,5 +1,6 @@
 #include "engine/ClapPluginHost.h"
 
+#include <juce_events/juce_events.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <algorithm>
@@ -9,11 +10,15 @@
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <unordered_map>
 
 #if defined(_WIN32)
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__linux__)
+#include <poll.h>
+#endif
 #endif
 
 namespace leeos
@@ -21,6 +26,22 @@ namespace leeos
 
 namespace
 {
+
+thread_local bool gInClapAudioThread = false;
+
+struct ScopedClapAudioThread
+{
+    bool prev;
+    ScopedClapAudioThread() noexcept
+        : prev(gInClapAudioThread)
+    {
+        gInClapAudioThread = true;
+    }
+    ~ScopedClapAudioThread() noexcept
+    {
+        gInClapAudioThread = prev;
+    }
+};
 
 void* openDynamicLibrary(const std::string& path, std::string& outError)
 {
@@ -155,8 +176,81 @@ const clap_host_gui_t kHostGuiExt = {
     &hostGuiClosed
 };
 
-bool CLAP_ABI hostIsMainThread(const clap_host_t* /*host*/) noexcept { return true; }
-bool CLAP_ABI hostIsAudioThread(const clap_host_t* /*host*/) noexcept { return false; }
+bool CLAP_ABI hostTimerRegister(const clap_host_t* host, uint32_t periodMs, clap_id* timerId) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onTimerRegister(periodMs, timerId);
+    return false;
+}
+
+bool CLAP_ABI hostTimerUnregister(const clap_host_t* host, clap_id timerId) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onTimerUnregister(timerId);
+    return false;
+}
+
+const clap_host_timer_support_t kHostTimerExt = {
+    &hostTimerRegister,
+    &hostTimerUnregister
+};
+
+#if defined(__linux__)
+bool CLAP_ABI hostPosixFdRegister(const clap_host_t* host, int fd, clap_posix_fd_flags_t flags) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onPosixFdRegister(fd, flags);
+    return false;
+}
+
+bool CLAP_ABI hostPosixFdModify(const clap_host_t* host, int fd, clap_posix_fd_flags_t flags) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onPosixFdModify(fd, flags);
+    return false;
+}
+
+bool CLAP_ABI hostPosixFdUnregister(const clap_host_t* host, int fd) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<ClapPluginNode*>(host->host_data)->onPosixFdUnregister(fd);
+    return false;
+}
+
+const clap_host_posix_fd_support_t kHostPosixFdExt = {
+    &hostPosixFdRegister,
+    &hostPosixFdModify,
+    &hostPosixFdUnregister
+};
+
+short clapFlagsToPollMask(clap_posix_fd_flags_t flags) noexcept
+{
+    short mask = 0;
+    if ((flags & CLAP_POSIX_FD_READ) != 0u)
+        mask = static_cast<short>(mask | POLLIN);
+    if ((flags & CLAP_POSIX_FD_WRITE) != 0u)
+        mask = static_cast<short>(mask | POLLOUT);
+    if ((flags & CLAP_POSIX_FD_ERROR) != 0u)
+        mask = static_cast<short>(mask | POLLERR);
+    return mask;
+}
+#endif
+
+bool CLAP_ABI hostIsMainThread(const clap_host_t* host) noexcept
+{
+    if (gInClapAudioThread)
+        return false;
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
+        return mm->isThisTheMessageThread();
+    if (host != nullptr && host->host_data != nullptr)
+        return static_cast<const ClapPluginNode*>(host->host_data)->isConstructingThread();
+    return true;
+}
+
+bool CLAP_ABI hostIsAudioThread(const clap_host_t* /*host*/) noexcept
+{
+    return gInClapAudioThread;
+}
 
 const clap_host_thread_check_t kHostThreadCheckExt = {
     &hostIsMainThread,
@@ -175,6 +269,12 @@ const void* CLAP_ABI hostGetExtension(const clap_host_t* /*host*/, const char* e
         return &kHostStateExt;
     if (std::strcmp(extensionId, CLAP_EXT_GUI) == 0)
         return &kHostGuiExt;
+    if (std::strcmp(extensionId, CLAP_EXT_TIMER_SUPPORT) == 0)
+        return &kHostTimerExt;
+#if defined(__linux__)
+    if (std::strcmp(extensionId, CLAP_EXT_POSIX_FD_SUPPORT) == 0)
+        return &kHostPosixFdExt;
+#endif
     if (std::strcmp(extensionId, CLAP_EXT_THREAD_CHECK) == 0)
         return &kHostThreadCheckExt;
     return nullptr;
@@ -182,7 +282,11 @@ const void* CLAP_ABI hostGetExtension(const clap_host_t* /*host*/, const char* e
 
 void CLAP_ABI hostRequestRestart(const clap_host_t* /*host*/) noexcept {}
 void CLAP_ABI hostRequestProcess(const clap_host_t* /*host*/) noexcept {}
-void CLAP_ABI hostRequestCallback(const clap_host_t* /*host*/) noexcept {}
+void CLAP_ABI hostRequestCallback(const clap_host_t* host) noexcept
+{
+    if (host != nullptr && host->host_data != nullptr)
+        static_cast<ClapPluginNode*>(host->host_data)->onRequestCallback();
+}
 
 clap_host_t makeClapHost(void* hostData) noexcept
 {
@@ -244,6 +348,21 @@ int64_t CLAP_ABI vectorRead(const clap_istream_t* stream, void* buffer, uint64_t
 // ClapPluginNode::GuiBridge & ClapGuiComponent
 // ============================================================================
 
+struct ClapPluginNode::HostState
+{
+    std::mutex mutex;
+    const clap_plugin_t* plugin = nullptr;
+    const clap_plugin_timer_support_t* extTimer = nullptr;
+#if defined(__linux__)
+    const clap_plugin_posix_fd_support_t* extPosixFd = nullptr;
+    std::unordered_map<int, clap_posix_fd_flags_t> registeredFds;
+#endif
+    std::unordered_map<clap_id, std::unique_ptr<juce::Timer>> timers;
+    clap_id nextTimerId = 1u;
+    std::atomic<bool> alive{true};
+    std::atomic<bool> callbackPending{false};
+};
+
 struct ClapPluginNode::GuiBridge
 {
     std::mutex mutex;
@@ -261,6 +380,44 @@ struct ClapPluginNode::GuiBridge
 
 namespace
 {
+
+class ClapHostTimer final : public juce::Timer
+{
+public:
+    ClapHostTimer(std::weak_ptr<ClapPluginNode::HostState> state, clap_id id)
+        : state_(std::move(state))
+        , timerId_(id)
+    {
+    }
+
+    ~ClapHostTimer() override
+    {
+        stopTimer();
+    }
+
+    void timerCallback() override
+    {
+        auto state = state_.lock();
+        if (!state || !state->alive.load(std::memory_order_acquire))
+            return;
+
+        const clap_plugin_t* plugin = nullptr;
+        const clap_plugin_timer_support_t* extTimer = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (!state->alive.load(std::memory_order_acquire))
+                return;
+            plugin = state->plugin;
+            extTimer = state->extTimer;
+        }
+        if (plugin != nullptr && extTimer != nullptr && extTimer->on_timer != nullptr)
+            extTimer->on_timer(plugin, timerId_);
+    }
+
+private:
+    std::weak_ptr<ClapPluginNode::HostState> state_;
+    clap_id timerId_ = CLAP_INVALID_ID;
+};
 
 void destroyClapGuiSafely(const std::shared_ptr<ClapPluginNode::GuiBridge>& bridge,
                           juce::Component* expectedComp = nullptr,
@@ -324,20 +481,30 @@ public:
     ~ClapGuiComponent() override
     {
         destroyClapGuiSafely(bridge_, this, false);
+        destroyX11Container(true);
     }
 
     void parentHierarchyChanged() override
     {
         tryAttachToPeer();
+        updateX11ContainerBounds();
     }
 
     void visibilityChanged() override
     {
         tryAttachToPeer();
+        updateX11ContainerBounds();
+    }
+
+    void moved() override
+    {
+        updateX11ContainerBounds();
     }
 
     void resized() override
     {
+        updateX11ContainerBounds();
+
         if (!bridge_)
             return;
 
@@ -376,6 +543,161 @@ public:
     }
 
 private:
+#if defined(__linux__)
+    static int ignoreX11Error(void*, void*) noexcept { return 0; }
+
+    struct X11Rect
+    {
+        int x = 0;
+        int y = 0;
+        unsigned int w = 1;
+        unsigned int h = 1;
+    };
+
+    X11Rect computePeerRelativeRect(juce::ComponentPeer* peer) const
+    {
+        X11Rect r{};
+        if (peer == nullptr)
+            return r;
+        const double scale = std::max(1.0, peer->getPlatformScaleFactor());
+        const auto rel = peer->getComponent().getLocalArea(this, getLocalBounds());
+        r.x = static_cast<int>(std::lround(static_cast<double>(rel.getX()) * scale));
+        r.y = static_cast<int>(std::lround(static_cast<double>(rel.getY()) * scale));
+        r.w = static_cast<unsigned int>(std::max(1, static_cast<int>(std::lround(static_cast<double>(rel.getWidth()) * scale))));
+        r.h = static_cast<unsigned int>(std::max(1, static_cast<int>(std::lround(static_cast<double>(rel.getHeight()) * scale))));
+        return r;
+    }
+
+    // Create a child X11 Window positioned at this component's exact peer-relative offset
+    // (below the 28px Attach/Detach/Close header bar) so plugins that create their window at (0,0)
+    // inside set_parent() never cover the host header bar.
+    unsigned long createX11Container(unsigned long parentWin, const X11Rect& rect) noexcept
+    {
+        destroyX11Container(false);
+        if (parentWin == 0ul)
+            return 0ul;
+
+        x11Lib_ = ::dlopen("libX11.so.6", RTLD_NOLOAD | RTLD_LAZY);
+        x11ShouldCloseLib_ = false;
+        if (x11Lib_ == nullptr)
+        {
+            x11Lib_ = ::dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+            x11ShouldCloseLib_ = (x11Lib_ != nullptr);
+        }
+        if (x11Lib_ == nullptr)
+            return 0ul;
+
+        using OpenDisplayFn = void* (*)(const char*);
+        using CreateSimpleWindowFn = unsigned long (*)(void*, unsigned long, int, int, unsigned int, unsigned int, unsigned int, unsigned long, unsigned long);
+        using MapWindowFn = int (*)(void*, unsigned long);
+        using SyncFn = int (*)(void*, int);
+
+        auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11Lib_, "XOpenDisplay"));
+        auto createSimpleWin = reinterpret_cast<CreateSimpleWindowFn>(::dlsym(x11Lib_, "XCreateSimpleWindow"));
+        auto mapWindow = reinterpret_cast<MapWindowFn>(::dlsym(x11Lib_, "XMapWindow"));
+        auto syncFn = reinterpret_cast<SyncFn>(::dlsym(x11Lib_, "XSync"));
+
+        if (openDisplay == nullptr || createSimpleWin == nullptr || mapWindow == nullptr)
+        {
+            destroyX11Container(false);
+            return 0ul;
+        }
+
+        // Keep x11Display_ open for the lifetime of x11ContainerWindow_ because closing an X11
+        // Display connection immediately destroys all Windows created on it.
+        x11Display_ = openDisplay(nullptr);
+        if (x11Display_ == nullptr)
+        {
+            destroyX11Container(false);
+            return 0ul;
+        }
+
+        x11ContainerWindow_ = createSimpleWin(
+            x11Display_, parentWin,
+            rect.x, rect.y, rect.w, rect.h,
+            0u, 0ul, 0x141418ul);
+
+        if (x11ContainerWindow_ == 0ul)
+        {
+            destroyX11Container(false);
+            return 0ul;
+        }
+
+        mapWindow(x11Display_, x11ContainerWindow_);
+        // XSync ensures the server has created and mapped the child container Window before
+        // the plugin opens its own X11 connection inside extGui->set_parent().
+        if (syncFn != nullptr)
+            syncFn(x11Display_, 0);
+        return x11ContainerWindow_;
+    }
+
+    void updateX11ContainerBounds() noexcept
+    {
+        if (x11Display_ == nullptr || x11ContainerWindow_ == 0ul || x11Lib_ == nullptr)
+            return;
+        auto* peer = getPeer();
+        if (peer == nullptr)
+            return;
+
+        using MoveResizeFn = int (*)(void*, unsigned long, int, int, unsigned int, unsigned int);
+        using FlushFn = int (*)(void*);
+
+        auto moveResize = reinterpret_cast<MoveResizeFn>(::dlsym(x11Lib_, "XMoveResizeWindow"));
+        auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11Lib_, "XFlush"));
+        if (moveResize == nullptr)
+            return;
+
+        const auto rect = computePeerRelativeRect(peer);
+        moveResize(x11Display_, x11ContainerWindow_, rect.x, rect.y, rect.w, rect.h);
+        if (flushFn != nullptr)
+            flushFn(x11Display_);
+    }
+
+    void destroyX11Container(bool destroyWindow) noexcept
+    {
+        if (x11Display_ != nullptr && x11Lib_ != nullptr)
+        {
+            using DestroyWindowFn = int (*)(void*, unsigned long);
+            using SyncFn = int (*)(void*, int);
+            using CloseDisplayFn = int (*)(void*);
+            using X11ErrorHandler = int (*)(void*, void*);
+            using SetErrorHandlerFn = X11ErrorHandler (*)(X11ErrorHandler);
+
+            auto destroyWin = reinterpret_cast<DestroyWindowFn>(::dlsym(x11Lib_, "XDestroyWindow"));
+            auto syncFn = reinterpret_cast<SyncFn>(::dlsym(x11Lib_, "XSync"));
+            auto closeDisplay = reinterpret_cast<CloseDisplayFn>(::dlsym(x11Lib_, "XCloseDisplay"));
+            auto setErrHandler = reinterpret_cast<SetErrorHandlerFn>(::dlsym(x11Lib_, "XSetErrorHandler"));
+
+            if (destroyWindow && x11ContainerWindow_ != 0ul && destroyWin != nullptr)
+            {
+                X11ErrorHandler prev = (setErrHandler != nullptr) ? setErrHandler(&ignoreX11Error) : nullptr;
+                destroyWin(x11Display_, x11ContainerWindow_);
+                if (syncFn != nullptr)
+                    syncFn(x11Display_, 0);
+                if (setErrHandler != nullptr)
+                    setErrHandler(prev);
+            }
+            if (closeDisplay != nullptr)
+                closeDisplay(x11Display_);
+        }
+
+        x11Display_ = nullptr;
+        x11ContainerWindow_ = 0ul;
+        if (x11ShouldCloseLib_ && x11Lib_ != nullptr)
+            ::dlclose(x11Lib_);
+        x11Lib_ = nullptr;
+        x11ShouldCloseLib_ = false;
+    }
+
+    void* x11Lib_ = nullptr;
+    bool x11ShouldCloseLib_ = false;
+    void* x11Display_ = nullptr;
+    unsigned long x11ContainerWindow_ = 0ul;
+#else
+    void updateX11ContainerBounds() noexcept {}
+    void destroyX11Container(bool) noexcept {}
+#endif
+
     void tryAttachToPeer()
     {
         // Wait until the host window is showing so X11 window flags (resizable/always-on-top)
@@ -424,6 +746,7 @@ private:
         {
             if (extGui->destroy != nullptr)
                 extGui->destroy(plugin);
+            destroyX11Container(false);
             if (extGui->create == nullptr || !extGui->create(plugin, api_, false))
             {
                 std::lock_guard<std::mutex> lock(bridge_->mutex);
@@ -438,7 +761,10 @@ private:
 #if defined(_WIN32)
         win.win32 = nativeHandle;
 #elif defined(__linux__)
-        win.x11 = static_cast<clap_xwnd>(handleValue);
+        const unsigned long containerWin = createX11Container(
+            static_cast<unsigned long>(handleValue),
+            computePeerRelativeRect(peer));
+        win.x11 = static_cast<clap_xwnd>(containerWin != 0ul ? containerWin : static_cast<unsigned long>(handleValue));
 #else
         win.ptr = nativeHandle;
 #endif
@@ -486,8 +812,12 @@ ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
     , plugin_(plugin)
     , host_(std::move(host))
     , guiBridge_(std::make_shared<GuiBridge>())
+    , hostState_(std::make_shared<HostState>())
+    , mainThreadId_(std::this_thread::get_id())
 {
-    if (host_ != nullptr)
+    if (!host_)
+        host_ = std::make_unique<clap_host_t>(makeClapHost(this));
+    else
         host_->host_data = this;
 
     inputEvents_.ctx = this;
@@ -503,6 +833,20 @@ ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
         extLatency_ = static_cast<const clap_plugin_latency_t*>(plugin_->get_extension(plugin_, CLAP_EXT_LATENCY));
         extState_ = static_cast<const clap_plugin_state_t*>(plugin_->get_extension(plugin_, CLAP_EXT_STATE));
         extGui_ = static_cast<const clap_plugin_gui_t*>(plugin_->get_extension(plugin_, CLAP_EXT_GUI));
+        extTimer_ = static_cast<const clap_plugin_timer_support_t*>(plugin_->get_extension(plugin_, CLAP_EXT_TIMER_SUPPORT));
+#if defined(__linux__)
+        extPosixFd_ = static_cast<const clap_plugin_posix_fd_support_t*>(
+            plugin_->get_extension(plugin_, CLAP_EXT_POSIX_FD_SUPPORT));
+#endif
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(hostState_->mutex);
+        hostState_->plugin = plugin_;
+        hostState_->extTimer = extTimer_;
+#if defined(__linux__)
+        hostState_->extPosixFd = extPosixFd_;
+#endif
     }
 
     refreshParams();
@@ -511,6 +855,7 @@ ClapPluginNode::ClapPluginNode(PluginDescriptor desc,
 ClapPluginNode::~ClapPluginNode()
 {
     teardownGuiLockedOrSafe();
+    teardownHostCallbacks();
 
     if (host_ != nullptr)
         host_->host_data = nullptr;
@@ -518,7 +863,10 @@ ClapPluginNode::~ClapPluginNode()
     if (plugin_ != nullptr)
     {
         if (isProcessing_.exchange(false, std::memory_order_acq_rel) && plugin_->stop_processing != nullptr)
+        {
+            ScopedClapAudioThread audioScope;
             plugin_->stop_processing(plugin_);
+        }
         if (isActivated_.exchange(false, std::memory_order_acq_rel) && plugin_->deactivate != nullptr)
             plugin_->deactivate(plugin_);
         if (plugin_->destroy != nullptr)
@@ -553,7 +901,10 @@ void ClapPluginNode::prepare(double sampleRate, int maxBlockSize)
         return;
 
     if (isProcessing_.exchange(false, std::memory_order_acq_rel) && plugin_->stop_processing != nullptr)
+    {
+        ScopedClapAudioThread audioScope;
         plugin_->stop_processing(plugin_);
+    }
     if (isActivated_.exchange(false, std::memory_order_acq_rel) && plugin_->deactivate != nullptr)
         plugin_->deactivate(plugin_);
 
@@ -575,7 +926,10 @@ void ClapPluginNode::prepare(double sampleRate, int maxBlockSize)
 void ClapPluginNode::reset() noexcept
 {
     if (plugin_ != nullptr && plugin_->reset != nullptr)
+    {
+        ScopedClapAudioThread audioScope;
         plugin_->reset(plugin_);
+    }
     steadyTime_ = 0;
 }
 
@@ -610,6 +964,8 @@ void ClapPluginNode::processBlock(float* left,
 {
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
+
+    ScopedClapAudioThread audioThreadScope;
 
     if (bypassed_.load(std::memory_order_relaxed) || plugin_ == nullptr || !isActivated_.load(std::memory_order_acquire))
     {
@@ -1061,6 +1417,334 @@ void ClapPluginNode::teardownGuiLockedOrSafe() noexcept
     destroyClapGuiSafely(guiBridge_, nullptr, true);
 }
 
+void ClapPluginNode::teardownHostCallbacks() noexcept
+{
+    if (!hostState_)
+        return;
+
+    hostState_->alive.store(false, std::memory_order_release);
+
+    std::unordered_map<clap_id, std::unique_ptr<juce::Timer>> timersToStop;
+#if defined(__linux__)
+    std::unordered_map<int, clap_posix_fd_flags_t> fdsToUnregister;
+#endif
+
+    {
+        std::lock_guard<std::mutex> lock(hostState_->mutex);
+        hostState_->plugin = nullptr;
+        hostState_->extTimer = nullptr;
+        timersToStop.swap(hostState_->timers);
+#if defined(__linux__)
+        hostState_->extPosixFd = nullptr;
+        fdsToUnregister.swap(hostState_->registeredFds);
+#endif
+    }
+
+    for (auto& [id, timer] : timersToStop)
+    {
+        (void)id;
+        if (timer != nullptr)
+            timer->stopTimer();
+    }
+    timersToStop.clear();
+
+#if defined(__linux__)
+    for (const auto& [fd, flags] : fdsToUnregister)
+    {
+        (void)flags;
+        juce::LinuxEventLoop::unregisterFdCallback(fd);
+    }
+    fdsToUnregister.clear();
+#endif
+}
+
+void ClapPluginNode::onRequestCallback() noexcept
+{
+    if (!hostState_ || !hostState_->alive.load(std::memory_order_acquire))
+        return;
+
+    // Coalesce repeated audio-thread requests so at most one async callback is queued.
+    if (hostState_->callbackPending.exchange(true, std::memory_order_acq_rel))
+        return;
+
+    if (juce::MessageManager::getInstanceWithoutCreating() == nullptr)
+    {
+        hostState_->callbackPending.store(false, std::memory_order_release);
+        return;
+    }
+
+    try
+    {
+        std::weak_ptr<HostState> weak = hostState_;
+        juce::MessageManager::callAsync([weak]() {
+            auto state = weak.lock();
+            if (!state)
+                return;
+            // Clear pending before invoking on_main_thread so re-entrant requests are preserved.
+            state->callbackPending.store(false, std::memory_order_release);
+            if (!state->alive.load(std::memory_order_acquire))
+                return;
+
+            const clap_plugin_t* plugin = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                if (!state->alive.load(std::memory_order_acquire))
+                    return;
+                plugin = state->plugin;
+            }
+            if (plugin != nullptr && plugin->on_main_thread != nullptr)
+                plugin->on_main_thread(plugin);
+        });
+    }
+    catch (...)
+    {
+        hostState_->callbackPending.store(false, std::memory_order_release);
+    }
+}
+
+bool ClapPluginNode::onTimerRegister(uint32_t periodMs, clap_id* timerId) noexcept
+{
+    if (timerId == nullptr || !hostState_ || !hostState_->alive.load(std::memory_order_acquire))
+        return false;
+
+    try
+    {
+        const clap_plugin_timer_support_t* extTimer = extTimer_;
+        if (extTimer == nullptr && plugin_ != nullptr && plugin_->get_extension != nullptr)
+        {
+            extTimer = static_cast<const clap_plugin_timer_support_t*>(
+                plugin_->get_extension(plugin_, CLAP_EXT_TIMER_SUPPORT));
+            extTimer_ = extTimer;
+        }
+        if (extTimer == nullptr || extTimer->on_timer == nullptr)
+            return false;
+
+        const int clampedMs = static_cast<int>(std::clamp<uint32_t>(periodMs, 1u, 600000u));
+        clap_id assignedId = CLAP_INVALID_ID;
+        juce::Timer* rawTimer = nullptr;
+
+        {
+            std::lock_guard<std::mutex> lock(hostState_->mutex);
+            if (!hostState_->alive.load(std::memory_order_acquire))
+                return false;
+            hostState_->extTimer = extTimer;
+
+            assignedId = hostState_->nextTimerId++;
+            if (assignedId == CLAP_INVALID_ID)
+                assignedId = hostState_->nextTimerId++;
+
+            auto timer = std::make_unique<ClapHostTimer>(hostState_, assignedId);
+            rawTimer = timer.get();
+            hostState_->timers.emplace(assignedId, std::move(timer));
+        }
+
+        if (rawTimer != nullptr && juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+            rawTimer->startTimer(clampedMs);
+
+        *timerId = assignedId;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool ClapPluginNode::onTimerUnregister(clap_id timerId) noexcept
+{
+    if (!hostState_)
+        return false;
+
+    std::unique_ptr<juce::Timer> removed;
+    {
+        std::lock_guard<std::mutex> lock(hostState_->mutex);
+        const auto it = hostState_->timers.find(timerId);
+        if (it == hostState_->timers.end())
+            return false;
+        removed = std::move(it->second);
+        hostState_->timers.erase(it);
+    }
+
+    if (removed != nullptr)
+        removed->stopTimer();
+    return true;
+}
+
+#if defined(__linux__)
+bool ClapPluginNode::onPosixFdRegister(int fd, clap_posix_fd_flags_t flags) noexcept
+{
+    if (fd < 0 || !hostState_ || !hostState_->alive.load(std::memory_order_acquire))
+        return false;
+
+    try
+    {
+        const clap_plugin_posix_fd_support_t* extFd = extPosixFd_;
+        if (extFd == nullptr && plugin_ != nullptr && plugin_->get_extension != nullptr)
+        {
+            extFd = static_cast<const clap_plugin_posix_fd_support_t*>(
+                plugin_->get_extension(plugin_, CLAP_EXT_POSIX_FD_SUPPORT));
+            extPosixFd_ = extFd;
+        }
+        if (extFd == nullptr || extFd->on_fd == nullptr)
+            return false;
+
+        {
+            std::lock_guard<std::mutex> lock(hostState_->mutex);
+            if (!hostState_->alive.load(std::memory_order_acquire))
+                return false;
+            if (hostState_->registeredFds.find(fd) != hostState_->registeredFds.end())
+                return false;
+            hostState_->extPosixFd = extFd;
+            hostState_->registeredFds.emplace(fd, flags);
+        }
+
+        std::weak_ptr<HostState> weak = hostState_;
+        const short eventMask = clapFlagsToPollMask(flags);
+        juce::LinuxEventLoop::registerFdCallback(
+            fd,
+            [weak](int firedFd) {
+                auto state = weak.lock();
+                if (!state || !state->alive.load(std::memory_order_acquire))
+                    return;
+
+                const clap_plugin_t* plugin = nullptr;
+                const clap_plugin_posix_fd_support_t* ext = nullptr;
+                clap_posix_fd_flags_t registeredFlags = 0u;
+                {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    if (!state->alive.load(std::memory_order_acquire))
+                        return;
+                    const auto it = state->registeredFds.find(firedFd);
+                    if (it == state->registeredFds.end())
+                        return;
+                    plugin = state->plugin;
+                    ext = state->extPosixFd;
+                    registeredFlags = it->second;
+                }
+
+                if (plugin == nullptr || ext == nullptr || ext->on_fd == nullptr)
+                    return;
+
+                clap_posix_fd_flags_t readyFlags = 0u;
+                struct pollfd pfd{};
+                pfd.fd = firedFd;
+                pfd.events = clapFlagsToPollMask(registeredFlags);
+                if (::poll(&pfd, 1, 0) > 0)
+                {
+                    if ((pfd.revents & POLLIN) != 0 && (registeredFlags & CLAP_POSIX_FD_READ) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_READ;
+                    if ((pfd.revents & POLLOUT) != 0 && (registeredFlags & CLAP_POSIX_FD_WRITE) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_WRITE;
+                    if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 && (registeredFlags & CLAP_POSIX_FD_ERROR) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_ERROR;
+                }
+                if (readyFlags == 0u)
+                    readyFlags = registeredFlags;
+
+                ext->on_fd(plugin, firedFd, readyFlags);
+            },
+            eventMask);
+
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool ClapPluginNode::onPosixFdModify(int fd, clap_posix_fd_flags_t flags) noexcept
+{
+    if (fd < 0 || !hostState_ || !hostState_->alive.load(std::memory_order_acquire))
+        return false;
+
+    try
+    {
+        {
+            std::lock_guard<std::mutex> lock(hostState_->mutex);
+            if (!hostState_->alive.load(std::memory_order_acquire))
+                return false;
+            const auto it = hostState_->registeredFds.find(fd);
+            if (it == hostState_->registeredFds.end())
+                return false;
+            it->second = flags;
+        }
+
+        juce::LinuxEventLoop::unregisterFdCallback(fd);
+
+        std::weak_ptr<HostState> weak = hostState_;
+        const short eventMask = clapFlagsToPollMask(flags);
+        juce::LinuxEventLoop::registerFdCallback(
+            fd,
+            [weak](int firedFd) {
+                auto state = weak.lock();
+                if (!state || !state->alive.load(std::memory_order_acquire))
+                    return;
+
+                const clap_plugin_t* plugin = nullptr;
+                const clap_plugin_posix_fd_support_t* ext = nullptr;
+                clap_posix_fd_flags_t registeredFlags = 0u;
+                {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    if (!state->alive.load(std::memory_order_acquire))
+                        return;
+                    const auto it = state->registeredFds.find(firedFd);
+                    if (it == state->registeredFds.end())
+                        return;
+                    plugin = state->plugin;
+                    ext = state->extPosixFd;
+                    registeredFlags = it->second;
+                }
+
+                if (plugin == nullptr || ext == nullptr || ext->on_fd == nullptr)
+                    return;
+
+                clap_posix_fd_flags_t readyFlags = 0u;
+                struct pollfd pfd{};
+                pfd.fd = firedFd;
+                pfd.events = clapFlagsToPollMask(registeredFlags);
+                if (::poll(&pfd, 1, 0) > 0)
+                {
+                    if ((pfd.revents & POLLIN) != 0 && (registeredFlags & CLAP_POSIX_FD_READ) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_READ;
+                    if ((pfd.revents & POLLOUT) != 0 && (registeredFlags & CLAP_POSIX_FD_WRITE) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_WRITE;
+                    if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 && (registeredFlags & CLAP_POSIX_FD_ERROR) != 0u)
+                        readyFlags |= CLAP_POSIX_FD_ERROR;
+                }
+                if (readyFlags == 0u)
+                    readyFlags = registeredFlags;
+
+                ext->on_fd(plugin, firedFd, readyFlags);
+            },
+            eventMask);
+
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+bool ClapPluginNode::onPosixFdUnregister(int fd) noexcept
+{
+    if (fd < 0 || !hostState_)
+        return false;
+
+    {
+        std::lock_guard<std::mutex> lock(hostState_->mutex);
+        const auto it = hostState_->registeredFds.find(fd);
+        if (it == hostState_->registeredFds.end())
+            return false;
+        hostState_->registeredFds.erase(it);
+    }
+
+    juce::LinuxEventLoop::unregisterFdCallback(fd);
+    return true;
+}
+#endif
+
 void ClapPluginNode::onGuiResizeHintsChanged() noexcept
 {
     // No-op: resize bounds are negotiated dynamically via adjust_size / set_size.
@@ -1173,6 +1857,7 @@ void ClapPluginNode::onGuiClosed(bool wasDestroyed) noexcept
             guiBridge_->guiCreated = false;
             guiBridge_->guiShown = false;
             guiBridge_->attachedToPeer = false;
+            guiBridge_->attachedNativeHandle = 0;
         }
         else
         {

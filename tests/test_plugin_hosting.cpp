@@ -19,6 +19,10 @@
 #include <thread>
 #include <vector>
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
 using namespace leeos;
 
 TEST_CASE("TestPluginNode Synth renders finite audio, slides pitch, saves state, zero RT allocs", "[plugins][rt]")
@@ -448,4 +452,158 @@ TEST_CASE("ClapPluginNode GUI wrapper lifecycle, unsupported API error, and safe
     orphanComp.reset();
     REQUIRE(gState.destroyCalls == 1);
 }
+
+TEST_CASE("ClapPluginNode host exposes posix-fd, timer, gui, thread-check extensions and tracks audio vs main thread",
+          "[plugins][clap][host-ext]")
+{
+    struct FakeHostProbe
+    {
+        const clap_host_t* host = nullptr;
+        const clap_host_thread_check_t* threadCheck = nullptr;
+        bool startProcSawAudioThread = false;
+        bool startProcSawMainThread = true;
+        bool processSawAudioThread = false;
+        bool processSawMainThread = true;
+        int onMainThreadCalls = 0;
+        int onTimerCalls = 0;
+        int onFdCalls = 0;
+    };
+
+    static FakeHostProbe gProbe;
+    gProbe = FakeHostProbe{};
+
+    static const clap_plugin_timer_support_t kFakeTimerExt = {
+        /* on_timer */ [](const clap_plugin_t*, clap_id) {
+            ++gProbe.onTimerCalls;
+        }
+    };
+
+#if defined(__linux__)
+    static const clap_plugin_posix_fd_support_t kFakePosixFdExt = {
+        /* on_fd */ [](const clap_plugin_t*, int, clap_posix_fd_flags_t) {
+            ++gProbe.onFdCalls;
+        }
+    };
+#endif
+
+    clap_plugin_t fakePlugin{};
+    fakePlugin.activate = [](const clap_plugin_t*, double, uint32_t, uint32_t) -> bool {
+        return true;
+    };
+    fakePlugin.deactivate = [](const clap_plugin_t*) {};
+    fakePlugin.start_processing = [](const clap_plugin_t*) -> bool {
+        if (gProbe.threadCheck != nullptr && gProbe.host != nullptr)
+        {
+            gProbe.startProcSawAudioThread = gProbe.threadCheck->is_audio_thread(gProbe.host);
+            gProbe.startProcSawMainThread = gProbe.threadCheck->is_main_thread(gProbe.host);
+        }
+        return true;
+    };
+    fakePlugin.stop_processing = [](const clap_plugin_t*) {};
+    fakePlugin.reset = [](const clap_plugin_t*) {};
+    fakePlugin.process = [](const clap_plugin_t*, const clap_process_t*) -> clap_process_status {
+        if (gProbe.threadCheck != nullptr && gProbe.host != nullptr)
+        {
+            gProbe.processSawAudioThread = gProbe.threadCheck->is_audio_thread(gProbe.host);
+            gProbe.processSawMainThread = gProbe.threadCheck->is_main_thread(gProbe.host);
+        }
+        return CLAP_PROCESS_CONTINUE;
+    };
+    fakePlugin.on_main_thread = [](const clap_plugin_t*) {
+        ++gProbe.onMainThreadCalls;
+    };
+    fakePlugin.get_extension = [](const clap_plugin_t*, const char* id) -> const void* {
+        if (id == nullptr)
+            return nullptr;
+        if (std::strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0)
+            return &kFakeTimerExt;
+#if defined(__linux__)
+        if (std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT) == 0)
+            return &kFakePosixFdExt;
+#endif
+        return nullptr;
+    };
+
+    PluginDescriptor desc{};
+    desc.id = "test.clap.hostext";
+    desc.name = "FakeClapHostExt";
+    desc.format = PluginFormat::Clap;
+
+    ClapPluginNode node(desc, nullptr, nullptr, &fakePlugin);
+    const clap_host_t* host = node.clapHost();
+    REQUIRE(host != nullptr);
+    REQUIRE(host->get_extension != nullptr);
+    REQUIRE(host->request_callback != nullptr);
+
+    // 1. Required host extensions are exposed
+    const auto* guiExt = static_cast<const clap_host_gui_t*>(host->get_extension(host, CLAP_EXT_GUI));
+    const auto* threadCheck = static_cast<const clap_host_thread_check_t*>(host->get_extension(host, CLAP_EXT_THREAD_CHECK));
+    const auto* timerExt = static_cast<const clap_host_timer_support_t*>(host->get_extension(host, CLAP_EXT_TIMER_SUPPORT));
+    REQUIRE(guiExt != nullptr);
+    REQUIRE(threadCheck != nullptr);
+    REQUIRE(timerExt != nullptr);
+    REQUIRE(timerExt->register_timer != nullptr);
+    REQUIRE(timerExt->unregister_timer != nullptr);
+
+#if defined(__linux__)
+    const auto* posixFdExt = static_cast<const clap_host_posix_fd_support_t*>(
+        host->get_extension(host, CLAP_EXT_POSIX_FD_SUPPORT));
+    REQUIRE(posixFdExt != nullptr);
+    REQUIRE(posixFdExt->register_fd != nullptr);
+    REQUIRE(posixFdExt->modify_fd != nullptr);
+    REQUIRE(posixFdExt->unregister_fd != nullptr);
+#endif
+
+    // 2. Thread check reports main thread outside processBlock and audio thread inside start_processing/process
+    gProbe.host = host;
+    gProbe.threadCheck = threadCheck;
+
+    REQUIRE(threadCheck->is_main_thread(host));
+    REQUIRE_FALSE(threadCheck->is_audio_thread(host));
+
+    node.prepare(48000.0, 128);
+    std::vector<float> bufL(128, 0.0f);
+    std::vector<float> bufR(128, 0.0f);
+    node.processBlock(bufL.data(), bufR.data(), 128, PluginEventSlice{});
+
+    REQUIRE(gProbe.startProcSawAudioThread);
+    REQUIRE_FALSE(gProbe.startProcSawMainThread);
+    REQUIRE(gProbe.processSawAudioThread);
+    REQUIRE_FALSE(gProbe.processSawMainThread);
+
+    // Restored after processBlock returns
+    REQUIRE(threadCheck->is_main_thread(host));
+    REQUIRE_FALSE(threadCheck->is_audio_thread(host));
+
+    // 3. Timer registration/unregistration lifecycle
+    clap_id t1 = CLAP_INVALID_ID;
+    clap_id t2 = CLAP_INVALID_ID;
+    REQUIRE(timerExt->register_timer(host, 16u, &t1));
+    REQUIRE(timerExt->register_timer(host, 33u, &t2));
+    REQUIRE(t1 != CLAP_INVALID_ID);
+    REQUIRE(t2 != CLAP_INVALID_ID);
+    REQUIRE(t1 != t2);
+    REQUIRE(timerExt->unregister_timer(host, t1));
+    REQUIRE_FALSE(timerExt->unregister_timer(host, t1));
+    REQUIRE(timerExt->unregister_timer(host, t2));
+
+#if defined(__linux__)
+    // 4. POSIX FD registration/modification/unregistration lifecycle
+    int pipeFds[2] = {-1, -1};
+    REQUIRE(::pipe(pipeFds) == 0);
+    REQUIRE(posixFdExt->register_fd(host, pipeFds[0], CLAP_POSIX_FD_READ));
+    REQUIRE_FALSE(posixFdExt->register_fd(host, pipeFds[0], CLAP_POSIX_FD_READ)); // duplicate rejected
+    REQUIRE(posixFdExt->modify_fd(host, pipeFds[0], CLAP_POSIX_FD_READ | CLAP_POSIX_FD_ERROR));
+    REQUIRE(posixFdExt->unregister_fd(host, pipeFds[0]));
+    REQUIRE_FALSE(posixFdExt->unregister_fd(host, pipeFds[0])); // already unregistered
+    REQUIRE_FALSE(posixFdExt->modify_fd(host, pipeFds[0], CLAP_POSIX_FD_READ));
+    ::close(pipeFds[0]);
+    ::close(pipeFds[1]);
+#endif
+
+    // 5. request_callback is safe and coalesced even without a running MessageManager
+    host->request_callback(host);
+    host->request_callback(host);
+}
+
 

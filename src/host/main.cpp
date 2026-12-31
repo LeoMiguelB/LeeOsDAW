@@ -163,7 +163,8 @@ int parseTestLatency(const PluginDescriptor& desc)
 
 void applyX11WindowHints(juce::ComponentPeer* peer,
                          uint64_t parentWindowHandle,
-                         bool alwaysOnTop) noexcept
+                         bool attached,
+                         bool isMapped = true) noexcept
 {
 #if defined(__linux__)
     if (peer == nullptr)
@@ -189,83 +190,122 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
     using CloseDisplayFn = int (*)(void*);
     using SetTransientFn = int (*)(void*, unsigned long, unsigned long);
     using InternAtomFn = unsigned long (*)(void*, const char*, int);
+    using ChangePropFn = int (*)(void*, unsigned long, unsigned long, unsigned long, int, int, const unsigned char*, int);
     using DeletePropFn = int (*)(void*, unsigned long, unsigned long);
     using DefaultScreenFn = int (*)(void*);
     using RootWindowFn = unsigned long (*)(void*, int);
     using SendEventFn = int (*)(void*, unsigned long, int, long, void*);
+    using SyncFn = int (*)(void*, int);
     using FlushFn = int (*)(void*);
 
     auto openDisplay = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
     auto closeDisplay = reinterpret_cast<CloseDisplayFn>(::dlsym(x11, "XCloseDisplay"));
     auto setTransient = reinterpret_cast<SetTransientFn>(::dlsym(x11, "XSetTransientForHint"));
     auto internAtom = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
+    auto changeProp = reinterpret_cast<ChangePropFn>(::dlsym(x11, "XChangeProperty"));
     auto deleteProp = reinterpret_cast<DeletePropFn>(::dlsym(x11, "XDeleteProperty"));
     auto defaultScreen = reinterpret_cast<DefaultScreenFn>(::dlsym(x11, "XDefaultScreen"));
     auto rootWindow = reinterpret_cast<RootWindowFn>(::dlsym(x11, "XRootWindow"));
     auto sendEvent = reinterpret_cast<SendEventFn>(::dlsym(x11, "XSendEvent"));
+    auto syncFn = reinterpret_cast<SyncFn>(::dlsym(x11, "XSync"));
     auto flushFn = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
+
+    constexpr unsigned long kXaAtom = 4ul;
+    constexpr int kPropModeReplace = 0;
 
     if (openDisplay != nullptr && closeDisplay != nullptr)
     {
         if (void* dpy = openDisplay(nullptr))
         {
-            if (parentWindowHandle != 0u && setTransient != nullptr)
+            if (attached && parentWindowHandle != 0u && setTransient != nullptr)
             {
                 setTransient(dpy, childWin, static_cast<unsigned long>(parentWindowHandle));
             }
-            else if (parentWindowHandle == 0u && internAtom != nullptr && deleteProp != nullptr)
+            else if (!attached && internAtom != nullptr && deleteProp != nullptr)
             {
                 const unsigned long atom = internAtom(dpy, "WM_TRANSIENT_FOR", 1);
                 if (atom != 0ul)
                     deleteProp(dpy, childWin, atom);
             }
 
-            // Toggle _NET_WM_STATE_ABOVE in-place without calling JUCE's setAlwaysOnTop()
-            // on an already-mapped window (which recreates the X11 peer and destroys child windows).
-            if (internAtom != nullptr && defaultScreen != nullptr &&
-                rootWindow != nullptr && sendEvent != nullptr)
+            // Set _NET_WM_WINDOW_TYPE so tiling WMs (e.g. i3) float attached overlays at map time
+            // and treat detached editors as normal windows.
+            if (internAtom != nullptr && changeProp != nullptr)
+            {
+                const unsigned long wmWinType = internAtom(dpy, "_NET_WM_WINDOW_TYPE", 0);
+                const unsigned long typeVal = internAtom(
+                    dpy,
+                    attached ? "_NET_WM_WINDOW_TYPE_DIALOG" : "_NET_WM_WINDOW_TYPE_NORMAL",
+                    0);
+                if (wmWinType != 0ul && typeVal != 0ul)
+                {
+                    changeProp(dpy, childWin, wmWinType, kXaAtom, 32, kPropModeReplace,
+                               reinterpret_cast<const unsigned char*>(&typeVal), 1);
+                }
+            }
+
+            // Set _NET_WM_STATE_ABOVE directly on the property before mapping, and via
+            // ClientMessage once mapped so we never recreate the X11 peer.
+            if (internAtom != nullptr)
             {
                 const unsigned long wmState = internAtom(dpy, "_NET_WM_STATE", 0);
                 const unsigned long wmStateAbove = internAtom(dpy, "_NET_WM_STATE_ABOVE", 0);
                 if (wmState != 0ul && wmStateAbove != 0ul)
                 {
-                    struct X11ClientMessageEvent
+                    if (!isMapped)
                     {
-                        int type;
-                        unsigned long serial;
-                        int send_event;
-                        void* display;
-                        unsigned long window;
-                        unsigned long message_type;
-                        int format;
-                        long data[5];
-                    };
-                    union X11Event
+                        if (attached && changeProp != nullptr)
+                        {
+                            changeProp(dpy, childWin, wmState, kXaAtom, 32, kPropModeReplace,
+                                       reinterpret_cast<const unsigned char*>(&wmStateAbove), 1);
+                        }
+                        else if (!attached && deleteProp != nullptr)
+                        {
+                            deleteProp(dpy, childWin, wmState);
+                        }
+                    }
+                    else if (defaultScreen != nullptr && rootWindow != nullptr && sendEvent != nullptr)
                     {
-                        X11ClientMessageEvent xclient;
-                        long pad[24];
-                    };
+                        struct X11ClientMessageEvent
+                        {
+                            int type;
+                            unsigned long serial;
+                            int send_event;
+                            void* display;
+                            unsigned long window;
+                            unsigned long message_type;
+                            int format;
+                            long data[5];
+                        };
+                        union X11Event
+                        {
+                            X11ClientMessageEvent xclient;
+                            long pad[24];
+                        };
 
-                    X11Event ev{};
-                    ev.xclient.type = 33; // ClientMessage
-                    ev.xclient.send_event = 1;
-                    ev.xclient.display = dpy;
-                    ev.xclient.window = childWin;
-                    ev.xclient.message_type = wmState;
-                    ev.xclient.format = 32;
-                    ev.xclient.data[0] = alwaysOnTop ? 1L : 0L; // _NET_WM_STATE_ADD / _NET_WM_STATE_REMOVE
-                    ev.xclient.data[1] = static_cast<long>(wmStateAbove);
-                    ev.xclient.data[2] = 0L;
-                    ev.xclient.data[3] = 1L; // Normal application source indication
-                    ev.xclient.data[4] = 0L;
+                        X11Event ev{};
+                        ev.xclient.type = 33; // ClientMessage
+                        ev.xclient.send_event = 1;
+                        ev.xclient.display = dpy;
+                        ev.xclient.window = childWin;
+                        ev.xclient.message_type = wmState;
+                        ev.xclient.format = 32;
+                        ev.xclient.data[0] = attached ? 1L : 0L; // _NET_WM_STATE_ADD / _NET_WM_STATE_REMOVE
+                        ev.xclient.data[1] = static_cast<long>(wmStateAbove);
+                        ev.xclient.data[2] = 0L;
+                        ev.xclient.data[3] = 1L; // Normal application source indication
+                        ev.xclient.data[4] = 0L;
 
-                    const unsigned long root = rootWindow(dpy, defaultScreen(dpy));
-                    constexpr long kSubstructureMask = (1L << 19) | (1L << 20);
-                    sendEvent(dpy, root, 0, kSubstructureMask, &ev);
+                        const unsigned long root = rootWindow(dpy, defaultScreen(dpy));
+                        constexpr long kSubstructureMask = (1L << 19) | (1L << 20);
+                        sendEvent(dpy, root, 0, kSubstructureMask, &ev);
+                    }
                 }
             }
 
-            if (flushFn != nullptr)
+            if (syncFn != nullptr)
+                syncFn(dpy, 0);
+            else if (flushFn != nullptr)
                 flushFn(dpy);
             closeDisplay(dpy);
         }
@@ -276,7 +316,8 @@ void applyX11WindowHints(juce::ComponentPeer* peer,
 #else
     (void)peer;
     (void)parentWindowHandle;
-    (void)alwaysOnTop;
+    (void)attached;
+    (void)isMapped;
 #endif
 }
 
@@ -458,8 +499,11 @@ public:
         else
             centreWithSize(getWidth(), getHeight());
 
+        // Apply WM_TRANSIENT_FOR, _NET_WM_WINDOW_TYPE, and _NET_WM_STATE BEFORE XMapWindow
+        // (setVisible(true)) so tiling WMs like i3 float attached overlays at map time.
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_, false);
         setVisible(true);
-        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_, true);
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
         toFront(true);
@@ -500,7 +544,7 @@ public:
 #if !defined(__linux__)
         setAlwaysOnTop(attached_);
 #endif
-        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_);
+        applyX11WindowHints(getPeer(), attached_ ? parentWindowHandle_ : 0u, attached_, isVisible());
         if (attached_ && hostBounds_.valid())
             recenterOverHost();
 
