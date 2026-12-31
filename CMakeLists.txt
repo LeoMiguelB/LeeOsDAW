@@ -276,6 +276,7 @@ add_library(leeos_ui STATIC
     src/ui/SamplePickerOverlay.cpp
     src/ui/PathsManagerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
+    src/ui/HelpWindow.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
 )
