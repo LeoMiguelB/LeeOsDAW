@@ -28,7 +28,10 @@ implementation notes only for very small fixes). Labels: `fix`→`bug`,
 
 ## Constraints
 
-- Do not build locally unless explicitly required for the task.
+- Do not build locally or run tests locally unless explicitly required
+  for the task. Write the tests; CI runs them. "Explicitly required" means
+  the ticket or the user says so in so many words — a general "verify your
+  work" acceptance criterion does not count.
 - Design for testability from the start: pure logic/state/DSP behind
   deterministic, hardware-independent seams; keep a headless execution seam
   so everything is unit/integration/system-testable without audio, MIDI, or a
@@ -40,4 +43,6 @@ implementation notes only for very small fixes). Labels: `fix`→`bug`,
 - Use Mermaid diagrams (never ASCII art) in documentation, specs, and wiki.
 - Pair every implementation group with automated verification (unit,
   integration, headless soak, deterministic regression, sanitizers as
-  applicable) before treating work as complete.
+  applicable) before treating work as complete. Write the verification;
+  do not execute it locally unless the task explicitly requires a local
+  run — CI executes it.

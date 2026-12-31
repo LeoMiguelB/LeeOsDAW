@@ -9,6 +9,7 @@ context: |
   - Always use Mermaid diagrams (never ASCII art) for diagrams in documentation, specs, and wiki pages.
   - Model selection for agent work: use the highest-capability, highest-thinking model for any planning, brainstorming, exploration, design, or grilling task. For clear-cut implementation work that follows an already-settled spec, use the cheapest, lowest-thinking model that can do it reliably.
   - Ticket intake: when an agent picks up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply). This is the reference workflow, not an exhaustive script; add or skip steps only with a stated reason.
+  - Do not build locally or run tests locally unless the task explicitly requires it (in so many words; a general "verify your work" criterion does not count). Write the tests; CI runs them.
 
 rules:
   design:
@@ -22,5 +23,5 @@ operations:
   apply:
     guidance:
       - Never hard-couple core logic or DSP to concrete OS audio, MIDI, or GUI singletons when an injectable or headless seam keeps it unit- and system-testable.
-      - Run all applicable test and sanitizer suites before treating implementation work as complete.
+      - Write all applicable test and sanitizer suites before treating implementation work as complete. Do not build locally or run tests locally unless the task explicitly requires it (in so many words); CI runs them.
       - Update relevant pages in BOTH `docs/wiki/` and the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) before finishing any change that affects how a user operates the DAW.

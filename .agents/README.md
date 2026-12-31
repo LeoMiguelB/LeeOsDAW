@@ -4,14 +4,15 @@ This directory contains skills and configuration for the agent harness used in L
 
 ## Skills
 
-Skills are located in the `skills/` subdirectory and cover:
+Skills are located in the `skills/` subdirectory (auto-discovered by the harness) and cover:
 - Ticket creation (`create-ticket`)
+- Ticket pull & parallel fan-out (`pull-tickets`) — lists open GitHub issues, shows a multi-select form, and spawns one subagent per selected ticket
 - OpenSpec change management (`openspec-*`)
 - Grilling and design review (`grilling`, `grill-me`)
 
-## Constraint: Do Not Build Locally Unless Explicitly Required
+## Constraint: Do Not Build or Run Tests Locally Unless Explicitly Required
 
-**Guidance:** Do not build locally unless explicitly required for the task. GitHub issues carry the problem, expected behaviour, scope, and acceptance criteria (see `skills/create-ticket/references/ticket-format.md`); OpenSpec change artifacts hold the design and task detail. Very small fixes may include concrete implementation notes directly in the ticket, since a full OpenSpec change would be disproportionate.
+**Guidance:** Do not build locally or run tests locally unless explicitly required for the task. Write the tests; CI runs them. "Explicitly required" means the ticket or the user says so in so many words — a general "verify your work" acceptance criterion does not count. GitHub issues carry the problem, expected behaviour, scope, and acceptance criteria (see `skills/create-ticket/references/ticket-format.md`); OpenSpec change artifacts hold the design and task detail. Very small fixes may include concrete implementation notes directly in the ticket, since a full OpenSpec change would be disproportionate.
 
 This ensures:
 - Anyone reading a ticket understands the issue without hunting through OpenSpec artifacts
@@ -26,6 +27,7 @@ This ensures:
 ## Workflow
 
 1. **Create ticket** → `create-ticket` skill generates GitHub issue
-2. **Create OpenSpec change** → `openspec propose` creates planning artifacts
-3. **Develop** → Code against OpenSpec specs; keep impl details in change artifacts
-4. **Close** → Close issue, archive OpenSpec change if appropriate
+2. **Pick tickets** → `pull-tickets` lists open issues, opens a multi-select form, and spawns one subagent per selected ticket
+3. **Create OpenSpec change** → `openspec propose` creates planning artifacts
+4. **Develop** → Code against OpenSpec specs; keep impl details in change artifacts
+5. **Close** → Close issue, archive OpenSpec change if appropriate
