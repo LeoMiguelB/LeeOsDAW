@@ -1,6 +1,6 @@
 ---
 name: create-ticket
-description: Create GitHub issues for this project using changelog-style format. Tickets stay concise in the issue; full implementation details remain in separate specification artifacts.
+description: Create GitHub issues for this project using changelog-style format. Tickets stay concise in the issue; full implementation details remain in separate specification artifacts. Do not build locally unless explicitly required for the task - implementation details and code changes are kept in OpenSpec change artifacts and the GitHub issue body only.
 allowed-tools: Bash(gh:*)
 license: MIT
 compatibility: Requires GitHub CLI (gh).
