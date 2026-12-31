@@ -57,7 +57,27 @@ void AudioEngine::pushChannelPluginEvent(int channelIndex, const PluginEvent& ev
 void AudioEngine::processBlockWithInput(const float* inL, const float* inR, float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING
 {
     if (inL != nullptr && numSamples > 0)
-        recorder_.pushAudioInput(inL, inR, numSamples);
+    {
+        // Count-in pre-roll is never captured into a take: trim input samples
+        // before the pre-roll end tick. Clocks state here reflects blocks up
+        // to the previous processBlock (commands drain inside processBlock),
+        // so at most the single in-flight block at play-press latency can
+        // precede pre-roll entry.
+        int skipSamples = 0;
+        if (clock_.isInCountIn())
+        {
+            const double tps = clock_.ticksPerSample();
+            if (tps > 0.0)
+            {
+                const double samplesToEnd = (clock_.countInEndTick() - clock_.totalTicks()) / tps;
+                skipSamples = std::clamp<int>(
+                    static_cast<int>(std::ceil(samplesToEnd - 1e-7)), 0, numSamples);
+            }
+        }
+        if (skipSamples < numSamples)
+            recorder_.pushAudioInput(inL + skipSamples, inR != nullptr ? inR + skipSamples : nullptr,
+                                     numSamples - skipSamples);
+    }
     processBlock(outL, outR, numSamples);
 }
 
@@ -272,9 +292,9 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         }
         case AudioCommandType::SetTransportPlaying:
         {
-            clock_.setPlaying(cmd.boolValue1);
-            if (!cmd.boolValue1)
-                voicePool_.allNotesOff();
+            // Reset (stop-rewind / restart) happens before setPlaying so a
+            // count-in armed on the clock shifts origin from tick 0 rather
+            // than being cleared by the reset that follows it.
             if (cmd.boolValue2)
             {
                 clock_.reset();
@@ -287,6 +307,19 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                     }
                 }
             }
+            if (cmd.boolValue2 && cmd.boolValue1)
+            {
+                // Restart-from-zero while already playing: force a fresh
+                // stopped->playing transition so count-in re-arms at tick 0.
+                clock_.setPlaying(false);
+                clock_.setPlaying(true);
+            }
+            else
+            {
+                clock_.setPlaying(cmd.boolValue1);
+            }
+            if (!cmd.boolValue1)
+                voicePool_.allNotesOff();
             break;
         }
         case AudioCommandType::SetPlayheadTick:
@@ -311,6 +344,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
             telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
             telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+            telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
             break;
         }
         case AudioCommandType::SetBpm:
@@ -348,6 +382,11 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             metronomeEnabled_ = cmd.boolValue1;
             break;
         }
+        case AudioCommandType::SetCountInBars:
+        {
+            clock_.setCountInBars(cmd.intValue);
+            break;
+        }
         }
     }
 
@@ -372,6 +411,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
         telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
         telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+        telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
         const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
             ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
             : -1.0f;
@@ -414,6 +454,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                             const double absTick = loopOrigin + static_cast<double>(ev.tick);
                             if (absTick < startTotal - 1e-9 || absTick >= endTotal - 1e-9)
                                 continue;
+                            if (absTick < clock_.countInEndTick() - 1e-9)
+                                continue; // count-in pre-roll: pattern/song events start at countInEndTick
                             if (ev.channelIndex < 0 || ev.channelIndex >= numActiveChannels_)
                                 continue;
 
@@ -465,6 +507,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                 {
                     if (songTickNow < lane.startTick || songTickNow > lane.endTick)
                         continue;
+                    if (endTotal <= clock_.countInEndTick() + 1e-9)
+                        continue; // automation frozen during count-in pre-roll
                     const float norm = lane.evaluateAt(songTickNow);
                     if (lane.targetKind == AutomationTargetKind::MixerGainDb)
                     {
@@ -499,7 +543,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                     for (int64_t loopIdx = firstLoop; loopIdx <= lastLoop; ++loopIdx)
                     {
                         const double loopOrigin = static_cast<double>(loopIdx) * songTicks;
-                        const double absClipStart = loopOrigin + static_cast<double>(ac.startTick);
+                        const double absClipStart = std::max(loopOrigin + static_cast<double>(ac.startTick),
+                                                             clock_.countInEndTick());
                         const double absClipEnd = loopOrigin + static_cast<double>(ac.endTick);
                         if (endTotal <= absClipStart + 1e-9 || startTotal >= absClipEnd - 1e-9)
                             continue;
@@ -604,6 +649,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                             const double absTick = loopOrigin + static_cast<double>(ev.tick);
                             if (absTick < startTotal - 1e-9 || absTick >= endTotal - 1e-9)
                                 continue;
+                            if (absTick < clock_.countInEndTick() - 1e-9)
+                                continue; // count-in pre-roll: pattern/song events start at countInEndTick
                             if (ev.channelIndex < 0 || ev.channelIndex >= numActiveChannels_)
                                 continue;
 
@@ -664,6 +711,10 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                     continue;
 
                 const int sampOff = std::clamp(me.sampleOffset, 0, chunkSamples - 1);
+                if (clock_.ticksPerSample() > 0.0
+                    && clock_.lastBlockStartTotalTicks() + sampOff * clock_.ticksPerSample()
+                        < clock_.countInEndTick() - 1e-9)
+                    continue; // live note during count-in pre-roll: not triggered, not recorded
                 if (st.instrumentPlugin != nullptr)
                 {
                     PluginEvent pe;
@@ -761,6 +812,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     telemetry_.currentBar.store(clock_.currentBar(), std::memory_order_relaxed);
     telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
     telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
+    telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
     const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
         ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
         : -1.0f;

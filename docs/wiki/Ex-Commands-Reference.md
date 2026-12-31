@@ -727,7 +727,18 @@ Toggles the RT-safe synthesized metronome click (accented downbeat + regular bea
 ```text
 :countin <0..8>
 ```
-Sets the number of count-in bars before playback/recording (0 disables).
+Sets the number of count-in bars before playback/recording (0 disables). With
+the metronome enabled (`:metronome on`), pressing play or record first plays
+that many bars of metronome clicks — one click per beat, accented on the
+downbeat — while the transport clock runs through the pre-roll. Pattern/song
+playback (and any recording capture, audio or MIDI) starts only when the
+count-in ends, in sync at the transport start position. With the metronome
+off, count-in is disabled and playback starts immediately.
+
+Cancelling: pause or `:metronome off` during count-in jumps to the start
+position and the pattern plays immediately (resume does not re-run the
+pre-roll); stop/seek discard the pre-roll; changing `:countin` mid-count-in
+restarts the pre-roll at the new length from the same start position.
 
 **Examples:**
 ```text

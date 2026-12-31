@@ -27,6 +27,7 @@ public:
     const std::string& displayedGrabStatus() const noexcept { return grabStatus_; }
     const std::string& displayedPlayQwertyStatus() const noexcept { return playQwertyStatus_; }
     int displayedSpeedMultiplier() const noexcept { return speedMultiplier_; }
+    int displayedCountInBarsRemaining() const noexcept { return countInBarsRemaining_; }
 
 private:
     InputMode mode_ = InputMode::Normal;
@@ -42,6 +43,7 @@ private:
     std::string message_;
     bool isError_ = false;
     int speedMultiplier_ = 1;
+    int countInBarsRemaining_ = 0;
     DeviceStatus deviceStatus_{};
 };
 

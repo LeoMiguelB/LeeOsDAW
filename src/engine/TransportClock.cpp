@@ -26,10 +26,91 @@ double TransportClock::bpm() const noexcept
 
 void TransportClock::setPlaying(bool playing) noexcept
 {
-    if (playing && !playing_ && totalTicks_ == 0.0)
-        lastFiredStepTotalIndex_ = -1;
+    if (playing)
+    {
+        if (!playing_)
+        {
+            if (totalTicks_ == 0.0)
+                lastFiredStepTotalIndex_ = -1;
+            playing_ = true;
+            if (countInBars_ > 0 && !isInCountIn() && !resumeSkipsCountIn_)
+                beginCountIn();
+            resumeSkipsCountIn_ = false;
+        }
+        return;
+    }
 
-    playing_ = playing;
+    // Pause/stop cancels any running count-in by jumping to the transport
+    // start position: resume starts the pattern immediately, and a later
+    // stop-rewind (reset) discards position anyway. No stuck pre-roll.
+    if (isInCountIn())
+        resumeSkipsCountIn_ = true;
+    if (countInActive_)
+        cancelCountIn(true);
+    playing_ = false;
+}
+
+void TransportClock::setCountInBars(int bars) noexcept
+{
+    const int clamped = std::clamp(bars, 0, 8);
+    resumeSkipsCountIn_ = false;
+    if (isInCountIn())
+    {
+        if (clamped == countInBars_)
+            return;
+        // Cancel the running pre-roll (jumping to its start position), then
+        // re-arm from there at the new length when still playing.
+        cancelCountIn(true);
+        countInBars_ = clamped;
+        if (clamped > 0 && playing_)
+            beginCountIn();
+        return;
+    }
+    countInBars_ = clamped;
+}
+
+bool TransportClock::isInCountIn() const noexcept
+{
+    return countInActive_ && totalTicks_ < countInEndTick_ - 1e-9;
+}
+
+int TransportClock::countInBarsRemaining() const noexcept
+{
+    if (!isInCountIn())
+        return 0;
+    const double remainingTicks = countInEndTick_ - totalTicks_;
+    return static_cast<int>(std::ceil(remainingTicks / static_cast<double>(kTicksPerBar) - 1e-9));
+}
+
+void TransportClock::beginCountIn() noexcept
+{
+    countInEndTick_ = totalTicks_;
+    const double shiftTicks = static_cast<double>(countInBars_) * static_cast<double>(kTicksPerBar);
+    totalTicks_ -= shiftTicks;
+    segmentStartTicks_ -= shiftTicks;
+    lastBlockStartTotalTicks_ -= shiftTicks;
+    lastBlockEndTotalTicks_ -= shiftTicks;
+    lastFiredStepTotalIndex_ -= static_cast<int64_t>(countInBars_) * 16;
+    countInActive_ = true;
+}
+
+void TransportClock::cancelCountIn(bool jumpToEnd) noexcept
+{
+    if (jumpToEnd && countInActive_)
+    {
+        const double delta = countInEndTick_ - totalTicks_;
+        if (delta > 0.0)
+        {
+            totalTicks_ += delta;
+            segmentStartTicks_ += delta;
+            lastBlockStartTotalTicks_ += delta;
+            lastBlockEndTotalTicks_ += delta;
+            lastFiredStepTotalIndex_ =
+                static_cast<int64_t>(std::ceil((totalTicks_ - 1e-9) / kTicksPerSixteenth)) - 1;
+        }
+    }
+    countInActive_ = false;
+    countInEndTick_ = -1e18;
 }
 
 bool TransportClock::isPlaying() const noexcept
@@ -57,10 +138,18 @@ void TransportClock::reset() noexcept
     segmentStartTicks_ = 0.0;
     activeBpm_ = bpm_.load(std::memory_order_relaxed);
     lastFiredStepTotalIndex_ = -1;
+    countInActive_ = false;
+    resumeSkipsCountIn_ = false;
+    countInEndTick_ = -1e18;
 }
 
 void TransportClock::seekToTick(int64_t tick) noexcept
 {
+    // Seeking cancels any running count-in; a subsequent play transition
+    // starts a fresh pre-roll from the seek target.
+    countInActive_ = false;
+    resumeSkipsCountIn_ = false;
+    countInEndTick_ = -1e18;
     const double clampedTick = static_cast<double>(std::max<int64_t>(0, tick));
     totalTicks_ = clampedTick;
     lastBlockStartTotalTicks_ = clampedTick;
@@ -111,7 +200,10 @@ int TransportClock::advanceBlock(int numSamples, StepCrossingEvent* outEvents, i
 
         if (outEvents != nullptr && eventCount < maxEvents)
         {
-            const int wrappedStep = static_cast<int>(nextStepTotalIdx % static_cast<int64_t>(patternSteps_));
+            const int64_t steps = static_cast<int64_t>(patternSteps_);
+            int wrappedStep = static_cast<int>(nextStepTotalIdx % steps);
+            if (wrappedStep < 0)
+                wrappedStep += static_cast<int>(steps);
             outEvents[eventCount] = StepCrossingEvent{wrappedStep, offset};
             ++eventCount;
         }
@@ -143,7 +235,11 @@ double TransportClock::currentTick() const noexcept
     if (patternLengthTicks <= 0.0)
         return 0.0;
 
-    return std::fmod(totalTicks_, patternLengthTicks);
+    const double shown = (countInActive_ && totalTicks_ < countInEndTick_) ? countInEndTick_ : totalTicks_;
+    double wrapped = std::fmod(shown, patternLengthTicks);
+    if (wrapped < 0.0)
+        wrapped += patternLengthTicks;
+    return wrapped;
 }
 
 int TransportClock::currentStep() const noexcept
@@ -154,12 +250,15 @@ int TransportClock::currentStep() const noexcept
 
 int TransportClock::currentBar() const noexcept
 {
-    return static_cast<int>((totalTicks_ + 1e-9) / (kPpqn * 4.0)) + 1;
+    const double shown = (countInActive_ && totalTicks_ < countInEndTick_) ? countInEndTick_ : totalTicks_;
+    return std::max(1, static_cast<int>((shown + 1e-9) / (kPpqn * 4.0)) + 1);
 }
 
 int TransportClock::currentBeat() const noexcept
 {
-    return (static_cast<int>((totalTicks_ + 1e-9) / kPpqn) % 4) + 1;
+    const double shown = (countInActive_ && totalTicks_ < countInEndTick_) ? countInEndTick_ : totalTicks_;
+    const int beat = static_cast<int>(std::floor((shown + 1e-9) / kPpqn)) % 4;
+    return (beat < 0 ? beat + 4 : beat) + 1;
 }
 
 } // namespace leeos

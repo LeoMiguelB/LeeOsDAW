@@ -65,7 +65,9 @@ enum class AudioCommandType : uint8_t
     SetArmedChannel,
     TriggerLiveNote,
     AllNotesOff,
-    SetMetronomeEnabled
+    SetMetronomeEnabled,
+    // Effective count-in bars in intValue (metronome off forwards 0).
+    SetCountInBars
 };
 
 struct AudioCommand

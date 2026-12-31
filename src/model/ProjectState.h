@@ -205,6 +205,10 @@ public:
     bool metronomeEnabled() const noexcept { return metronomeEnabled_; }
     void setMetronomeEnabled(bool enabled) noexcept { metronomeEnabled_ = enabled; }
     int metronomeCountInBars() const noexcept { return metronomeCountInBars_; }
+    int countInBarsRemaining() const noexcept
+    {
+        return engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed);
+    }
     void setMetronomeCountInBars(int bars) noexcept { metronomeCountInBars_ = bars; }
 
     struct SamplePickerRequest

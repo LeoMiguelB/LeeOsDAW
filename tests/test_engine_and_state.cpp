@@ -1365,3 +1365,25 @@ TEST_CASE("AudioEngine metronome clicks land on beats only when enabled and play
 }
 
 
+
+TEST_CASE("ProjectState count-in commands forward effective bars to the engine", "[engine][countin]")
+{
+    constexpr int kBlock = 512;
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, kBlock);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+    state.applyCommand(leeos::cmd::SetMetronomeCountIn{2});
+    state.applyCommand(leeos::cmd::TogglePlay{});
+
+    std::vector<float> outL(kBlock, 0.0f), outR(kBlock, 0.0f);
+    engine.processBlock(outL.data(), outR.data(), kBlock);
+    REQUIRE(engine.telemetry().countInBarsRemaining.load() == 2);
+
+    // Metronome off forwards effective 0 and cancels the running pre-roll.
+    state.applyCommand(leeos::cmd::SetMetronomeEnabled{false});
+    engine.processBlock(outL.data(), outR.data(), kBlock);
+    REQUIRE(engine.telemetry().countInBarsRemaining.load() == 0);
+}

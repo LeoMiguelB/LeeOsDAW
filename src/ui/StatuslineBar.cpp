@@ -28,6 +28,7 @@ void StatuslineBar::updateViewState(const ModalInputRouter& router,
     commandBuffer_ = router.commandBuffer();
     fuzzyQuery_ = router.fuzzyQuery();
     speedMultiplier_ = router.speedMultiplier();
+    countInBarsRemaining_ = state.countInBarsRemaining();
     deviceStatus_ = deviceStatus;
 
     if (!state.lastError().empty())
@@ -99,6 +100,18 @@ void StatuslineBar::paint(juce::Graphics& g)
         g.drawText("SPD " + std::to_string(speedMultiplier_) + "x", spdRect, juce::Justification::centred);
         g.setFont(juce::FontOptions(12.0f));
         x = spdRect.getRight() + 8;
+    }
+
+    if (countInBarsRemaining_ > 0)
+    {
+        const juce::Rectangle<int> ciRect(x, 4, 104, getHeight() - 8);
+        g.setColour(theme::kModeVisual.withAlpha(0.28f));
+        g.fillRoundedRectangle(ciRect.toFloat(), 3.0f);
+        g.setColour(theme::kModeVisual);
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("COUNT-IN " + std::to_string(countInBarsRemaining_), ciRect, juce::Justification::centred);
+        g.setFont(juce::FontOptions(12.0f));
+        x = ciRect.getRight() + 8;
     }
 
     if (mode_ == InputMode::CommandBar)
