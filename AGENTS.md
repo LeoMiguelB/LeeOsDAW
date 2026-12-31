@@ -1,0 +1,43 @@
+# LeeOsDAW — Agent Rules
+
+Canonical detail lives in `.agents/README.md` (skills & constraints),
+`openspec/config.yaml` (OpenSpec context/rules), and
+`.agents/skills/create-ticket/references/ticket-format.md` (ticket format).
+This file is the short root summary most harnesses load first; when it
+conflicts with those, they win.
+
+## Model selection
+
+- Planning, brainstorming, exploration, design, grilling: use the
+  highest-capability, highest-thinking model available.
+- Clear-cut implementation following an already-settled spec: use the
+  cheapest, lowest-thinking model that can do it reliably.
+
+## Ticket intake
+
+When picking up a ticket, always start with the OpenSpec process:
+**explore → propose → implement (apply)**, then reference the change from the
+issue. This is the reference workflow, not an exhaustive script — add or skip
+steps only with a stated reason.
+
+New tickets follow the structured format in
+`.agents/skills/create-ticket/references/ticket-format.md`
+(Problem / Expected / Scope / Out of scope / Acceptance criteria / Evidence;
+implementation notes only for very small fixes). Labels: `fix`→`bug`,
+`feat`→`enhancement`, docs `chore`→`documentation`.
+
+## Constraints
+
+- Do not build locally unless explicitly required for the task.
+- Design for testability from the start: pure logic/state/DSP behind
+  deterministic, hardware-independent seams; keep a headless execution seam
+  so everything is unit/integration/system-testable without audio, MIDI, or a
+  display server. No heap allocation or locks on the real-time audio thread.
+- Whenever user-facing behaviour, keybindings, Ex-commands, or workflows
+  change, update BOTH `docs/wiki/` and the task-based docs
+  (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`), plus `README.md`
+  links. Never update only one.
+- Use Mermaid diagrams (never ASCII art) in documentation, specs, and wiki.
+- Pair every implementation group with automated verification (unit,
+  integration, headless soak, deterministic regression, sanitizers as
+  applicable) before treating work as complete.

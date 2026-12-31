@@ -12,37 +12,58 @@ metadata:
 
 # Create Ticket Skill
 
-This skill creates GitHub issues for the LeeOsDAW project using a concise changelog-style format. Each ticket references its corresponding OpenSpec change, keeping implementation details in the OpenSpec artifacts and only the summary/scope in the GitHub issue.
+This skill creates GitHub issues for the LeeOsDAW project in the structured format defined in `references/ticket-format.md`. The issue itself must explain the problem, expected behaviour, scope, and acceptance criteria; design detail lives in the corresponding OpenSpec change. Very small fixes may include implementation notes directly in the ticket.
 
 ## How It Works
 
 ### Ticket Format (GitHub Issue Body)
 
+Full template and rules: `references/ticket-format.md`. In short:
+
 ```markdown
-# <Title>
+# <Imperative title naming the user-visible symptom or outcome>
 
-**Type:** `<fix>` / `<feat>` / `<perf>` / `<refactor>` / `<ui>` / `<chore>`  
-**Area:** `<brief scope>`  
-**Summary:** `<concise description of the issue/change>`
-
-**OpenSpec Change:** `openspec/changes/<change-name>`  
+**Type:** `fix` / `feat` / `perf` / `refactor` / `ui` / `chore`
+**Area:** `<brief scope>`
 **Status:** `ready for implementation` / `in-progress` / `under-review` / `blocked`
+
+## Problem
+<What happens today; repro steps for bugs; evidence links>
+
+## Expected behaviour
+<What should happen instead>
+
+## Scope / ## Out of scope
+<In-scope bullets; explicit non-goals>
+
+## Acceptance criteria
+- [ ] <Testable conditions, including the proving test>
+
+## Implementation notes   (optional — tiny fixes only)
+
+## Evidence
+- `<path>:<line>` — <what it shows>
+
 ```
 
-### What Goes in GitHub Issue (Concise)
-- Type/area classification
-- Short summary (the "what")
-- Status tracking
-- *Implementation details are kept in OpenSpec change artifacts, not the GitHub issue*
+### What Goes in GitHub Issue
+- Type/area/status classification (labels: `fix`→`bug`, `feat`→`enhancement`, docs `chore`→`documentation`)
+- Problem (with repro/evidence), Expected behaviour, Scope / Out of scope, Acceptance criteria checklist
+- Implementation notes only for very small, clear-cut fixes; otherwise design detail stays in the OpenSpec change
+- *A one-line summary alone is not a ticket*
+
+### Agent workflow rules
+- **Ticket intake:** when picking up a ticket, always start with OpenSpec — explore → propose → implement (apply) — and link the change back into the issue. Reference workflow, not an exhaustive script; deviate only with a stated reason.
+- **Model selection:** highest-capability/highest-thinking model for planning, brainstorming, exploration, design, and grilling; cheapest/lowest-thinking model for clear-cut implementation following a settled spec. (Also in `.agents/README.md` and `openspec/config.yaml`.)
 
 ### Workflow (UPDATED - STRICT RULE WITH GITHUB PUSH)
 
 **Whenever you reference a bug, feature, or code change, you MUST also create a ticket:**
 
 **Option A: Create ticket first (only supported workflow)**
-1. **Create GitHub issue** → Run: `gh issue create --title "<Title>" --body "< formatted body >" --label "<type>" --label "<area>"`
-2. **Create OpenSpec change later** → When actually working on the ticket, run `openspec propose` to create `openspec/changes/<change-name>/` with proposal.md, design.md, etc.
-3. **Link issue to OpenSpec** → After OpenSpec change is created, add `**OpenSpec Change:** openspec/changes/<change-name>` to the issue body
+1. **Create GitHub issue** → Run: `gh issue create --title "<Title>" --body-file <file> --label bug|enhancement|documentation` (map Type → real GitHub label; see `references/ticket-format.md`)
+2. **Create OpenSpec change when picked up** → Always start with explore, then propose: `openspec-explore`, then `openspec-propose` to create `openspec/changes/<change-name>/` with proposal.md, design.md, etc., then implement
+3. **Link issue to OpenSpec** → After OpenSpec change is created, reference `openspec/changes/<change-name>` in an issue comment (no dedicated field in the issue body)
 4. **Develop** → Code against OpenSpec specs; keep impl details in the change artifacts
 5. **Update OpenSpec** → As you implement, update design.md, add tasks, etc.
 6. **Close** → When done, close the GitHub issue; OpenSpec change can be archived
@@ -90,12 +111,59 @@ Tickets move through the following columns on the GitHub Projects board:
 
 ## Usage
 
-When creating a ticket, provide:
+### Step 1: Grilling Phase (Required - Before Ticket Creation)
+
+**The grilling skill MUST be invoked before creating any ticket** to ensure shared understanding of the requirement. This step clarifies:
+
+1. **What aspect of performance to track** - CPU Usage, Latency, DSP Operations, Plugin Performance, Frame Rate/UI Performance, Transport/Playback, or Other
+2. **Tracking granularity level** - High-level, Per-track, Per-plugin, or Per-buffer
+3. **Data display/export method** - Real-time dashboard, Post-session report, Export to file, or Integration with DAW meters
+
+The grill session produces a summarized understanding that directly feeds into the ticket creation. Each answer is mapped to the ticket fields below.
+
+**To run grilling:** Invoke the `grill` skill with the performance tracking questions.
+
+### Step 2: Ticket Creation Phase
+
+After the grilling phase produces clarified requirements, create the GitHub issue with these parameters:
 
 1. **Type** - From quick reference: `fix`, `feat`, `perf`, `refactor`, `ui`, `chore`
+   - Map from grill: The aspect selected determines the type (e.g., "Latency" → `perf`)
 2. **Area** - Brief scope category: `plugins`, `transport`, `mixer`, `piano-roll`, `ui`, `audio-engine`, etc.
+   - Map from grill: Based on the component being tracked
 3. **Summary** - Concise description (max ~100 chars, changelog-style)
-4. **OpenSpec Change** - Omitted at ticket creation; added after OpenSpec change is created
+   - Map from grill: Synthesis of all three answers into a concise summary
+4. **OpenSpec link** - Not a body field; reference the change in an issue comment once it exists
+
+### Example Workflow
+
+```bash
+# 1. Start grilling phase (invoked via skill)
+#    Q1: What aspect? → Latency
+#    Q2: Granularity? → High-level
+#    Q3: Display/export? → Export to file
+
+# 2. Create ticket with clarified details
+gh issue create \
+  --title "Performance tracking system - latency monitoring" \
+  --body "# Performance tracking system - latency monitoring
+
+**Type:** perf  
+**Area:** audio-engine  
+**Summary:** Implement latency performance tracking metrics with high-level summaries and export to file  
+
+**Status:** ready for implementation
+```
+
+### Ticket Reference
+
+The created ticket ID (e.g., #10) should be referenced in any subsequent code changes, PRs, or OpenSpec proposals. The grill summary details are kept in the OpenSpec change artifacts, not the GitHub issue body.
+
+### Verification
+
+- Any subagent referencing a bug/feature MUST see an associated ticket
+- The grill answers should be documented in the OpenSpec change when created
+- Ticket references are checked during PR validation
 
 ### Example: Ticket Creation (via gh)
 

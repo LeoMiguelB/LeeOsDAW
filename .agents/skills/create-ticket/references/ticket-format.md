@@ -1,85 +1,137 @@
 # Ticket / GitHub Issue Format
 
-## Changelog-Style Entry
+Every GitHub issue uses the structured format below. The goal: anyone can
+understand the problem, expected behaviour, scope, and what "done" means from
+the issue alone — without hunting through OpenSpec artifacts. Design detail
+(decisions, alternatives, task breakdown) still lives in the OpenSpec change.
 
-Every GitHub issue for this project follows this compact format:
+## Template
 
 ```markdown
-# <Title>
+# <Imperative title naming the user-visible symptom or outcome>
 
-**Type:** `<fix>` / `<feat>` / `<perf>` / `<refactor>` / `<ui>` / `<chore>`  
-**Area:** `<brief scope>`  
-**Summary:** `<concise description of the issue or change>`
-
-**OpenSpec Change:** `openspec/changes/<change-name>`  
+**Type:** `fix` / `feat` / `perf` / `refactor` / `ui` / `chore`
+**Area:** `<brief scope>`
 **Status:** `ready for implementation` / `in-progress` / `under-review` / `blocked`
+
+## Problem
+
+<What the user sees today. For bugs: exact repro steps. For features: the
+workflow gap that motivates the work. Link evidence — commits, files, logs.>
+
+## Expected behaviour
+
+<What should happen instead.>
+
+## Scope
+
+- <In scope, one bullet per item>
+- ...
+
+## Out of scope
+
+- <Explicit non-goals, so nobody gold-plates or duplicates a sibling ticket>
+
+## Acceptance criteria
+
+- [ ] <Testable condition, e.g. "engine test renders blocks with metronome
+      on and asserts non-zero samples at beat offsets, silence when off">
+- [ ] <Docs updated (BOTH docs/wiki/ and task-based docs) if user-facing>
+
+## Implementation notes
+
+<Optional. Include for very small, clear-cut fixes where a full OpenSpec
+change would be disproportionate: concrete extension points, files, and
+approach. Omit otherwise — that detail belongs in the OpenSpec change.>
+
+## Evidence
+
+- `<path>:<line>` — <what it shows>
+- Related: #<issue>, commit <sha>
 ```
+
+## Rules
+
+- **Problem and Expected are mandatory.** A one-line summary alone is not a
+  ticket — that is how problems ended up documented nowhere (see the
+  metronome issue: state toggled, audio never wired, empty OpenSpec stub).
+- **Acceptance criteria are checklists, not prose.** Each item must be
+  verifiable by a test, a manual repro, or a doc diff.
+- **Scope / Out of scope** prevent silent scope creep and duplicate tickets.
+  Split follow-ups into their own tickets and link them.
+- **Evidence** = `file:line` references, repro steps, commits, or logs that
+  prove the problem is real. No evidence, no ticket.
+- **Implementation notes (optional):** encouraged for very small fixes;
+  otherwise keep design in the OpenSpec change and link it here.
+- **Labels:** use real GitHub labels — `bug` for `fix`, `enhancement` for
+  `feat`, `documentation` for docs chores. The Type values (`fix`, `feat`, …)
+  are classification inside the body, not GitHub labels (none exist).
 
 ## Type Quick Reference
 
-| Type | Meaning |
-|------|---------|
-| `fix` | Bug fix |
-| `feat` | New feature |
-| `perf` | Performance improvement |
-| `refactor` | Code restructuring, no user-visible change |
-| `ui` | User interface change |
-| `chore` | Maintenance, cleanup, infrastructure |
+| Type       | Meaning                                            |
+|------------|----------------------------------------------------|
+| `fix`      | Bug fix                                            |
+| `feat`     | New feature                                        |
+| `perf`     | Performance improvement                            |
+| `refactor` | Code restructuring, no user-visible change         |
+| `ui`       | User interface change                              |
+| `chore`    | Maintenance, cleanup, infrastructure, ticket hygiene |
+
+GitHub label mapping: `fix` → `bug`, `feat` → `enhancement`, `chore` (docs) → `documentation`.
 
 ## Area Quick Reference
 
-Brief scope categories (keep it short, e.g., `plugins`, `transport`, `mixer`, `piano-roll`, `ui`, `audio-engine`):
+Brief scope categories (keep it short, e.g. `plugins`, `transport`, `mixer`, `piano-roll`, `ui`, `audio-engine`):
 
-- `plugins` - Plugin editor behavior, hosting, detach/attach
-- `transport` - Playback/recording controls, metronome, BPM, time signature
-- `mixer` - Mixer strip, solo/mute, routing
-- `piano-roll` - Piano roll editor, notes, automation
-- `ui` - General user interface, window management
-- `audio-engine` - DSP, processing, routing
-- `playlist` - Playlist editing, drag-drop, stretch
-- `hosting` - Plugin sandboxing, out-of-process hosting
+- `plugins` — Plugin editor behavior, hosting, detach/attach
+- `transport` — Playback/recording controls, metronome, BPM, time signature
+- `mixer` — Mixer strip, solo/mute, routing
+- `piano-roll` — Piano roll editor, notes, automation
+- `ui` — General user interface, window management
+- `audio-engine` — DSP, processing, routing
+- `playlist` — Playlist editing, drag-drop, stretch
+- `hosting` — Plugin sandboxing, out-of-process hosting
 
 ## Status Quick Reference
 
-| Status | Meaning |
-|--------|---------|
-| `ready for implementation` | Ticket is defined, ready for development |
-| `in-progress` | Work has started |
-| `under-review` | PR submitted, awaiting review |
-| `blocked` | Waiting on external factor (design decision, dependency, etc.) |
-| `done` | Implemented and verified |
+| Status                    | Meaning                                       |
+|---------------------------|-----------------------------------------------|
+| `ready for implementation` | Ticket is defined, ready for development     |
+| `in-progress`             | Work has started                              |
+| `under-review`            | PR submitted, awaiting review                 |
+| `blocked`                 | Waiting on external factor (design decision, dependency, etc.) |
+| `done`                    | Implemented and verified                      |
 
-## OpenSpec Linking
+## Ticket intake (agent workflow)
 
-Every ticket **must** include an OpenSpec Change reference:
-
-```
-**OpenSpec Change:** openspec/changes/<change-name>
-```
-
-This links the GitHub issue to the corresponding OpenSpec change artifact, which contains:
-- `proposal.md` - Why this change is needed, full rationale
-- `design.md` - Design decisions, capabilities, impact analysis
-- `.openspec.yaml` - Metadata (created date, schema)
-- Tasks and verification plans
-
-The GitHub issue contains only the concise summary; all implementation details, DSP considerations, UI specs, and test criteria remain in the OpenSpec change files.
+When an agent picks up a ticket, always start with the OpenSpec process:
+**explore → propose → implement (apply)**, then link the change back into the
+issue. This is the reference workflow, not an exhaustive script — add or skip
+steps only with a stated reason. Model selection: highest-capability /
+highest-thinking model for planning, brainstorming, exploration, design, and
+grilling; cheapest / lowest-thinking model for clear-cut implementation that
+follows a settled spec. (Mirrored in `.agents/README.md` and
+`openspec/config.yaml` `context`.)
 
 ## Creating a New Ticket
 
-When creating a ticket, provide:
+```bash
+gh issue create \
+  --title "<Imperative title>" \
+  --body-file <file-in-template-format> \
+  --label bug   # fix → bug; feat → enhancement; docs chore → documentation
+```
 
-1. **Type** - From the quick reference above
-2. **Area** - Brief scope category
-3. **Summary** - Concise description (max ~100 chars, changelog-style)
-4. **OpenSpec Change** - Name of existing change, or "new" if creating a new one
-
-### Example: New Ticket Creation
+Example (combined with the grilling phase, which settles Problem / Expected /
+Scope / Acceptance before filing):
 
 ```bash
 create ticket:
   type: fix
   area: plugins
-  summary: Detach button does nothing instead of popping plugin editor into native OS window
-  openspec-change: plugin-editor-native-os-detach
+  summary: Keyboard input doesn't register after closing plugin editor and toggling play mode
+  # → expanded into Problem (repro), Expected, Scope, Acceptance criteria,
+  #   Evidence (file:line), with implementation notes only if the fix is tiny
+  openspec-change: keyboard-focus-after-plugin-close  # if already created
 ```

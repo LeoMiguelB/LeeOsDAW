@@ -11,13 +11,17 @@ Skills are located in the `skills/` subdirectory and cover:
 
 ## Constraint: Do Not Build Locally Unless Explicitly Required
 
-**Guidance:** Do not build locally unless explicitly required for the task. Implementation details and code changes are kept in OpenSpec change artifacts and the GitHub issue body only. The GitHub issue should remain concise, focusing on the problem/summary, while full implementation details reside in the OpenSpec change artifacts (proposal.md, design.md, tasks.md, etc.).
+**Guidance:** Do not build locally unless explicitly required for the task. GitHub issues carry the problem, expected behaviour, scope, and acceptance criteria (see `skills/create-ticket/references/ticket-format.md`); OpenSpec change artifacts hold the design and task detail. Very small fixes may include concrete implementation notes directly in the ticket, since a full OpenSpec change would be disproportionate.
 
 This ensures:
-- GitHub issues stay concise and changelog-style
-- Implementation details are not duplicated in ticket bodies
-- OpenSpec change artifacts serve as the single source of truth for design and tasks
-- Development can proceed against OpenSpec specs without polluting issue tracking
+- Anyone reading a ticket understands the issue without hunting through OpenSpec artifacts
+- OpenSpec change artifacts remain the single source of truth for design and tasks
+- Development proceeds against OpenSpec specs without polluting issue tracking
+
+## Agent Rules
+
+- **Model selection:** Use the highest-capability, highest-thinking model for any planning, brainstorming, exploration, design, or grilling task. For clear-cut implementation work that follows an already-settled spec, use the cheapest, lowest-thinking model that can do it reliably.
+- **Ticket intake:** When picking up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply). This is the reference workflow, not an exhaustive script; add or skip steps only with a stated reason. The same rule lives in `openspec/config.yaml` `context`, so every OpenSpec artifact inherits it.
 
 ## Workflow
 
