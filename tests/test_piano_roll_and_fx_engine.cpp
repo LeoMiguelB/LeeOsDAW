@@ -311,7 +311,7 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
         return peak;
     };
 
-    auto setup = [](AudioEngine& engine, std::shared_ptr<CompiledAudioPlan>& planOut,
+    auto setup = [](AudioEngine& engine, std::unique_ptr<CompiledAudioPlan>& planOut,
                     std::shared_ptr<const CompiledNoteSchedule>& schedOut,
                     std::shared_ptr<SampleData>& sampleOut, int countInBars) {
         std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
@@ -324,7 +324,7 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
         for (int i = 1; i < kNumMixerNodes; ++i)
             edges.push_back(MixerEdgeSpec{i, kMasterNodeId});
         auto compiled = MixerDag::compile(nodes, edges, 4096, 48000.0);
-        planOut = compiled.plan;
+        planOut = std::move(compiled.plan);
 
         sampleOut = makeSineSample(48000.0, 200.0, 48000);
         std::vector<PianoRollClip> clips(1);
@@ -355,7 +355,7 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
     {
         AudioEngine engine;
         engine.prepareToPlay(48000.0, kBlock);
-        std::shared_ptr<CompiledAudioPlan> plan;
+        std::unique_ptr<CompiledAudioPlan> plan;
         std::shared_ptr<const CompiledNoteSchedule> sched;
         std::shared_ptr<SampleData> sample;
         setup(engine, plan, sched, sample, 1);
@@ -385,7 +385,7 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
     {
         AudioEngine engine;
         engine.prepareToPlay(48000.0, kBlock);
-        std::shared_ptr<CompiledAudioPlan> plan;
+        std::unique_ptr<CompiledAudioPlan> plan;
         std::shared_ptr<const CompiledNoteSchedule> sched;
         std::shared_ptr<SampleData> sample;
         setup(engine, plan, sched, sample, 0);
