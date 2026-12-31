@@ -2405,11 +2405,19 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         [this](const cmd::ToggleMetronome&)
         {
             metronomeEnabled_ = !metronomeEnabled_;
+            AudioCommand ac;
+            ac.type = AudioCommandType::SetMetronomeEnabled;
+            ac.boolValue1 = metronomeEnabled_;
+            engine_.commandQueue().tryPush(ac);
             lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
         },
         [this](const cmd::SetMetronomeEnabled& c)
         {
             metronomeEnabled_ = c.enabled;
+            AudioCommand ac;
+            ac.type = AudioCommandType::SetMetronomeEnabled;
+            ac.boolValue1 = metronomeEnabled_;
+            engine_.commandQueue().tryPush(ac);
             lastStatusMessage_ = metronomeEnabled_ ? "Metronome: ON" : "Metronome: OFF";
         },
         [this](const cmd::SetMetronomeCountIn& c)

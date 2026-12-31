@@ -63,6 +63,7 @@ public:
     const CompiledNoteSchedule* activeNoteSchedule() const noexcept { return activeNoteSchedule_.load(std::memory_order_acquire); }
     CompiledPlaylistPlan* activePlaylistPlan() const noexcept { return activePlaylistPlan_.load(std::memory_order_acquire); }
     TransportMode transportMode() const noexcept { return transportMode_.load(std::memory_order_relaxed); }
+    bool metronomeEnabled() const noexcept { return metronomeEnabled_; }
     int activeChannelCount() const noexcept { return numActiveChannels_; }
     int armedChannel() const noexcept { return armedChannel_; }
     const TransportClock& transportClock() const noexcept { return clock_; }
@@ -83,6 +84,7 @@ public:
 private:
     void pushChannelPluginEvent(int channelIndex, const PluginEvent& ev) noexcept;
     void renderAuditionBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING;
+    void renderMetronomeClicks(float* outL, float* outR, int numEvents, int availableSamples) noexcept LEEOS_NONBLOCKING;
 
     SpscQueue<AudioCommand, kCommandQueueCapacity> commandQueue_;
     SpscQueue<MidiNoteEvent, kMidiQueueCapacity> midiQueue_;
@@ -101,6 +103,7 @@ private:
 
     int numActiveChannels_ = 0;
     int armedChannel_ = 0;
+    bool metronomeEnabled_ = false;
     int maxBlockSize_ = kDefaultMaxBlockSize;
     double sampleRate_ = 48000.0;
     Logger* logger_ = nullptr;

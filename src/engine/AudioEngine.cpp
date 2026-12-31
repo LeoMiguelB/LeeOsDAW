@@ -1,4 +1,5 @@
 #include "engine/AudioEngine.h"
+#include "engine/Metronome.h"
 
 #include <algorithm>
 #include <cmath>
@@ -342,6 +343,11 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             voicePool_.allNotesOff();
             break;
         }
+        case AudioCommandType::SetMetronomeEnabled:
+        {
+            metronomeEnabled_ = cmd.boolValue1;
+            break;
+        }
         }
     }
 
@@ -357,7 +363,8 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         std::fill_n(outL, numSamples, 0.0f);
         std::fill_n(outR, numSamples, 0.0f);
         renderAuditionBlock(outL, outR, numSamples);
-        clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
+        const int numSteps = clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
+        renderMetronomeClicks(outL, outR, numSteps, numSamples);
 
         telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
         telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
@@ -717,6 +724,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
 
         plan->execute(stripControls_, &telemetry_, outL + offset, outR + offset, chunkSamples);
         renderAuditionBlock(outL + offset, outR + offset, chunkSamples);
+        renderMetronomeClicks(outL + offset, outR + offset, numSteps, chunkSamples);
 
         bool hadNonFinite = false;
         for (int i = 0; i < chunkSamples; ++i)
@@ -757,6 +765,24 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
         : -1.0f;
     telemetry_.auditionProgress.store(audProg, std::memory_order_relaxed);
+}
+
+void AudioEngine::renderMetronomeClicks(float* outL, float* outR, int numEvents, int availableSamples) noexcept LEEOS_NONBLOCKING
+{
+    if (!metronomeEnabled_ || !clock_.isPlaying() || outL == nullptr || outR == nullptr || availableSamples <= 0)
+        return;
+    const int count = std::min(numEvents, static_cast<int>(stepEvents_.size()));
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& ev = stepEvents_[static_cast<std::size_t>(i)];
+        if (ev.stepIndex < 0 || (ev.stepIndex % 4) != 0)
+            continue;
+        if (ev.sampleOffset < 0 || ev.sampleOffset >= availableSamples)
+            continue;
+        const bool accented = (ev.stepIndex % 16) == 0;
+        synthesizeMetronomeClick(outL + ev.sampleOffset, outR + ev.sampleOffset,
+                                 availableSamples - ev.sampleOffset, sampleRate_, accented, 0.5f);
+    }
 }
 
 void AudioEngine::renderAuditionBlock(float* outL, float* outR, int numSamples) noexcept LEEOS_NONBLOCKING
