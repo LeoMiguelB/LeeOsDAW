@@ -106,7 +106,7 @@ void HelpOverlay::paint(juce::Graphics& g)
     // Body lines: every line of the page is reachable via scrollOffset_.
     const auto content = layout.content;
     g.setColour(theme::kTextPrimary);
-    g.setFont(juce::FontOptions(12.0f).withTypefaceName("Monospace"));
+    g.setFont(juce::FontOptions(12.0f).withName(juce::Font::getDefaultMonospacedFontName()));
     const int start = std::clamp(scrollOffset_, 0, static_cast<int>(lines_.size()));
     const int end = std::min(start + layout.visibleRows, static_cast<int>(lines_.size()));
     for (int i = start; i < end; ++i)
