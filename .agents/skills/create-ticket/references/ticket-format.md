@@ -50,6 +50,10 @@ approach. Omit otherwise — that detail belongs in the OpenSpec change.>
 - Related: #<issue>, commit <sha>
 ```
 
+Use repo-relative `path:line` references. Never put user-specific absolute
+paths (home dir, username, hostname, local log locations) in the body —
+attach logs to the issue instead.
+
 ## Rules
 
 - **Problem and Expected are mandatory.** A one-line summary alone is not a
@@ -61,6 +65,16 @@ approach. Omit otherwise — that detail belongs in the OpenSpec change.>
   Split follow-ups into their own tickets and link them.
 - **Evidence** = `file:line` references, repro steps, commits, or logs that
   prove the problem is real. No evidence, no ticket.
+- **No PII in ticket bodies.** Never include personal information such as
+  user home-directory paths (`/home/<user>/...`, `~`), usernames, hostnames,
+  device names, or absolute local log paths in the issue text. Reference
+  repo-relative paths only. When that local context matters (logs, config
+  dumps), attach the log file or paste the relevant excerpt as a comment or
+  attachment instead of embedding user paths in the description.
+- **Optional automated PII scan:** for drafts or log excerpts, consider a
+  local redaction tool such as Microsoft Presidio. Add or configure recognizers
+  for user-specific paths and identifiers, and manually review its output;
+  automated detection may miss PII and does not replace this rule.
 - **Implementation notes (optional):** encouraged for very small fixes;
   otherwise keep design in the OpenSpec change and link it here.
 - **Labels:** use real GitHub labels — `bug` for `fix`, `enhancement` for

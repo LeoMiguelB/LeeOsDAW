@@ -26,6 +26,10 @@ New tickets follow the structured format in
 implementation notes only for very small fixes). Labels: `fix`→`bug`,
 `feat`→`enhancement`, docs `chore`→`documentation`.
 
+No PII in ticket bodies: never include user home-directory paths, usernames,
+hostnames, device names, or absolute local log paths. Use repo-relative
+paths; attach logs (or excerpt them in a comment) when local context matters.
+
 ## Constraints
 
 - Do not build locally or run tests locally unless explicitly required

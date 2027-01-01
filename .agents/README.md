@@ -12,7 +12,7 @@ Skills are located in the `skills/` subdirectory (auto-discovered by the harness
 
 ## Constraint: Do Not Build or Run Tests Locally Unless Explicitly Required
 
-**Guidance:** Do not build locally or run tests locally unless explicitly required for the task. Write the tests; CI runs them. "Explicitly required" means the ticket or the user says so in so many words — a general "verify your work" acceptance criterion does not count. GitHub issues carry the problem, expected behaviour, scope, and acceptance criteria (see `skills/create-ticket/references/ticket-format.md`); OpenSpec change artifacts hold the design and task detail. Very small fixes may include concrete implementation notes directly in the ticket, since a full OpenSpec change would be disproportionate.
+**Guidance:** Do not build locally or run tests locally unless explicitly required for the task. Write the tests; CI runs them. "Explicitly required" means the ticket or the user says so in so many words — a general "verify your work" acceptance criterion does not count. GitHub issues carry the problem, expected behaviour, scope, and acceptance criteria (see `skills/create-ticket/references/ticket-format.md`); OpenSpec change artifacts hold the design and task detail. Very small fixes may include concrete implementation notes directly in the ticket, since a full OpenSpec change would be disproportionate. Ticket bodies must contain no PII: no user home paths, usernames, hostnames, device names, or absolute local log paths — reference repo-relative paths and attach logs (or paste excerpts as comments) instead.
 
 This ensures:
 - Anyone reading a ticket understands the issue without hunting through OpenSpec artifacts

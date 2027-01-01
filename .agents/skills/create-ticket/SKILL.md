@@ -51,6 +51,7 @@ Full template and rules: `references/ticket-format.md`. In short:
 - Problem (with repro/evidence), Expected behaviour, Scope / Out of scope, Acceptance criteria checklist
 - Implementation notes only for very small, clear-cut fixes; otherwise design detail stays in the OpenSpec change
 - *A one-line summary alone is not a ticket*
+- Keep PII out of issue bodies. Before publishing, consider a local automated redaction scan (for example, Microsoft Presidio) for drafts or log excerpts; configure/customize detection for user-specific paths and identifiers, then manually review the result. Automated detection can miss sensitive text, so this does not replace the PII rules in `references/ticket-format.md`.
 
 ### Agent workflow rules
 - **Ticket intake:** when picking up a ticket, always start with OpenSpec — explore → propose → implement (apply) — and link the change back into the issue. Reference workflow, not an exhaustive script; deviate only with a stated reason.
