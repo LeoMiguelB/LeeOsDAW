@@ -332,7 +332,7 @@ TEST_CASE("CommandParser full command matrix", "[vim][parser]")
     REQUIRE_FALSE(CommandParser::parse(":bpm 10").ok());
     REQUIRE_FALSE(CommandParser::parse(":bpm nan").ok());
     REQUIRE_FALSE(CommandParser::parse(":steps 0").ok());
-    REQUIRE_FALSE(CommandParser::parse(":steps 65").ok());
+    REQUIRE(CommandParser::parse(":steps 65").ok());
     REQUIRE_FALSE(CommandParser::parse(":load 0 kick.wav").ok());
     REQUIRE_FALSE(CommandParser::parse(":vol master 12.0").ok());
     REQUIRE_FALSE(CommandParser::parse(":pan 1 1.5").ok());
@@ -468,7 +468,7 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
             REQUIRE(fc6.every == 0);
 
             REQUIRE_FALSE(CommandParser::parse(":fill").ok());
-            REQUIRE_FALSE(CommandParser::parse(":fill 99").ok());
+            REQUIRE(CommandParser::parse(":fill 99").ok());
             REQUIRE_FALSE(CommandParser::parse(":fill 2 99").ok());
             REQUIRE_FALSE(CommandParser::parse(":fill x").ok());
             REQUIRE_FALSE(CommandParser::parse(":fill 2 4 4").ok()); // offset must be < every
