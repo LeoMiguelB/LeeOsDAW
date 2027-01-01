@@ -1,5 +1,6 @@
 #include "ui/HelpOverlay.h"
 #include "ui/Theme.h"
+#include "ui/Utf8Text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -339,7 +340,7 @@ void HelpOverlay::paint(juce::Graphics& g)
     g.drawRoundedRectangle(chip.toFloat(), 3.0f, 1.0f);
     g.setColour(theme::kTextPrimary);
     g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
-    g.drawText(juce::String(pageIndicator_.c_str()), chip.reduced(6, 0),
+    g.drawText(ui_text::fromUtf8(pageIndicator_), chip.reduced(6, 0),
                juce::Justification::centredLeft);
 
     std::string headerRight = title_;
@@ -349,7 +350,7 @@ void HelpOverlay::paint(juce::Graphics& g)
         headerRight += "  [g]";
     g.setColour(theme::kTextMuted);
     g.setFont(juce::FontOptions(11.0f));
-    g.drawText(juce::String(headerRight.c_str()),
+    g.drawText(ui_text::fromUtf8(headerRight),
                chip.getRight() + 8, header.getY(),
                header.getRight() - chip.getRight() - 20, header.getHeight(),
                juce::Justification::centredRight);

@@ -1,8 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "model/BrowserModel.h"
+#include "model/FuzzyPalette.h"
 #include "model/SampleLibraryIndex.h"
 #include "model/SamplePickerModel.h"
+#include "ui/Utf8Text.h"
 
 #include <chrono>
 #include <filesystem>
@@ -80,6 +82,40 @@ KeyInput keyEsc()
 }
 
 } // namespace
+
+TEST_CASE("Sample picker UI text preserves UTF-8 and maps fuzzy byte spans to code points", "[sample_picker][utf8]")
+{
+    CHECK(ui_text::fromUtf8("·").toStdString() == "·");
+    CHECK(ui_text::fromUtf8("—").toStdString() == "—");
+    const std::string playlistTarget = "Playlist Trk 1 · Bar 1";
+    CHECK(ui_text::fromUtf8(playlistTarget).toStdString() == playlistTarget);
+    const std::string helpLine = "Unicode help: café";
+    CHECK(ui_text::fromUtf8(helpLine).toStdString() == helpLine);
+    CHECK(ui_text::fromUtf8("ASCII footer").toStdString() == "ASCII footer");
+
+    const std::string filename = "café.wav";
+    const auto points = ui_text::codePoints(filename);
+    REQUIRE(points.size() == 8);
+    CHECK(points[3].value == U'é');
+    CHECK(points[3].byteOffset == 3);
+    CHECK(points[3].byteLength == 2);
+    CHECK(points[4].value == U'.');
+    CHECK(points[4].byteOffset == 5);
+    CHECK(points[5].value == U'w');
+    CHECK(points[5].byteOffset == 6);
+
+    std::string rendered;
+    for (const auto& point : points)
+        rendered += juce::String::charToString(point.value).toStdString();
+    CHECK(rendered == filename);
+
+    const auto match = FuzzyMatcher::scoreWithPositions("wav", filename);
+    REQUIRE(match.has_value());
+    CHECK_FALSE(ui_text::isCodePointHighlighted(match->positions, points[4].byteOffset, points[4].byteLength));
+    CHECK(ui_text::isCodePointHighlighted(match->positions, points[5].byteOffset, points[5].byteLength));
+    CHECK(ui_text::isCodePointHighlighted(match->positions, points[6].byteOffset, points[6].byteLength));
+    CHECK(ui_text::isCodePointHighlighted(match->positions, points[7].byteOffset, points[7].byteLength));
+}
 
 TEST_CASE("SampleLibraryIndex scans recursively, filters extensions, deduplicates, and guards symlink cycles", "[sample_picker]")
 {

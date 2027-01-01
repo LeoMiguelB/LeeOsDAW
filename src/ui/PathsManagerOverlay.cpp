@@ -1,5 +1,6 @@
 #include "ui/PathsManagerOverlay.h"
 #include "ui/Theme.h"
+#include "ui/Utf8Text.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -104,7 +105,8 @@ void PathsManagerOverlay::paint(juce::Graphics& g)
     g.fillRoundedRectangle(header.toFloat(), 5.0f);
     g.setColour(theme::kAccent);
     g.setFont(juce::FontOptions(13.0f).withStyle("Bold"));
-    g.drawText(showingBlacklist_ ? "PATHS MANAGER — QUARANTINED BLACKLIST" : "PATHS MANAGER",
+    g.drawText(showingBlacklist_ ? ui_text::fromUtf8("PATHS MANAGER — QUARANTINED BLACKLIST")
+                                 : juce::String("PATHS MANAGER"),
                header.getX() + 12, header.getY(), 360, header.getHeight(),
                juce::Justification::centredLeft);
 
@@ -280,7 +282,7 @@ void PathsManagerOverlay::paint(juce::Graphics& g)
 
     g.setColour(theme::kTextMuted);
     g.setFont(juce::FontOptions(10.0f));
-    juce::String hint;
+    std::string hint;
     juce::String actionLabel;
     if (showingBlacklist_)
     {
@@ -290,13 +292,13 @@ void PathsManagerOverlay::paint(juce::Graphics& g)
     else if (activeTab_ == PathsManagerTab::PluginPaths)
     {
         hint = "j/k nav · Space toggle · a add · d/x rm custom · s/Enter scan all · S scan one · B blacklist ("
-             + juce::String(totalDiscoveredPlugins_) + " plugins)";
+             + std::to_string(totalDiscoveredPlugins_) + " plugins)";
         actionLabel = "Add Plugin Path";
     }
     else if (activeTab_ == PathsManagerTab::SampleRoots)
     {
         hint = "j/k nav · a add · d/x remove · r re-index · Enter open in Browser ("
-             + juce::String(totalIndexedSamples_) + " samples)";
+             + std::to_string(totalIndexedSamples_) + " samples)";
         actionLabel = "Add Sample Root";
     }
     else
@@ -304,7 +306,7 @@ void PathsManagerOverlay::paint(juce::Graphics& g)
         hint = "j/k nav · a/Enter change directory · d/x/BS reset to default";
         actionLabel = "Change Folder";
     }
-    g.drawText(hint, footer.getX() + 12, footer.getY(), footer.getWidth() - 160, footer.getHeight(),
+    g.drawText(ui_text::fromUtf8(hint), footer.getX() + 12, footer.getY(), footer.getWidth() - 160, footer.getHeight(),
                juce::Justification::centredLeft, true);
     drawBtn(hr.footerActionBtn, actionLabel, true, theme::kMeterLow);
 }
