@@ -72,7 +72,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
   - Shift octave with **`[` / `]`** (or `Left` / `Right`); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
   - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).
   - Press **`Ctrl-r`** (or `:midirec`) to arm **Live MIDI Recording** and hit **`Space`** to record played notes straight into the active channel's Piano Roll (quantized to Piano Roll snap, undoable with `u`). Pressed keys light up live on the Piano Roll keyboard strip.
-  - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, sends All Notes Off, and finalizes any held recorded notes.
+  - **2D Pointer Expression (`Ctrl-e` / `Ctrl-l`):** Inside `PLAY` mode, press **`Ctrl-e`** to toggle relative pointer expression capture (Y = Volume, X = Axis B, diagonal = emergent Axis C). Press **`Ctrl-l`** to toggle `SPRING` (return to neutral on release) vs. `LATCH` (hold last position). A compact HUD shows the `(X, Y)` crosshair and live readouts. *Known OS limitation:* laptop palm rejection ("Disable touchpad while typing") may suppress trackpad motion for ~200–500 ms after keypresses; external mice are unaffected.
+  - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, releases pointer capture, sends All Notes Off, and finalizes any held recorded notes.
 
 ### Save, Load & Undo
 - **`u` / `Ctrl-r`** undoes/redoes up to 128 musical or mixing edits without glitching playback.
