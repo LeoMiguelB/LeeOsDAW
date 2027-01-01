@@ -66,7 +66,7 @@ TEST_CASE("HelpModel parses supported Markdown blocks and inline formatting", "[
     HelpModel model;
     model.setPagesFromTexts({
         "# Basic Navigation\n\n## Moving\nA paragraph with **bold key**, *emphasis*, and `code`.\n"
-        "- First item\n  - Nested item\n  - Second nested item\n"
+        "- First item\n  - Nested item\n  - Second nested item\n\n"
         "| Key | Action |\n|-----|--------|\n| **h** | Move left |\n| **j** | Move down |\n",
         "No heading here\n",
     });
