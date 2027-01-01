@@ -94,9 +94,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Toggle Piano Roll** | `:pr` | No arguments (same as `gp`) |
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
-| **Save Project** | `:w [path]` / `:w!` or `:save [path]` | `.leeos` JSON v2; opens Save As dialog when untitled or `:w!` |
-| **Open Project** | `:e [path]` / `:e!` or `:open [path]` | `.leeos` JSON v2; opens Open Project dialog when path omitted or `:e!` |
-| **Open Project** | `:e <path>` or `:open <path>` | Path to a `.leeos` JSON project file (v1 or v2) |
+| **Save Project** | `:w [path]` / `:w!` or `:save [path]` | Project folder (or `.leeos` JSON v3 inside folder); copies external media into `samples/` and opens Save As dialog when untitled or `:w!` |
+| **Open Project** | `:e [path]` / `:e!` or `:open [path]` | Project folder or `.leeos` JSON file (v1, v2, or v3); opens Open Project dialog when path omitted or `:e!` |
 | **Quit** | `:q` or `:quit` | No arguments |
 
 ---

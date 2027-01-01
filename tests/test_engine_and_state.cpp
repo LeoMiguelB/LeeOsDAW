@@ -1607,3 +1607,94 @@ TEST_CASE("ProjectState count-in commands forward effective bars to the engine",
     engine.processBlock(outL.data(), outR.data(), kBlock);
     REQUIRE(engine.telemetry().countInBarsRemaining.load() == 0);
 }
+
+TEST_CASE("ProjectSerializer folder storage: round-trip, move, legacy single file, missing media",
+          "[model][serializer][project-folder]")
+{
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / "leeos_folder_storage_test";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base, ec);
+
+    // Create a dummy external sample file
+    const fs::path externalSample = base / "external_kick.wav";
+    {
+        std::ofstream ofs(externalSample, std::ios::binary);
+        ofs << "RIFF0000WAVEfmt ";
+    }
+
+    // 1. Save to a project folder (no extension) -> creates subfolders, copies sample, writes relative path
+    const fs::path projDir = base / "MySong";
+    leeos::ProjectSnapshot snap;
+    snap.bpm = 128.0;
+    leeos::ChannelSnapshot ch;
+    ch.name = "Kick";
+    ch.samplePath = externalSample.string();
+    snap.channels.push_back(ch);
+
+    const auto saveRes = leeos::ProjectSerializer::saveToFile(snap, projDir.string());
+    REQUIRE(saveRes.ok);
+    REQUIRE(fs::exists(projDir / "project.leeos"));
+    REQUIRE(fs::is_directory(projDir / "samples"));
+    REQUIRE(fs::is_directory(projDir / "recordings"));
+    REQUIRE(fs::is_directory(projDir / "exports"));
+    REQUIRE(fs::is_directory(projDir / "backups"));
+    REQUIRE(fs::exists(projDir / "samples" / "external_kick.wav"));
+
+    // Verify stored JSON uses relative samplePath and schemaVersion = 3
+    {
+        std::ifstream ifs(projDir / "project.leeos");
+        const std::string json((std::istreambuf_iterator<char>(ifs)),
+                               std::istreambuf_iterator<char>());
+        REQUIRE(json.find("\"schemaVersion\": 3") != std::string::npos);
+        REQUIRE(json.find("samples/external_kick.wav") != std::string::npos);
+    }
+
+    // 2. Move the folder and remove the original external sample -> reload resolves moved sample
+    const fs::path movedDir = base / "MovedSong";
+    fs::rename(projDir, movedDir);
+    fs::remove(externalSample, ec);
+
+    const auto loadRes = leeos::ProjectSerializer::loadFromFile(movedDir.string());
+    REQUIRE(loadRes.ok());
+    REQUIRE(loadRes.snapshot->channels.size() == 1);
+    const fs::path loadedSample(loadRes.snapshot->channels[0].samplePath);
+    REQUIRE(loadedSample == (movedDir / "samples" / "external_kick.wav").lexically_normal());
+    REQUIRE(fs::exists(loadedSample));
+
+    // 3. Legacy single-file v2 load still works
+    const fs::path legacyFile = base / "legacy_v2.leeos";
+    {
+        std::ofstream ofs(legacyFile);
+        ofs << R"({"schemaVersion":2,"bpm":120.0,"patternLength":16,"channels":[{"name":"Hat","samplePath":"","stepMask":"0","gainDb":0.0,"pan":0.0,"pitchSemitones":0,"mute":false,"solo":false,"cutSelf":false,"targetInsert":0,"kind":"sampler","notes":[]}],"mixerNodes":[],"mixerEdges":[]})";
+    }
+    const auto legacyRes = leeos::ProjectSerializer::loadFromFile(legacyFile.string());
+    REQUIRE(legacyRes.ok());
+    REQUIRE(legacyRes.snapshot->bpm == Catch::Approx(120.0));
+
+    // 4. Missing media on save/load warns
+    leeos::ProjectSnapshot missingSnap;
+    leeos::ChannelSnapshot missingCh;
+    missingCh.name = "Ghost";
+    missingCh.samplePath = (base / "does_not_exist.wav").string();
+    missingSnap.channels.push_back(missingCh);
+    const auto missingSaveRes = leeos::ProjectSerializer::saveToFile(missingSnap, (base / "MissingProj").string());
+    REQUIRE(missingSaveRes.ok);
+    REQUIRE_FALSE(missingSaveRes.warnings.empty());
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    const auto stateLoadRes = state.loadFromFile((base / "MissingProj").string());
+    REQUIRE(stateLoadRes.ok());
+    REQUIRE_FALSE(stateLoadRes.warnings.empty());
+
+    // 5. PathsManagerModel::resolvedExportDir points to <projectFolder>/exports
+    leeos::PathsManagerModel paths;
+    const auto exportDir = paths.resolvedExportDir((movedDir / "project.leeos").string(), "");
+    REQUIRE(exportDir == movedDir / "exports");
+
+    fs::remove_all(base, ec);
+}
