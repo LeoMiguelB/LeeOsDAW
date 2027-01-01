@@ -320,13 +320,13 @@ TEST_CASE("Playlist rendered pitch stays stable through stretch and natural-dura
         clip.kind = PlaylistClipKind::Audio;
         clip.sample = &sample;
         clip.targetInsert = 1;
-        clip.durationTicks = kTicksPerBar * 4;
+        clip.durationTicks = kTicksPerBar * 2;
         clip.pitchSemitones = pitchSemitones;
-        REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 6, bpm));
+        REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 3, bpm));
         REQUIRE(clip.stretchRatio == Catch::Approx(1.5f).margin(1e-4f));
         if (returnToNaturalDuration)
         {
-            REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 4, bpm));
+            REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 2, bpm));
             REQUIRE(clip.stretchEnabled);
             REQUIRE(clip.stretchRatio == 1.0f);
         }
