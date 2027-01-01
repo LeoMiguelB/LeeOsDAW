@@ -33,7 +33,6 @@ namespace leeos
 
 class WorkspaceComponent : public juce::Component,
                            public juce::DragAndDropContainer,
-                           private juce::MouseListener,
                            private juce::Timer
 {
 public:
@@ -103,8 +102,9 @@ public:
     StatuslineBar& statuslineBar() noexcept { return statuslineBar_; }
 
 private:
+    class WorkspaceMouseFocusListener;
+
     void timerCallback() override;
-    void mouseDown(const juce::MouseEvent& event, juce::Component* source) override;
     GridContext makeGridContext() const;
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
     void rebuildFuzzyEntries();
@@ -171,6 +171,7 @@ private:
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
+    std::unique_ptr<WorkspaceMouseFocusListener> mouseFocusListener_;
     PaneLayout paneLayout_;
     WorkspacePaneRects lastPaneRects_{};
     PaneSplitterId activeSplitter_ = PaneSplitterId::None;

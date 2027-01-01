@@ -9,6 +9,23 @@
 namespace leeos
 {
 
+class WorkspaceComponent::WorkspaceMouseFocusListener final : public juce::MouseListener
+{
+public:
+    explicit WorkspaceMouseFocusListener(WorkspaceComponent& workspace)
+        : workspace_(workspace)
+    {
+    }
+
+    void mouseDown(const juce::MouseEvent&, juce::Component*) override
+    {
+        workspace_.grabKeyboardFocus();
+    }
+
+private:
+    WorkspaceComponent& workspace_;
+};
+
 WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
                                        ProjectState& state,
                                        DeviceController* deviceController,
@@ -166,7 +183,8 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(samplePickerOverlay_);
     addChildComponent(pathsManagerOverlay_);
     addChildComponent(helpOverlay_);
-    addMouseListener(this, true);
+    mouseFocusListener_ = std::make_unique<WorkspaceMouseFocusListener>(*this);
+    addMouseListener(mouseFocusListener_.get(), true);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -215,11 +233,12 @@ WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
     const auto removeMouseListenerRecursively = [this](auto&& self, juce::Component& component) -> void {
-        component.removeMouseListener(this);
+        component.removeMouseListener(mouseFocusListener_.get());
         for (int i = 0; i < component.getNumChildComponents(); ++i)
             self(self, *component.getChildComponent(i));
     };
     removeMouseListenerRecursively(removeMouseListenerRecursively, *this);
+    mouseFocusListener_.reset();
     closePluginEditorWindow(nullptr);
     state_.setEditorAttachedChangedCallback(nullptr);
     state_.setExternalEditorClosedCallback(nullptr);
@@ -312,11 +331,6 @@ void WorkspaceComponent::mouseDown(const juce::MouseEvent& event)
 {
     grabKeyboardFocus();
     activeSplitter_ = paneLayout_.hitTestSplitter(event.x, event.y, lastPaneRects_);
-}
-
-void WorkspaceComponent::mouseDown(const juce::MouseEvent&, juce::Component*)
-{
-    grabKeyboardFocus();
 }
 
 void WorkspaceComponent::mouseDrag(const juce::MouseEvent& event)
