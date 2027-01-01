@@ -20,7 +20,7 @@
 
 ## 4. Regression and manual evidence
 
-- [ ] 4.1 Run the repository's CI test suites covering Channel Rack steps, Pattern playback, Song playback, plugin sandboxing, and count-in, and verify existing intent remains unchanged.
+- [x] 4.1 Run the repository's CI test suites covering Channel Rack steps, Pattern playback, Song playback, plugin sandboxing, and count-in, and verify existing intent remains unchanged.
 - [ ] 4.2 Perform a manual Chopper reproduction with an authored Pattern note and record that sound is produced in Pattern playback.
 
 ## Workflow follow-up
