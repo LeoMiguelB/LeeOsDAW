@@ -413,8 +413,8 @@ TEST_CASE("AudioEngine renders live MIDI at its event offset during and after co
     constexpr int kBlock = 512;
     constexpr int kPreRollSamples = 96000;
     constexpr int kLastClickEnd = 72000 + 1440;
-    auto makeEngine = [](AudioEngine& engine, std::unique_ptr<CompiledAudioPlan>& plan,
-                         std::shared_ptr<TestPluginNode>& plugin, int countInBars) {
+    auto makeEngine = [kBlock](AudioEngine& engine, std::unique_ptr<CompiledAudioPlan>& plan,
+                               std::shared_ptr<TestPluginNode>& plugin, int countInBars) {
         engine.prepareToPlay(48000.0, kBlock);
         std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
         std::vector<MixerEdgeSpec> edges;
@@ -460,7 +460,7 @@ TEST_CASE("AudioEngine renders live MIDI at its event offset during and after co
         command.boolValue2 = true;
         REQUIRE(engine.commandQueue().tryPush(command));
     };
-    auto render = [](AudioEngine& engine, int samples) {
+    auto render = [kBlock](AudioEngine& engine, int samples) {
         std::array<float, kBlock> left{};
         std::array<float, kBlock> right{};
         while (samples > 0)
@@ -470,8 +470,8 @@ TEST_CASE("AudioEngine renders live MIDI at its event offset during and after co
             samples -= count;
         }
     };
-    auto triggerAndCheckOffset = [](AudioEngine& engine, const std::shared_ptr<TestPluginNode>& plugin,
-                                    int offset, PluginEventKind expectedKind = PluginEventKind::NoteOn) {
+    auto triggerAndCheckOffset = [kBlock](AudioEngine& engine, const std::shared_ptr<TestPluginNode>& plugin,
+                                          int offset, PluginEventKind expectedKind = PluginEventKind::NoteOn) {
         plugin->resetObservation();
         MidiNoteEvent event{0, 60, expectedKind == PluginEventKind::NoteOn ? 0.8f : 0.0f,
                             expectedKind == PluginEventKind::NoteOn, offset};
