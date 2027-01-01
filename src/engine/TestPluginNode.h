@@ -28,8 +28,16 @@ class TestPluginNode final : public IPluginNode
 {
 public:
     static constexpr int kNumVoices = 8;
+    static constexpr int kMaxObservedEvents = 256;
     static constexpr uint32_t kParamGain = 0;
     static constexpr uint32_t kParamSecondary = 1; // Brightness (Synth) or Drive (Effect)
+    struct ObservedEvent
+    {
+        PluginEventKind kind = PluginEventKind::NoteOn;
+        int sampleOffset = 0;
+        int midiNote = 60;
+        float velocity = 0.0f;
+    };
 
     TestPluginNode(TestPluginMode mode,
                    std::string name = "TestPlugin",
@@ -56,6 +64,9 @@ public:
     bool loadStateBytes(const std::vector<uint8_t>& bytes) override;
 
     TestPluginMode mode() const noexcept { return mode_; }
+    void resetObservation() noexcept;
+    int observedEventCount() const noexcept;
+    ObservedEvent observedEvent(int index) const noexcept;
 
 private:
     struct Voice
@@ -90,6 +101,8 @@ private:
 
     std::array<Voice, kNumVoices> voices_{};
     uint64_t voiceAgeCounter_ = 0;
+    std::array<ObservedEvent, kMaxObservedEvents> observedEvents_{};
+    std::atomic<int> observedEventCount_{0};
 
     PdcDelayLine delayLine_;
 };

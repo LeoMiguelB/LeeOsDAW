@@ -95,6 +95,36 @@ void TestPluginNode::reset() noexcept
     delayLine_.reset();
 }
 
+void TestPluginNode::resetObservation() noexcept
+{
+    observedEventCount_.store(0, std::memory_order_relaxed);
+}
+
+int TestPluginNode::observedEventCount() const noexcept
+{
+    return observedEventCount_.load(std::memory_order_relaxed);
+}
+
+TestPluginNode::ObservedEvent TestPluginNode::observedEvent(int index) const noexcept
+{
+    if (index < 0 || index >= observedEventCount_.load(std::memory_order_relaxed))
+        return {};
+    return observedEvents_[static_cast<std::size_t>(index)];
+}
+
+static void recordObservedEvent(
+    std::array<TestPluginNode::ObservedEvent, TestPluginNode::kMaxObservedEvents>& events,
+    std::atomic<int>& count,
+    const PluginEvent& ev) noexcept
+{
+    const int index = count.load(std::memory_order_relaxed);
+    if (index >= static_cast<int>(events.size()))
+        return;
+    events[static_cast<std::size_t>(index)] = TestPluginNode::ObservedEvent{
+        ev.kind, ev.sampleOffset, ev.midiNote, ev.velocity};
+    count.store(index + 1, std::memory_order_relaxed);
+}
+
 void TestPluginNode::handleEvent(const PluginEvent& ev) noexcept
 {
     switch (ev.kind)
@@ -198,6 +228,8 @@ void TestPluginNode::processBlock(float* left,
             {
                 if (events.events[e].kind == PluginEventKind::ParamChange)
                     setParamNormalized(events.events[e].paramId, events.events[e].paramValue);
+                else
+                    recordObservedEvent(observedEvents_, observedEventCount_, events.events[e]);
             }
         }
         if (mode_ == TestPluginMode::Synth)
@@ -220,6 +252,7 @@ void TestPluginNode::processBlock(float* left,
         {
             while (eventIdx < eventCount && events.events[eventIdx].sampleOffset <= i)
             {
+                recordObservedEvent(observedEvents_, observedEventCount_, events.events[eventIdx]);
                 handleEvent(events.events[eventIdx]);
                 ++eventIdx;
             }

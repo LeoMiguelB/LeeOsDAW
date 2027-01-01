@@ -7,12 +7,120 @@
 #include "model/Playlist.h"
 #include "TestHelpers.h"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <numbers>
 #include <vector>
 
 using namespace leeos;
+
+TEST_CASE("Song mode Playlist Pattern clip delivers authored Piano Roll notes to instrument plugins",
+          "[engine][playlist][piano_roll][plugin]")
+{
+    AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+
+    auto synth = std::make_shared<TestPluginNode>(TestPluginMode::Synth, "PatternSynth", 0);
+    synth->prepare(48000.0, 512);
+
+    std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+    std::vector<MixerEdgeSpec> edges;
+    for (int i = 0; i < kNumMixerNodes; ++i)
+        nodes[static_cast<std::size_t>(i)].nodeId = i;
+    for (int i = 1; i <= kNumMixerInserts; ++i)
+        edges.push_back(MixerEdgeSpec{i, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+    auto dag = MixerDag::compile(nodes, edges, 4096, 48000.0);
+    REQUIRE(dag.ok());
+
+    std::vector<PatternData> patterns(1);
+    patterns[0].channelPianoRolls[0].addNote(960, 240, 72, 0.85f, false);
+
+    PlaylistModel pl;
+    PlaylistClip clip;
+    clip.kind = PlaylistClipKind::Pattern;
+    clip.trackIndex = 0;
+    clip.startTick = kTicksPerBar / 2;
+    clip.durationTicks = kTicksPerBar;
+    clip.patternOffsetTicks = 960;
+    clip.patternIndex = 0;
+    pl.addClip(clip);
+
+    auto compiled = compilePlaylistPlan(pl, patterns, 4);
+    REQUIRE(compiled != nullptr);
+    REQUIRE(compiled->songNoteEvents.size() == 2u);
+    REQUIRE(compiled->songNoteEvents[0].tick == clip.startTick);
+    REQUIRE(compiled->songNoteEvents[0].channelIndex == 0);
+    REQUIRE(compiled->songNoteEvents[0].midiNote == 72);
+    REQUIRE(compiled->songNoteEvents[0].velocity == Catch::Approx(0.85f).margin(1e-6f));
+    REQUIRE(compiled->songNoteEvents[0].kind == ScheduledEventKind::NoteOn);
+    REQUIRE(compiled->songNoteEvents[1].kind == ScheduledEventKind::NoteOff);
+    REQUIRE(compiled->songNoteEvents[1].midiNote == 72);
+
+    AudioCommand c;
+    c.type = AudioCommandType::SwapPlan;
+    c.ptrValue = dag.plan.get();
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SetChannelParams;
+    c.channelIndex = 0;
+    c.floatValue1 = 1.0f;
+    c.intValue = 1;
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SetChannelInstrumentPlugin;
+    c.channelIndex = 0;
+    c.ptrValue = synth.get();
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SwapPlaylistPlan;
+    c.ptrValue = compiled.get();
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SetTransportMode;
+    c.intValue = 1;
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SetBpm;
+    c.doubleValue = 120.0;
+    engine.commandQueue().tryPush(c);
+    c = {};
+    c.type = AudioCommandType::SetTransportPlaying;
+    c.boolValue1 = true;
+    engine.commandQueue().tryPush(c);
+
+    synth->resetObservation();
+    std::vector<float> outL(98304, 0.0f);
+    std::vector<float> outR(98304, 0.0f);
+    for (int off = 0; off < 98304; off += 512)
+        engine.processBlock(outL.data() + off, outR.data() + off, 512);
+
+    bool sawNoteOn72 = false;
+    bool sawNoteOff72 = false;
+    float peak = 0.0f;
+    for (float s : outL)
+        peak = std::max(peak, std::abs(s));
+    for (int i = 0; i < synth->observedEventCount(); ++i)
+    {
+        const auto ev = synth->observedEvent(i);
+        if (ev.kind == PluginEventKind::NoteOn && ev.midiNote == 72)
+        {
+            sawNoteOn72 = true;
+            REQUIRE(ev.velocity == Catch::Approx(0.85f).margin(1e-6f));
+            REQUIRE(ev.sampleOffset == 384);
+        }
+        if (ev.kind == PluginEventKind::NoteOff && ev.midiNote == 72)
+        {
+            sawNoteOff72 = true;
+            REQUIRE(ev.sampleOffset == 240);
+        }
+    }
+    REQUIRE(sawNoteOn72);
+    REQUIRE(sawNoteOff72);
+    REQUIRE(peak > 0.02f);
+
+    engine.clearActivePlanForTeardown();
+}
 
 TEST_CASE("AudioEngine Song mode plays Pattern clips, STFT-stretched Audio clips, and Automation with zero RT allocs", "[phase3][playlist][engine][rt]")
 {
@@ -388,3 +496,4 @@ TEST_CASE("AudioEngine stretches 44.1 kHz sample on 48 kHz engine through full c
     engine.clearActivePlanForTeardown();
 }
 
+#include "engine/AudioEngine.h"
