@@ -5,6 +5,7 @@
 #include "engine/IPluginHostTransport.h"
 #include "engine/OutOfProcessPluginNode.h"
 #include "engine/TestPluginNode.h"
+#include "model/CommandParser.h"
 #include "model/ProjectState.h"
 
 #include <catch2/catch_approx.hpp>
@@ -1442,15 +1443,15 @@ TEST_CASE("Pattern length grows beyond 64 steps across parser, state, clock, sch
 {
     // 1. CommandParser accepts :steps > 64 and rejects < 1
     {
-        auto ok = leeos::CommandParser::parse(":steps 128", 0);
+        auto ok = leeos::CommandParser::parse(":steps 128");
         REQUIRE(ok.command.has_value());
         auto* setLen = std::get_if<leeos::cmd::SetPatternLength>(&*ok.command);
         REQUIRE(setLen != nullptr);
         REQUIRE(setLen->steps == 128);
 
-        auto badZero = leeos::CommandParser::parse(":steps 0", 0);
+        auto badZero = leeos::CommandParser::parse(":steps 0");
         REQUIRE_FALSE(badZero.command.has_value());
-        auto badNeg = leeos::CommandParser::parse(":steps -5", 0);
+        auto badNeg = leeos::CommandParser::parse(":steps -5");
         REQUIRE_FALSE(badNeg.command.has_value());
     }
 
@@ -1490,10 +1491,10 @@ TEST_CASE("Pattern length grows beyond 64 steps across parser, state, clock, sch
 
     // 5. ProjectSerializer round-trips patternLength=128 and notes at step >= 64
     {
-        const auto json = leeos::ProjectSerializer::serializeToJson(state.exportSnapshot());
-        const auto loaded = leeos::ProjectSerializer::deserializeFromJson(json);
+        const auto json = leeos::ProjectSerializer::toJsonString(state.captureSnapshot());
+        const auto loaded = leeos::ProjectSerializer::fromJsonString(json);
         REQUIRE(loaded.ok());
-        REQUIRE(loaded.snapshot.patternLength == 128);
-        REQUIRE(loaded.snapshot.channels[0].notes.size() == 2u);
+        REQUIRE(loaded.snapshot->patternLength == 128);
+        REQUIRE(loaded.snapshot->channels[0].notes.size() == 2u);
     }
 }
