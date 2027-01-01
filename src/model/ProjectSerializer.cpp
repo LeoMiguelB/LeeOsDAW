@@ -271,7 +271,7 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
         snap.bpm = 120.0;
 
     const int patLen = static_cast<int>(root->getProperty("patternLength"));
-    snap.patternLength = std::clamp(patLen > 0 ? patLen : kDefaultPatternSteps, 1, kMaxSteps);
+    snap.patternLength = std::max(1, patLen > 0 ? patLen : kDefaultPatternSteps);
 
     for (int i = 0; i < kNumMixerNodes; ++i)
     {
@@ -454,7 +454,7 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
                 pd.name = "Pattern " + std::to_string(pIdx + 1);
             pd.tombstone = pObj->hasProperty("tombstone")
                 && static_cast<bool>(pObj->getProperty("tombstone"));
-            pd.lengthSteps = std::clamp(static_cast<int>(pObj->getProperty("lengthSteps")), 1, kMaxSteps);
+            pd.lengthSteps = std::max(1, static_cast<int>(pObj->getProperty("lengthSteps")));
             if (auto* chArr = pObj->getProperty("channels").getArray())
             {
                 for (int c = 0; c < chArr->size() && c < kMaxChannels; ++c)

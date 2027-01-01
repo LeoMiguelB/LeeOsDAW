@@ -1436,3 +1436,64 @@ TEST_CASE("ProjectState count-in commands forward effective bars to the engine",
     engine.processBlock(outL.data(), outR.data(), kBlock);
     REQUIRE(engine.telemetry().countInBarsRemaining.load() == 0);
 }
+
+TEST_CASE("Pattern length grows beyond 64 steps across parser, state, clock, schedule, and serializer",
+          "[engine][steps][unbounded]")
+{
+    // 1. CommandParser accepts :steps > 64 and rejects < 1
+    {
+        auto ok = leeos::CommandParser::parse(":steps 128", 0);
+        REQUIRE(ok.command.has_value());
+        auto* setLen = std::get_if<leeos::cmd::SetPatternLength>(&*ok.command);
+        REQUIRE(setLen != nullptr);
+        REQUIRE(setLen->steps == 128);
+
+        auto badZero = leeos::CommandParser::parse(":steps 0", 0);
+        REQUIRE_FALSE(badZero.command.has_value());
+        auto badNeg = leeos::CommandParser::parse(":steps -5", 0);
+        REQUIRE_FALSE(badNeg.command.has_value());
+    }
+
+    // 2. TransportClock keeps lengths > 64
+    {
+        leeos::TransportClock clock;
+        clock.setPatternSteps(128);
+        REQUIRE(clock.patternSteps() == 128);
+    }
+
+    // 3. ProjectState supports setting/toggling/querying steps >= 64
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    REQUIRE(state.patternLength() == 16);
+    state.applyCommand(leeos::cmd::SetPatternLength{128});
+    REQUIRE(state.patternLength() == 128);
+
+    state.applyCommand(leeos::cmd::SetStep{0, 64, true});
+    state.applyCommand(leeos::cmd::ToggleStep{0, 127});
+    REQUIRE(state.stepAt(0, 64));
+    REQUIRE(state.stepAt(0, 127));
+    REQUIRE_FALSE(state.stepAt(0, 65));
+    REQUIRE(state.channels()[0].pianoRoll.isStepGridCompatible(state.patternLength()));
+
+    // 4. Compiled NoteSchedule includes step 64 and step 127
+    {
+        std::vector<leeos::PianoRollClip> clips{state.channels()[0].pianoRoll};
+        auto sched = leeos::compileNoteSchedule(clips, state.patternLength());
+        REQUIRE(sched->patternLengthTicks == 128 * static_cast<int64_t>(leeos::kTicksPerSixteenth));
+        REQUIRE(sched->events.size() == 2u);
+        REQUIRE(sched->events[0].tick == 64 * static_cast<int64_t>(leeos::kTicksPerSixteenth));
+        REQUIRE(sched->events[1].tick == 127 * static_cast<int64_t>(leeos::kTicksPerSixteenth));
+    }
+
+    // 5. ProjectSerializer round-trips patternLength=128 and notes at step >= 64
+    {
+        const auto json = leeos::ProjectSerializer::serializeToJson(state.exportSnapshot());
+        const auto loaded = leeos::ProjectSerializer::deserializeFromJson(json);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded.snapshot.patternLength == 128);
+        REQUIRE(loaded.snapshot.channels[0].notes.size() == 2u);
+    }
+}
