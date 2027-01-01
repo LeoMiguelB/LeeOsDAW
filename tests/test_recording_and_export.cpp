@@ -234,23 +234,19 @@ TEST_CASE("exportToWav enables offline mode before loadStateBytes so plugin note
     desc.format = PluginFormat::Vst3;
     desc.isInstrument = true;
 
+    bool liveOffline = false;
+    bool liveLoad = false;
+    auto livePlugin = std::make_shared<OfflineReadinessStubPlugin>(desc, liveOffline, liveLoad);
+
     bool sawOfflineBeforeLoadState = false;
     bool sawLoadState = false;
-    int instanceCount = 0;
 
     state.setPluginFactory([&](const std::string& /*pluginId*/, bool /*isInstrument*/, std::string& /*outError*/) -> std::shared_ptr<IPluginNode> {
-        ++instanceCount;
-        if (instanceCount == 1)
-        {
-            static bool liveOffline = false;
-            static bool liveLoad = false;
-            return std::make_shared<OfflineReadinessStubPlugin>(desc, liveOffline, liveLoad);
-        }
         return std::make_shared<OfflineReadinessStubPlugin>(desc, sawOfflineBeforeLoadState, sawLoadState);
     });
 
-    REQUIRE(state.loadChannelInstrumentPlugin(0, desc.id));
-    state.setStep(0, 0, true);
+    REQUIRE(state.setChannelInstrumentPlugin(0, livePlugin));
+    state.applyCommand(cmd::SetStep{0, 0, true});
 
     const auto res = state.exportToWav(wavPath, ExportFormat::Wav32Float);
     REQUIRE(res.ok);
