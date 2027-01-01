@@ -65,17 +65,22 @@ FetchContent_Declare(
     GIT_TAG release-0.5.2
     GIT_SHALLOW TRUE
 )
-if(DEFINED BUILD_SHARED_LIBS)
-    set(_LEEOS_BUILD_SHARED_LIBS "${BUILD_SHARED_LIBS}")
+# Force the cache entry: md4c declares option(BUILD_SHARED_LIBS ON) on
+# Linux and, under its old CMake policies, option() overrides a normal
+# variable. A shared libmd4c.so is not staged by the leeos_runtime
+# install component and breaks AppImage packaging (linuxdeploy cannot
+# find libmd4c.so.0), so keep md4c static.
+if(DEFINED CACHE{BUILD_SHARED_LIBS})
+    set(_LEEOS_BUILD_SHARED_LIBS "$CACHE{BUILD_SHARED_LIBS}")
     set(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED TRUE)
 endif()
-set(BUILD_SHARED_LIBS OFF)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
 set(BUILD_MD2HTML_EXECUTABLE OFF)
 FetchContent_MakeAvailable(md4c)
 if(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
-    set(BUILD_SHARED_LIBS "${_LEEOS_BUILD_SHARED_LIBS}")
+    set(BUILD_SHARED_LIBS "${_LEEOS_BUILD_SHARED_LIBS}" CACHE BOOL "Build shared libraries" FORCE)
 else()
-    unset(BUILD_SHARED_LIBS)
+    unset(BUILD_SHARED_LIBS CACHE)
 endif()
 unset(_LEEOS_BUILD_SHARED_LIBS)
 unset(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
