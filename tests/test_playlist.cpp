@@ -364,6 +364,36 @@ TEST_CASE("PlaylistModel::stretchAudioClipToDuration scales multiplicatively, cl
     REQUIRE(clip.durationTicks == kTicksPerBar / 2);
 }
 
+TEST_CASE("Playlist stretch returns to rounded natural source duration at exactly 1x", "[playlist][stretch]")
+{
+    SampleData sample;
+    sample.sampleRate = 48000.0;
+    sample.numFrames = 48000;
+
+    PlaylistClip clip;
+    clip.kind = PlaylistClipKind::Audio;
+    clip.sample = &sample;
+    clip.sourceOffsetSamples = 23997;
+    clip.pitchSemitones = 4.5f;
+
+    constexpr double bpm = 123.0;
+    constexpr int64_t naturalDurationTicks = 984;
+    REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, 1770, bpm));
+    REQUIRE(clip.stretchRatio != Catch::Approx(1.0f));
+
+    for (int cycle = 0; cycle < 3; ++cycle)
+    {
+        REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, naturalDurationTicks, bpm));
+        REQUIRE(clip.stretchEnabled);
+        REQUIRE(clip.stretchRatio == 1.0f);
+        REQUIRE(clip.durationTicks == naturalDurationTicks);
+        REQUIRE(clip.pitchSemitones == Catch::Approx(4.5f));
+
+        REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, 1770, bpm));
+        REQUIRE(clip.stretchRatio != Catch::Approx(1.0f));
+    }
+}
+
 TEST_CASE("PlaylistViewport supports 1-32 bar zoom levels, reset, fit, and centerOnCursor", "[playlist][zoom]")
 {
     PlaylistViewport vp;

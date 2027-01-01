@@ -15,6 +15,22 @@
 
 using namespace leeos;
 
+namespace
+{
+
+double estimateFrequencyZeroCrossings(const std::vector<float>& buffer, int start, int end, double sampleRate)
+{
+    int crossings = 0;
+    for (int i = start + 1; i < end; ++i)
+    {
+        if (buffer[static_cast<std::size_t>(i - 1)] <= 0.0f && buffer[static_cast<std::size_t>(i)] > 0.0f)
+            ++crossings;
+    }
+    return static_cast<double>(crossings) / (static_cast<double>(end - start) / sampleRate);
+}
+
+} // namespace
+
 TEST_CASE("Song mode Playlist Pattern clip delivers authored Piano Roll notes to instrument plugins",
           "[engine][playlist][piano_roll][plugin]")
 {
@@ -274,6 +290,121 @@ TEST_CASE("AudioEngine Song mode plays Pattern clips, STFT-stretched Audio clips
     REQUIRE(foundPlaylist);
 
     engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("Playlist rendered pitch stays stable through stretch and natural-duration return",
+          "[engine][playlist][stretch][pitch]")
+{
+    constexpr double sampleRate = 48000.0;
+    constexpr double bpm = 120.0;
+    constexpr double sourceFrequency = 440.0;
+    constexpr int sampleFrames = 192000;
+    constexpr int renderFrames = 24000;
+
+    SampleData sample;
+    sample.sampleRate = sampleRate;
+    sample.numFrames = sampleFrames;
+    sample.left.resize(sampleFrames);
+    sample.right.resize(sampleFrames);
+    for (int i = 0; i < sampleFrames; ++i)
+    {
+        const float value = 0.5f * static_cast<float>(
+            std::sin(2.0 * std::numbers::pi * sourceFrequency * static_cast<double>(i) / sampleRate));
+        sample.left[static_cast<std::size_t>(i)] = value;
+        sample.right[static_cast<std::size_t>(i)] = value;
+    }
+
+    const auto renderClipPitch = [&](float pitchSemitones, bool returnToNaturalDuration)
+    {
+        PlaylistClip clip;
+        clip.kind = PlaylistClipKind::Audio;
+        clip.sample = &sample;
+        clip.targetInsert = 1;
+        clip.durationTicks = kTicksPerBar * 4;
+        clip.pitchSemitones = pitchSemitones;
+        REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 6, bpm));
+        REQUIRE(clip.stretchRatio == Catch::Approx(1.5f).margin(1e-4f));
+        if (returnToNaturalDuration)
+        {
+            REQUIRE(PlaylistModel::stretchAudioClipToDuration(clip, kTicksPerBar * 4, bpm));
+            REQUIRE(clip.stretchEnabled);
+            REQUIRE(clip.stretchRatio == 1.0f);
+        }
+        REQUIRE(clip.pitchSemitones == Catch::Approx(pitchSemitones));
+
+        AudioEngine engine;
+        engine.prepareToPlay(sampleRate, 512);
+
+        std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+        std::vector<MixerEdgeSpec> edges;
+        for (int i = 0; i < kNumMixerNodes; ++i)
+            nodes[static_cast<std::size_t>(i)].nodeId = i;
+        for (int i = 1; i <= kNumMixerInserts; ++i)
+            edges.push_back(MixerEdgeSpec{i, kMasterNodeId, 1.0f, SendTapPoint::PostFader});
+        auto dag = MixerDag::compile(nodes, edges, 4096, sampleRate);
+        REQUIRE(dag.ok());
+
+        PlaylistModel playlist;
+        playlist.addClip(clip);
+        std::vector<PatternData> patterns(1);
+        auto compiledPlaylist = compilePlaylistPlan(playlist, patterns, 1);
+        REQUIRE(compiledPlaylist != nullptr);
+
+        auto push = [&](const AudioCommand& command) { REQUIRE(engine.commandQueue().tryPush(command)); };
+        {
+            AudioCommand command;
+            command.type = AudioCommandType::SwapPlan;
+            command.ptrValue = dag.plan.get();
+            push(command);
+        }
+        {
+            AudioCommand command;
+            command.type = AudioCommandType::SwapPlaylistPlan;
+            command.ptrValue = compiledPlaylist.get();
+            push(command);
+        }
+        {
+            AudioCommand command;
+            command.type = AudioCommandType::SetTransportMode;
+            command.intValue = 1;
+            push(command);
+        }
+        {
+            AudioCommand command;
+            command.type = AudioCommandType::SetBpm;
+            command.doubleValue = bpm;
+            push(command);
+        }
+        {
+            AudioCommand command;
+            command.type = AudioCommandType::SetTransportPlaying;
+            command.boolValue1 = true;
+            push(command);
+        }
+
+        std::vector<float> outputLeft(renderFrames, 0.0f);
+        std::vector<float> outputRight(renderFrames, 0.0f);
+        for (int offset = 0; offset < renderFrames; offset += 256)
+            engine.processBlock(outputLeft.data() + offset, outputRight.data() + offset, std::min(256, renderFrames - offset));
+
+        leeos::test::assertBufferFinite(outputLeft.data(), outputRight.data(), renderFrames);
+        const double measuredFrequency = estimateFrequencyZeroCrossings(outputLeft, 12000, 20000, sampleRate);
+        const double expectedFrequency = sourceFrequency * std::exp2(static_cast<double>(pitchSemitones) / 12.0);
+        REQUIRE(measuredFrequency == Catch::Approx(expectedFrequency).margin(25.0));
+
+        engine.clearActivePlanForTeardown();
+        return measuredFrequency;
+    };
+
+    for (const float pitchSemitones : {0.0f, 7.0f})
+    {
+        DYNAMIC_SECTION("pitch offset " << pitchSemitones << " semitones")
+        {
+            const double stretchedFrequency = renderClipPitch(pitchSemitones, false);
+            const double naturalFrequency = renderClipPitch(pitchSemitones, true);
+            REQUIRE(naturalFrequency == Catch::Approx(stretchedFrequency).margin(15.0));
+        }
+    }
 }
 
 TEST_CASE("AudioEngine Song mode loops standard and STFT-stretched Audio clips identically across uneven block sizes", "[phase3][playlist][engine][rt][multiloop]")

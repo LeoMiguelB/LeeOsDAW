@@ -55,6 +55,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `glide` / `portamento` / `slide` | `S` (`Shift+s`) on overlapping note in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `grid` / `snap` | `gs` or `:snap [pr\|pl] <val>` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `half-time` / `stretch` | `:stretch <clipId> on <ratio> [semi] [origBpm]` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `natural duration` / `1x stretch` | Resize Playlist Audio clip to rounded natural source-segment length; resets stretch ratio to `1.0x` while preserving pitch offset | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md), [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) |
 | `insert mode` / `step entry` | `i` -> `Space`/`Enter` toggles & advances | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `instrument` / `synth` | `:plugin <ch> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `length` / `duration` / `resize` / `prolong` / `shorten` | `<` / `>` (also bulk resize in `VISUAL` mode) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Arrange a Song](workflows/arrange-a-song.md) |
