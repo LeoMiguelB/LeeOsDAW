@@ -204,16 +204,28 @@ TEST_CASE("ModalInputRouter InsertStep auto-advance and PlayQwerty isolation", "
     router.handleKey(kChar('P', true), ctx);
     REQUIRE(router.mode() == InputMode::PlayQwerty);
 
-    cmds = router.handleKey(kChar('z'), ctx);
+    cmds = router.handleKey(kChar('a'), ctx);
     REQUIRE(cmds.size() == 1);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 60);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).isNoteOn);
 
-    cmds = router.handleKey(kChar('q'), ctx);
+    cmds = router.handleKey(kChar('k'), ctx);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
 
-    cmds = router.handleKey(kChar('i'), ctx);
-    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 84);
+    cmds = router.handleKey(kChar(';'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 76);
+
+    cmds = router.handleKey(kChar('x'), ctx);
+    REQUIRE(cmds.empty());
+    cmds = router.handleKey(kChar('a'), ctx);
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
+
+    cmds = router.handleKey(kChar('z'), ctx);
+    REQUIRE(cmds.empty());
+    cmds = router.handleKey(kChar('a'), ctx);
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 60);
 
     cmds = router.handleKey(kEsc(), ctx);
     REQUIRE(router.mode() == InputMode::Normal);
