@@ -292,15 +292,15 @@ Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument t
 
 ## `HELP` Mode (In-DAW Help Overlay)
 
-Press `F1` (from any mode), `?` in `NORMAL` mode, or run `:help [page]` (1-based page number). Help opens as a centred overlay inside the DAW window — no separate OS window — with every line of the page reachable by scrolling. Pages come from `src/ui/help_pages/*.md` (embedded at build time).
+Press `F1` (from any mode), `?` in `NORMAL` mode, or run `:help [page]` (1-based page number). Help opens as a centred overlay inside the DAW window — no separate OS window. Embedded Markdown pages render as native formatted headings, paragraphs, nested lists, bold key names, and shortcut tables; long text wraps to the modal width. `j`/`k` and other scroll motions move through rendered rows, including wrapped continuations. Pages come from `src/ui/help_pages/*.md` (embedded at build time).
 
 | Key | Action |
 | :--- | :--- |
-| `j` / `k`, `Up` / `Down` | Scroll by one line (counts supported, e.g. `5j`) |
+| `j` / `k`, `Up` / `Down` | Scroll by one rendered row (counts supported, e.g. `5j`) |
 | `Ctrl-d` / `Ctrl-u` | Half-page down / up |
 | `gg` / `G` | Top / bottom |
 | `h` / `l`, `[` / `]` | Previous / next help page |
-| Mouse wheel | Scroll by line |
+| Mouse wheel | Scroll by rendered rows |
 | `q` / `Esc` / `F1` | Close; restores the exact mode/focus active before opening |
 
 While `HELP` is open it swallows all keys — nothing leaks to the panes underneath.
