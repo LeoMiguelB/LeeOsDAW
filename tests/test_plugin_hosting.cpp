@@ -52,6 +52,7 @@ TEST_CASE("TestPluginNode Synth renders finite audio, slides pitch, saves state,
     };
     PluginEventSlice slice{events.data(), static_cast<int>(events.size())};
 
+    synth.resetObservation();
     std::size_t allocs = 0;
     {
         leeos::test::RtAllocGuard guard;
@@ -60,6 +61,14 @@ TEST_CASE("TestPluginNode Synth renders finite audio, slides pitch, saves state,
     }
     REQUIRE(allocs == 0);
     leeos::test::assertBufferFinite(left.data(), right.data(), 512);
+    REQUIRE(synth.observedEventCount() == 2);
+    REQUIRE(synth.observedEvent(0).kind == PluginEventKind::NoteOn);
+    REQUIRE(synth.observedEvent(0).midiNote == 60);
+    REQUIRE(synth.observedEvent(0).velocity == Catch::Approx(0.9f).margin(1e-6f));
+    REQUIRE(synth.observedEvent(0).sampleOffset == 0);
+    REQUIRE(synth.observedEvent(1).kind == PluginEventKind::PitchSlide);
+    REQUIRE(synth.observedEvent(1).midiNote == 72);
+    REQUIRE(synth.observedEvent(1).sampleOffset == 64);
 
     float peak = 0.0f;
     for (float s : left)
@@ -451,6 +460,86 @@ TEST_CASE("ClapPluginNode GUI wrapper lifecycle, unsupported API error, and safe
     REQUIRE(gState.destroyCalls == 1);
     orphanComp.reset();
     REQUIRE(gState.destroyCalls == 1);
+}
+
+TEST_CASE("ClapPluginNode converts authored note events into fake CLAP note events",
+          "[plugins][clap][note-events]")
+{
+    struct FakeNoteProbe
+    {
+        bool sawNoteOn = false;
+        bool sawNoteOff = false;
+        int noteOnTime = -1;
+        int noteOffTime = -1;
+        int noteOnKey = -1;
+        int noteOffKey = -1;
+        double noteOnVelocity = -1.0;
+    };
+
+    static FakeNoteProbe gProbe;
+    gProbe = FakeNoteProbe{};
+
+    clap_plugin_t fakePlugin{};
+    fakePlugin.activate = [](const clap_plugin_t*, double, uint32_t, uint32_t) -> bool {
+        return true;
+    };
+    fakePlugin.deactivate = [](const clap_plugin_t*) {};
+    fakePlugin.start_processing = [](const clap_plugin_t*) -> bool { return true; };
+    fakePlugin.stop_processing = [](const clap_plugin_t*) {};
+    fakePlugin.reset = [](const clap_plugin_t*) {};
+    fakePlugin.process = [](const clap_plugin_t*, const clap_process_t* process) -> clap_process_status {
+        if (process != nullptr && process->in_events != nullptr)
+        {
+            for (uint32_t i = 0; i < process->in_events->size(process->in_events); ++i)
+            {
+                const auto* event = process->in_events->get(process->in_events, i);
+                if (event == nullptr)
+                    continue;
+                if (event->type == CLAP_EVENT_NOTE_ON)
+                {
+                    const auto* note = reinterpret_cast<const clap_event_note_t*>(event);
+                    gProbe.sawNoteOn = true;
+                    gProbe.noteOnTime = static_cast<int>(event->time);
+                    gProbe.noteOnKey = note->key;
+                    gProbe.noteOnVelocity = note->velocity;
+                }
+                else if (event->type == CLAP_EVENT_NOTE_OFF)
+                {
+                    const auto* note = reinterpret_cast<const clap_event_note_t*>(event);
+                    gProbe.sawNoteOff = true;
+                    gProbe.noteOffTime = static_cast<int>(event->time);
+                    gProbe.noteOffKey = note->key;
+                }
+            }
+        }
+        return CLAP_PROCESS_CONTINUE;
+    };
+    fakePlugin.get_extension = [](const clap_plugin_t*, const char*) -> const void* {
+        return nullptr;
+    };
+
+    PluginDescriptor desc{};
+    desc.id = "test.clap.note-events";
+    desc.name = "FakeClapNoteEvents";
+    desc.format = PluginFormat::Clap;
+    desc.isInstrument = true;
+
+    ClapPluginNode node(desc, nullptr, nullptr, &fakePlugin);
+    node.prepare(48000.0, 512);
+
+    std::array<PluginEvent, 2> events{
+        PluginEvent{PluginEventKind::NoteOn, 64, 72, 0.85f, 0, 0.0f, 0},
+        PluginEvent{PluginEventKind::NoteOff, 128, 72, 0.0f, 0, 0.0f, 0}};
+    std::vector<float> left(512, 0.0f), right(512, 0.0f);
+    node.processBlock(left.data(), right.data(), 512, PluginEventSlice{events.data(), 2});
+
+    REQUIRE(gProbe.sawNoteOn);
+    REQUIRE(gProbe.sawNoteOff);
+    REQUIRE(gProbe.noteOnTime == 64);
+    REQUIRE(gProbe.noteOffTime == 128);
+    REQUIRE(gProbe.noteOnKey == 72);
+    REQUIRE(gProbe.noteOffKey == 72);
+    REQUIRE(gProbe.noteOnVelocity == Catch::Approx(0.85f).margin(1e-6));
 }
 
 TEST_CASE("ClapPluginNode host exposes posix-fd, timer, gui, thread-check extensions and tracks audio vs main thread",

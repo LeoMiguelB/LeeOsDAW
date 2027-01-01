@@ -513,6 +513,36 @@ TEST_CASE("Steps sound alongside Piano Roll notes (FL both-sound) in Pattern mod
     state.applyCommand(leeos::cmd::ToggleStep{0, 0});
     state.applyCommand(leeos::cmd::ToggleStep{0, 1});
     state.applyCommand(leeos::cmd::TogglePianoRollNote{0, 960, 72, 240, 0.85f});
+    {
+        std::vector<leeos::PianoRollClip> clips;
+        clips.reserve(state.channels().size());
+        for (const auto& ch : state.channels())
+            clips.push_back(ch.pianoRoll);
+        auto schedule = leeos::compileNoteSchedule(clips, state.patternLength());
+        REQUIRE(schedule->patternLengthTicks == 3840);
+        bool sawNoteOn72 = false;
+        bool sawNoteOff72 = false;
+        for (const auto& ev : schedule->events)
+        {
+            if (ev.channelIndex == 0 && ev.midiNote == 72)
+            {
+                if (ev.kind == leeos::ScheduledEventKind::NoteOn)
+                {
+                    sawNoteOn72 = true;
+                    REQUIRE(ev.tick == 960);
+                    REQUIRE(ev.velocity == Catch::Approx(0.85f).margin(1e-6f));
+                }
+                if (ev.kind == leeos::ScheduledEventKind::NoteOff)
+                {
+                    sawNoteOff72 = true;
+                    REQUIRE(ev.tick == 1200);
+                }
+            }
+        }
+        REQUIRE(sawNoteOn72);
+        REQUIRE(sawNoteOff72);
+    }
+    synth->resetObservation();
 
     // Pre-fix behavior: channelUsesPianoRoll[0] == true silenced ALL steps on ch 1,
     // so no step hits would sound before tick 960. Now: step hits at ticks 0 & 240
@@ -520,13 +550,32 @@ TEST_CASE("Steps sound alongside Piano Roll notes (FL both-sound) in Pattern mod
     state.applyCommand(leeos::cmd::TogglePlay{});
     std::vector<float> outL(512, 0.0f), outR(512, 0.0f);
     float peak = 0.0f;
-    for (int i = 0; i < 16; ++i) // 16 * 512 samples ~= 327 ticks: covers ticks 0 & 240
+    for (int i = 0; i < 96; ++i)
     {
         engine.processBlock(outL.data(), outR.data(), 512);
         for (float s : outL)
             peak = std::max(peak, std::abs(s));
     }
     REQUIRE(peak > 0.02f);
+    bool sawNoteOn72 = false;
+    bool sawNoteOff72 = false;
+    for (int i = 0; i < synth->observedEventCount(); ++i)
+    {
+        const auto ev = synth->observedEvent(i);
+        if (ev.kind == leeos::PluginEventKind::NoteOn && ev.midiNote == 72)
+        {
+            sawNoteOn72 = true;
+            REQUIRE(ev.velocity == Catch::Approx(0.85f).margin(1e-6f));
+            REQUIRE(ev.sampleOffset == 0);
+        }
+        if (ev.kind == leeos::PluginEventKind::NoteOff && ev.midiNote == 72)
+        {
+            sawNoteOff72 = true;
+            REQUIRE(ev.sampleOffset == 0);
+        }
+    }
+    REQUIRE(sawNoteOn72);
+    REQUIRE(sawNoteOff72);
 }
 
 TEST_CASE("Absolute songTick telemetry advances past pattern length while playheadTick wraps",
