@@ -120,7 +120,7 @@ bool TransportClock::isPlaying() const noexcept
 
 void TransportClock::setPatternSteps(int steps) noexcept
 {
-    patternSteps_ = std::clamp(steps, 1, kMaxSteps);
+    patternSteps_ = std::max(1, steps);
 }
 
 int TransportClock::patternSteps() const noexcept

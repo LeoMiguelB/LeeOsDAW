@@ -244,12 +244,12 @@ ParseResult CommandParser::parse(std::string_view input)
     {
         if (tokens.size() != 2)
         {
-            return {std::nullopt, "Usage: :steps <1..64>"};
+            return {std::nullopt, "Usage: :steps <n>"};
         }
         int steps = 0;
-        if (!parseInt(tokens[1], steps) || steps < 1 || steps > kMaxSteps)
+        if (!parseInt(tokens[1], steps) || steps < 1)
         {
-            return {std::nullopt, "Steps must be an integer in [1, 64]"};
+            return {std::nullopt, "Steps must be an integer >= 1"};
         }
         return {cmd::SetPatternLength{steps}, {}};
     }
@@ -326,8 +326,8 @@ ParseResult CommandParser::parse(std::string_view input)
             offset = (argCount == 3) ? values[2] : 0;
         }
 
-        if (every < 0 || every > kMaxSteps)
-            return {std::nullopt, "Fill interval (every) must be in [0, 64] (0 = clear)"};
+        if (every < 0)
+            return {std::nullopt, "Fill interval (every) must be >= 0 (0 = clear)"};
         if (offset < 0 || (every > 0 && offset >= every) || (every == 0 && offset != 0))
             return {std::nullopt, "Fill offset must satisfy 0 <= offset < every"};
 

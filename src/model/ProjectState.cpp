@@ -262,7 +262,7 @@ void ProjectState::syncChannelsFromActivePattern()
         return;
     activePatternIndex_ = std::clamp(activePatternIndex_, 0, static_cast<int>(patterns_.size()) - 1);
     const auto& pat = patterns_[static_cast<std::size_t>(activePatternIndex_)];
-    patternLength_ = std::clamp(pat.lengthSteps, 1, kMaxSteps);
+    patternLength_ = std::max(1, pat.lengthSteps);
 
     AudioCommand acLen;
     acLen.type = AudioCommandType::SetPatternLength;
@@ -304,9 +304,9 @@ bool ProjectState::stepAt(int ch, int step) const noexcept
 {
     if (ch < 0 || ch >= static_cast<int>(channels_.size()))
         return false;
-    if (step < 0 || step >= kMaxSteps)
+    if (step < 0)
         return false;
-    return (channels_[static_cast<std::size_t>(ch)].stepMask & (uint64_t{1} << step)) != 0;
+    return channels_[static_cast<std::size_t>(ch)].pianoRoll.hasStepHit(step);
 }
 
 bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
@@ -461,7 +461,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
                 return;
-            if (c.step < 0 || c.step >= kMaxSteps)
+            if (c.step < 0)
                 return;
             channels_[static_cast<std::size_t>(c.channel)].pianoRoll.toggleStepHit(c.step);
             pushChannelSteps(c.channel);
@@ -470,7 +470,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
                 return;
-            if (c.step < 0 || c.step >= kMaxSteps)
+            if (c.step < 0)
                 return;
             channels_[static_cast<std::size_t>(c.channel)].pianoRoll.setStepHit(c.step, c.active);
             pushChannelSteps(c.channel);
@@ -481,8 +481,8 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 return;
             const int minCh = std::clamp(std::min(c.minChannel, c.maxChannel), 0, static_cast<int>(channels_.size()) - 1);
             const int maxCh = std::clamp(std::max(c.minChannel, c.maxChannel), 0, static_cast<int>(channels_.size()) - 1);
-            const int minSt = std::clamp(std::min(c.minStep, c.maxStep), 0, kMaxSteps - 1);
-            const int maxSt = std::clamp(std::max(c.minStep, c.maxStep), 0, kMaxSteps - 1);
+            const int minSt = std::max(0, std::min(c.minStep, c.maxStep));
+            const int maxSt = std::max(0, std::max(c.minStep, c.maxStep));
 
             for (int ch = minCh; ch <= maxCh; ++ch)
             {
@@ -562,7 +562,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             const int minSt = std::clamp(c.minStep, 0, lastStep);
             const int maxSt = (c.maxStep < c.minStep) ? lastStep : std::clamp(c.maxStep, minSt, lastStep);
 
-            const int every = std::min(c.every, kMaxSteps);
+            const int every = c.every;
             int offset = 0;
             if (every > 0)
             {
@@ -884,7 +884,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         },
         [this](const cmd::SetPatternLength& c)
         {
-            patternLength_ = std::clamp(c.steps, 1, kMaxSteps);
+            patternLength_ = std::max(1, c.steps);
             AudioCommand ac;
             ac.type = AudioCommandType::SetPatternLength;
             ac.intValue = patternLength_;
@@ -4174,7 +4174,7 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
         closeEditorCallback_(nullptr);
 
     bpm_ = std::clamp(snapshot.bpm, 20.0, 999.0);
-    patternLength_ = std::clamp(snapshot.patternLength, 1, kMaxSteps);
+    patternLength_ = std::max(1, snapshot.patternLength);
     mixerEdges_ = snapshot.mixerEdges;
 
     {
