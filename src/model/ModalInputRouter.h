@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectCommand.h"
+#include "ExpressionController.h"
 #include "PianoRoll.h"
 #include "QwertyPiano.h"
 
@@ -219,6 +220,8 @@ public:
     InputMode helpReturnMode() const noexcept { return helpReturnMode_; }
 
     const QwertyPianoConfig& qwertyConfig() const noexcept { return qwertyConfig_; }
+    ExpressionController& expressionController() noexcept { return expression_; }
+    const ExpressionController& expressionController() const noexcept { return expression_; }
     void togglePlayQwerty(std::vector<ProjectCommand>& outCmds);
     void applyQwertyConfig(const cmd::ConfigureQwertyPiano& cfg, std::vector<ProjectCommand>& outCmds);
 
@@ -271,6 +274,7 @@ private:
     static constexpr std::size_t kMaxCommandHistory = 64;
 
     QwertyPianoConfig qwertyConfig_{};
+    ExpressionController expression_{};
     std::unordered_map<char, int> activeQwertyNotes_;
 
     std::string commandBuffer_;

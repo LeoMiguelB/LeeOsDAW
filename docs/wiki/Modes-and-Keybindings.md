@@ -354,3 +354,20 @@ flowchart LR
   - `r`: Grab-Resize right edge (`T` flips Trim ↔ Stretch live on Audio clips)
   - `M`: Grab-Move clip across tracks & timeline
   - Any Vim motion (`h`/`l`, `H`/`L`, `w`/`b`/`e`, `W`/`B`, `0`/`^`/`$`, plus `j`/`k`/`gg`/`G` in Move) + `gs` updates the clip live with a statusline readout (`[GRAB STRETCH 1.25x · 2.0b]`, `[GRAB MOVE Trk N · Bar B]`). `Enter` commits as 1 atomic undo step; `Esc` cleanly rolls back clip & cursor without polluting undo/redo history.
+
+
+### 2D Pointer Expression Controller (`PLAY` mode)
+
+Inside `PLAY` mode, LeeOsDAW supports an optional 2D pointer expression controller driven by relative mouse/trackpad movement. Because `PLAY` mode is an explicit modal performance state, `Esc` always guarantees immediate release of pointer capture and restores normal OS cursor control (alongside All Notes Off).
+
+- **`Ctrl+E`**: Toggle 2D Expression Capture on/off (only inside `PLAY` mode).
+- **`Ctrl+L`**: Toggle release mode between `SPRING` (returns to neutral center on release) and `LATCH` (holds last position).
+- **`Esc`**: Immediately releases pointer capture and exits `PLAY` mode.
+
+The normalized 2D space `(X, Y)` spans `[-1, +1]` centered at `(0, 0)`:
+
+- **Vertical (`Y`, near `X = 0`)**: Volume / Expression (`0 dB` unity at center, boost up to `+6 dB` upward, smooth attenuation downward with mute only at the extreme bottom).
+- **Horizontal (`X`, near `Y = 0`)**: Axis B (selectable secondary target, audible while `Y` stays near center).
+- **Diagonal (`|X|` and `|Y|` outside the cardinal deadzone)**: Axis C (emergent third parameter that stays at `0` on pure cardinal sweeps and blooms smoothly in diagonal zones).
+
+> **Known OS Limitation — Palm Rejection:** Laptop operating systems commonly enable "Disable touchpad while typing", suppressing trackpad movement for ~200–500 ms after letter keypresses. Expression sweeps are therefore best performed after triggering/sustaining playback or with an external mouse (which is unaffected).

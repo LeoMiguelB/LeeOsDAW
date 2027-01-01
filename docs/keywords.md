@@ -123,3 +123,5 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 - **`H` / `L` & `Ctrl-d` / `Ctrl-u`**: Counted mid-tier jumps (`±1 bar` Playlist, `±1 beat` Piano Roll, `±16 steps` Channel Rack; `±1 octave` Piano Roll, half-page Browser/Channel Rack/Sample Picker, `±6 dB` Mixer).
 - **`g1`–`g8`, `r`, `M`, `<` / `>`, `C` (Mixer)**: Direct FX slot select moved to `g1`–`g8` (unblocking Vim counts like `20j`); `r` unity `0 dB`, `M` `-inf`, `<`/`>` `±0.25` pan, `C` center pan.
 - **`GRAB` mode (`t` / `r` / `M` in Playlist)**: Interactive clip stretch (`t`), resize (`r`; `T` flips Trim ↔ Stretch live), and move (`M`) with live statusline readout, `Enter` 1-step undo commit, and `Esc` clean rollback.
+
+- **2D Expression Controller (`PLAY` mode)** — `Ctrl+E` to toggle capture, `Ctrl+L` to toggle `SPRING`/`LATCH`, `Esc` to release. See [Modes and Keybindings](wiki/Modes-and-Keybindings.md).
