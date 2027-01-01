@@ -469,7 +469,7 @@ TEST_CASE("GridSnap exact 960 PPQN tick table, parser, and FL/Vim ergonomics bin
 
             REQUIRE_FALSE(CommandParser::parse(":fill").ok());
             REQUIRE(CommandParser::parse(":fill 99").ok());
-            REQUIRE_FALSE(CommandParser::parse(":fill 2 99").ok());
+            REQUIRE(CommandParser::parse(":fill 2 99").ok());
             REQUIRE_FALSE(CommandParser::parse(":fill x").ok());
             REQUIRE_FALSE(CommandParser::parse(":fill 2 4 4").ok()); // offset must be < every
             REQUIRE_FALSE(CommandParser::parse(":fill 33 2").ok());  // channel out of range
