@@ -193,7 +193,7 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 
 ## `PLAY` Mode (FL Studio–Style 2-Row QWERTY Piano & Live MIDI Recording)
 
-Press **`Ctrl-t`** (from any non-text-input mode) or **`P`** (`Shift+p`) in `NORMAL` mode — or run `:qwerty` / pick `"Toggle QWERTY Piano Mode (Ctrl+T)"` in `/` — to turn your computer keyboard into a full FL Studio–style 2-row polyphonic MIDI controller for the focused channel. OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker` + exact key-down note tracking) so sustained synth and 808 notes never hang. Pressed keys highlight in real time on the **Piano Roll** left keyboard strip, and the statusline shows `PLAY [Oct C4-E6 | Vel 100 | Chromatic | REC]`.
+Press **`Ctrl-t`** (from any non-text-input mode) or **`P`** (`Shift+p`) in `NORMAL` mode — or run `:qwerty` / pick `"Toggle QWERTY Piano Mode (Ctrl+T)"` in `/` — to turn your computer keyboard into a full FL Studio–style 2-row polyphonic MIDI controller for the focused channel. If a plugin editor has keyboard focus, click a pane in the main DAW window first; the editor stays open and PLAY-mode note keys reach the selected channel. OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker` + exact key-down note tracking) so sustained synth and 808 notes never hang. Pressed keys highlight in real time on the **Piano Roll** left keyboard strip, and the statusline shows `PLAY [Oct C4-E6 | Vel 100 | Chromatic | REC]`.
 
 | Key (`PLAY` Mode) | Action |
 | :--- | :--- |
@@ -293,15 +293,15 @@ Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument t
 
 ## `HELP` Mode (In-DAW Help Overlay)
 
-Press `F1` (from any mode), `?` in `NORMAL` mode, or run `:help [page]` (1-based page number). Help opens as a centred overlay inside the DAW window — no separate OS window — with every line of the page reachable by scrolling. Pages come from `src/ui/help_pages/*.md` (embedded at build time).
+Press `F1` (from any mode), `?` in `NORMAL` mode, or run `:help [page]` (1-based page number). Help opens as a centred overlay inside the DAW window — no separate OS window. Embedded Markdown pages render as native formatted headings, paragraphs, nested lists, bold key names, and shortcut tables; long text wraps to the modal width. `j`/`k` and other scroll motions move through rendered rows, including wrapped continuations. Pages come from `src/ui/help_pages/*.md` (embedded at build time).
 
 | Key | Action |
 | :--- | :--- |
-| `j` / `k`, `Up` / `Down` | Scroll by one line (counts supported, e.g. `5j`) |
+| `j` / `k`, `Up` / `Down` | Scroll by one rendered row (counts supported, e.g. `5j`) |
 | `Ctrl-d` / `Ctrl-u` | Half-page down / up |
 | `gg` / `G` | Top / bottom |
 | `h` / `l`, `[` / `]` | Previous / next help page |
-| Mouse wheel | Scroll by line |
+| Mouse wheel | Scroll by rendered rows |
 | `q` / `Esc` / `F1` | Close; restores the exact mode/focus active before opening |
 
 While `HELP` is open it swallows all keys — nothing leaks to the panes underneath.

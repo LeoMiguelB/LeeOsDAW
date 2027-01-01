@@ -55,6 +55,7 @@ There is no single-key shortcut that directly inserts a plugin—use either **`/
 
 ### 3. Open the GUI or tweak parameters headlessly
 - **Open native GUI (CLAP, VST3, LV2):** Focus the channel or mixer strip and press **`go`**. By default, editors open in **Attached (Overlay)** mode — centered over the DAW with `alwaysOnTop` and OS transient-parent hints (`WM_TRANSIENT_FOR` on X11, `GWLP_HWNDPARENT` on Windows), automatically re-centering as you move or resize LeeOsDAW.
+- **Return keyboard focus while editor stays open:** Click a pane in the main DAW window. The editor remains open; enter **`PLAY`** mode with **`Ctrl-t`** or **`P`**, then press a mapped note key to play the selected channel's plugin.
 - **Detach / re-attach:** Click **Detach / Attach** in the editor header bar, press **`Ctrl-Shift-d`**, run **`:editor <attach|detach|toggle>`**, or use the **`/`** palette. Close the window or press **`Ctrl-Esc`** to return focus to `NORMAL` mode.
 - **No GUI needed (`:param`):** Use `slot = 0` for a channel instrument, or `1..8` for a mixer FX slot:
   ```text

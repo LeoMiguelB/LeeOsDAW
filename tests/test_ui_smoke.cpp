@@ -17,6 +17,8 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -25,6 +27,33 @@
 
 namespace
 {
+
+struct CountingInstrument final : leeos::IPluginNode
+{
+    leeos::PluginDescriptor desc{"count:ui-inst", "UI Counter", "Test", "", leeos::PluginFormat::Test, true, 0, 2, 0};
+    int noteOnCount = 0;
+
+    const leeos::PluginDescriptor& descriptor() const noexcept override { return desc; }
+    void prepare(double, int) override {}
+    void reset() noexcept override {}
+    void processBlock(float* left, float* right, int numSamples, const leeos::PluginEventSlice& events) noexcept override
+    {
+        std::fill_n(left, numSamples, 0.0f);
+        std::fill_n(right, numSamples, 0.0f);
+        for (int i = 0; i < events.count; ++i)
+            if (events.events[i].kind == leeos::PluginEventKind::NoteOn)
+                ++noteOnCount;
+    }
+    int ownLatencySamples() const noexcept override { return 0; }
+    bool isBypassed() const noexcept override { return false; }
+    void setBypassed(bool) noexcept override {}
+    int paramCount() const noexcept override { return 0; }
+    leeos::PluginParamInfo paramInfo(int) const override { return {}; }
+    void setParamNormalized(uint32_t, float) noexcept override {}
+    float getParamNormalized(uint32_t) const noexcept override { return 0.0f; }
+    std::vector<uint8_t> saveStateBytes() const override { return {}; }
+    bool loadStateBytes(const std::vector<uint8_t>&) override { return true; }
+};
 
 void sendVimString(leeos::ModalInputRouter& router,
                    leeos::ProjectState& state,
@@ -410,6 +439,53 @@ TEST_CASE("Value adjustment readouts, sticky error clearing, and PluginEditorWin
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("Returning to the main window restores PLAY-mode plugin input", "[ui][editor][qwerty]")
+{
+    juce::ScopedJuceInitialiser_GUI juceGui;
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 128);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader);
+
+    leeos::WorkspaceComponent workspace(engine, state, nullptr);
+    workspace.setBounds(0, 0, 1280, 720);
+    workspace.resized();
+
+    auto synth = std::make_shared<CountingInstrument>();
+    REQUIRE(state.setChannelInstrumentPlugin(0, synth));
+
+    // PLAY-mode notes still reach a plugin before any editor window has been opened.
+    REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    const int midiNote = workspace.router().qwertyConfig().mapKeyToMidiNote('q');
+    REQUIRE(midiNote >= 0);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('q'))); // Suppressed OS key auto-repeat.
+    std::array<float, 128> outL{};
+    std::array<float, 128> outR{};
+    engine.processBlock(outL.data(), outR.data(), static_cast<int>(outL.size()));
+    REQUIRE(synth->noteOnCount == 1);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('g', juce::ModifierKeys{}, 'g')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('o', juce::ModifierKeys{}, 'o')));
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PlayQwerty);
+    // A rack interaction returns keyboard ownership without closing the editor or leaving PLAY mode.
+    workspace.channelRackPane().simulateStepClick(0, 0);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PlayQwerty);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
+    engine.processBlock(outL.data(), outR.data(), static_cast<int>(outL.size()));
+    REQUIRE(synth->noteOnCount == 2);
+
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    state.setChannelInstrumentPlugin(0, nullptr);
+    engine.clearActivePlanForTeardown();
+}
+
 TEST_CASE("Sandbox UI: CRASHED badges, :sandbox, :reload, gr, and external EditorClosed focus restore",
           "[ui][plugin_sandbox][smoke]")
 {
@@ -460,6 +536,10 @@ TEST_CASE("Sandbox UI: CRASHED badges, :sandbox, :reload, gr, and external Edito
     REQUIRE(mocks[0]->isEditorOpen());
     mocks[0]->injectEditorClosed(0u);
     workspace.pollPluginHealth();
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
+    REQUIRE(workspace.router().mode() == leeos::InputMode::PlayQwerty);
+    REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
     REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
 
     // Crash both workers -> render offscreen with CRASHED badges on Channel Rack, Mixer, and Statusline.
@@ -1666,6 +1746,24 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     REQUIRE_FALSE(dynamic_cast<juce::DocumentWindow*>(&workspace.helpOverlay()) != nullptr);
     REQUIRE(workspace.helpModel().pageIndex() == 0);
     render();
+    REQUIRE(workspace.helpOverlay().visualRowCount() > workspace.helpModel().currentBlockCount());
+    REQUIRE(std::any_of(workspace.helpOverlay().visualRows().begin(),
+                        workspace.helpOverlay().visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::Heading && row.headingLevel > 1;
+                        }));
+    REQUIRE(std::any_of(workspace.helpOverlay().visualRows().begin(),
+                        workspace.helpOverlay().visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem
+                                && std::any_of(row.inlines.begin(), row.inlines.end(),
+                                    [](const leeos::HelpInline& run) { return run.bold; });
+                        }));
+    const int initialPageRows = workspace.helpOverlay().visualRowCount();
+    workspace.setBounds(0, 0, 900, 420);
+    workspace.resized();
+    REQUIRE(workspace.helpModel().totalVisualRows() == workspace.helpOverlay().visualRowCount());
+    REQUIRE(workspace.helpOverlay().visualRowCount() <= initialPageRows);
 
     // Vim motions: counts, gg/G, page keys; unknown keys never leak through.
     const auto cursorBefore = workspace.router().cursor();
@@ -1689,6 +1787,7 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     sendChar('l');
     REQUIRE(workspace.helpModel().pageIndex() == 1);
     REQUIRE(workspace.helpModel().pageIndicator().rfind("Page 2/5", 0) == 0);
+    REQUIRE(workspace.helpModel().totalVisualRows() == workspace.helpOverlay().visualRowCount());
     render();
 
     // Wheel scrolling through the overlay callback path.
@@ -1733,6 +1832,71 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
     REQUIRE(workspace.router().mode() == leeos::InputMode::Visual);
     REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+
+    leeos::HelpModel formattedModel;
+    const std::string longText =
+        "A long paragraph demonstrates width-sensitive wrapping across the available modal "
+        "area while keeping **important keyboard names** bold and reachable through row scrolling. ";
+    formattedModel.setPagesFromTexts({
+        "# Formatting fixture\n## Section\n" + longText + longText + longText
+        + "\n\n- Outer item\n  - Nested item with a long continuation that also wraps when the modal is narrow\n\n"
+        + "| Key | Action |\n|-----|--------|\n| **j** | Move down through the rendered rows |\n"
+    });
+    formattedModel.open();
+    leeos::HelpOverlay formattedOverlay;
+    formattedOverlay.setBounds(0, 0, 520, 360);
+    formattedOverlay.setViewData(formattedModel);
+    const int narrowRows = formattedOverlay.visualRowCount();
+    REQUIRE(narrowRows > formattedModel.currentBlockCount());
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::Heading && row.headingLevel == 2;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem && row.listDepth == 1;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem
+                                && row.listDepth == 1 && row.listContinuation;
+                        }));
+    REQUIRE(std::count_if(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                          [](const leeos::HelpOverlay::VisualRow& row) {
+                              return row.kind == leeos::HelpBlockKind::Paragraph;
+                          }) > 1);
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::TableRow && row.tableHeader;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return std::any_of(row.inlines.begin(), row.inlines.end(),
+                                [](const leeos::HelpInline& run) { return run.bold; });
+                        }));
+    {
+        juce::Image image(juce::Image::ARGB, 520, 360, true);
+        juce::Graphics graphics(image);
+        formattedOverlay.paintEntireComponent(graphics, true);
+        REQUIRE(image.isValid());
+    }
+
+    formattedModel.setVisualRowCounts(narrowRows, formattedOverlay.visibleLines());
+    for (const char c : std::string("9999j"))
+    {
+        leeos::KeyInput key;
+        key.ch = c;
+        formattedModel.handleKey(key, formattedOverlay.visibleLines());
+    }
+    REQUIRE(formattedModel.scrollOffset() == formattedModel.maxScrollOffset(formattedOverlay.visibleLines()));
+    REQUIRE(formattedModel.scrollOffset() + formattedModel.visibleRows() == narrowRows);
+
+    formattedOverlay.setBounds(0, 0, 900, 360);
+    formattedOverlay.setViewData(formattedModel);
+    REQUIRE(formattedOverlay.visualRowCount() < narrowRows);
+    formattedModel.setVisualRowCounts(formattedOverlay.visualRowCount(), formattedOverlay.visibleLines());
+    REQUIRE(formattedModel.scrollOffset()
+            == formattedModel.maxScrollOffset(formattedOverlay.visibleLines()));
 
     engine.clearActivePlanForTeardown();
 }

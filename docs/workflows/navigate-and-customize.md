@@ -33,6 +33,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
 | Quit | `:q` / `:quit` |
 
+Help pages render their embedded Markdown as native documentation: headings, nested lists, bold keyboard names, and shortcut tables use distinct styling, while long text wraps to the modal width. Scroll motions traverse rendered rows so wrapped paragraphs and list items remain reachable.
+
 ---
 
 ## Key Everyday Concepts
@@ -68,6 +70,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 ### Play Live: QWERTY Piano, Scale Lock & Live MIDI Recording
 - **Hardware MIDI keyboards** work immediately in *every* mode.
 - **FL Studio–style QWERTY piano:** Focus any channel and press **`Ctrl-t`** (or **`P`** / `:qwerty`) to toggle `PLAY` mode:
+  - If a plugin editor has keyboard focus, click a main-window pane first; the editor remains open and mapped PLAY keys then reach the selected channel's instrument.
   - Lower row `z`–`/` plays `C4`–`E5`; upper row `q`–`p` plays `C5`–`E6` (with full black-key rows `s d g h j l ;` and `2 3 5 6 7 9 0`).
   - Shift octave with **`[` / `]`** (or `Left` / `Right`); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
   - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).

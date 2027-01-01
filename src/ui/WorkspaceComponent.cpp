@@ -9,6 +9,23 @@
 namespace leeos
 {
 
+class WorkspaceComponent::WorkspaceMouseFocusListener final : public juce::MouseListener
+{
+public:
+    explicit WorkspaceMouseFocusListener(WorkspaceComponent& workspace)
+        : workspace_(workspace)
+    {
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        workspace_.grabKeyboardFocus();
+    }
+
+private:
+    WorkspaceComponent& workspace_;
+};
+
 WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
                                        ProjectState& state,
                                        DeviceController* deviceController,
@@ -166,6 +183,8 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(samplePickerOverlay_);
     addChildComponent(pathsManagerOverlay_);
     addChildComponent(helpOverlay_);
+    mouseFocusListener_ = std::make_unique<WorkspaceMouseFocusListener>(*this);
+    addMouseListener(mouseFocusListener_.get(), true);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -213,6 +232,13 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
 WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
+    const auto removeMouseListenerRecursively = [this](auto&& self, juce::Component& component) -> void {
+        component.removeMouseListener(mouseFocusListener_.get());
+        for (int i = 0; i < component.getNumChildComponents(); ++i)
+            self(self, *component.getChildComponent(i));
+    };
+    removeMouseListenerRecursively(removeMouseListenerRecursively, *this);
+    mouseFocusListener_.reset();
     closePluginEditorWindow(nullptr);
     state_.setEditorAttachedChangedCallback(nullptr);
     state_.setExternalEditorClosedCallback(nullptr);
@@ -265,6 +291,8 @@ void WorkspaceComponent::resized()
     pathsManagerOverlay_.toFront(false);
     helpOverlay_.setBounds(getLocalBounds());
     helpOverlay_.toFront(false);
+    if (router_.mode() == InputMode::Help)
+        syncHelpOverlayLayout();
 
     notifyHostWindowMovedOrResized();
 }
@@ -303,6 +331,7 @@ void WorkspaceComponent::mouseMove(const juce::MouseEvent& event)
 
 void WorkspaceComponent::mouseDown(const juce::MouseEvent& event)
 {
+    grabKeyboardFocus();
     activeSplitter_ = paneLayout_.hitTestSplitter(event.x, event.y, lastPaneRects_);
 }
 
@@ -1629,8 +1658,7 @@ void WorkspaceComponent::refreshViews()
 
     if (router_.mode() == InputMode::Help)
     {
-        helpModel_.setVisibleLines(helpOverlay_.visibleLines());
-        helpOverlay_.setViewData(helpModel_);
+        syncHelpOverlayLayout();
         helpOverlay_.setVisible(true);
         helpOverlay_.toFront(false);
     }
@@ -1638,6 +1666,13 @@ void WorkspaceComponent::refreshViews()
     {
         helpOverlay_.setVisible(false);
     }
+}
+
+void WorkspaceComponent::syncHelpOverlayLayout()
+{
+    helpOverlay_.setViewData(helpModel_);
+    helpModel_.setVisualRowCounts(helpOverlay_.visualRowCount(), helpOverlay_.visibleLines());
+    helpOverlay_.setViewData(helpModel_);
 }
 
 void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)
@@ -1854,6 +1889,7 @@ void WorkspaceComponent::syncFocusFromMouse(FocusedPane pane, CursorPos cursor)
 {
     router_.syncFocusAndCursor(pane, cursor, makeGridContext());
     state_.setFocusedCursorForReload(router_.cursor());
+    grabKeyboardFocus();
     refreshViews();
 }
 

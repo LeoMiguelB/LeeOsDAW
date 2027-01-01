@@ -32,7 +32,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `bus` / `submix` / `group` | `:route ins1 ins5` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `bypass` | `:bypass <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `choke` / `cutself` / `cut self` | `c`, `C` button, or `:cutself <ch> [on\|off\|toggle]` | [Make a Beat](workflows/make-a-beat.md) |
-| `help` / `F1` / `?` | Open in-DAW help overlay (`HELP` mode: `j`/`k` counts, `Ctrl-d`/`Ctrl-u`, `gg`/`G`, `h`/`l` pages, `q`/`Esc` close), or `:help [page]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
+| `help` / `F1` / `?` | Open formatted, wrapping Markdown help overlay; scroll rendered rows with counted `j`/`k`, `Ctrl-d`/`Ctrl-u`, `gg`/`G`, mouse wheel, or change pages with `h`/`l`; `:help [page]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `chord` | Place overlapping notes at the same tick in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `clap` / `vst3` / `lv2` | Scan & host plugins (`:scan`, `:plugin`, `:fx`) | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `clip` | `:clip pat` / `:clip audio`, `Enter` in Playlist | [Arrange a Song](workflows/arrange-a-song.md) |
@@ -44,7 +44,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `delete` / `clear` | `x` (single item), `v` -> `d`/`x` (block), `:fill clear` / `:clearpr [<ch>]` (unified channel clear) | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `duck` / `sidechain` | `:sidechain <insU> <insV>` (zero-bleed key input) | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `duplicate` / `repeat` | `v` -> `y` -> `3p` | [Make a Beat](workflows/make-a-beat.md), [Arrange a Song](workflows/arrange-a-song.md) |
-| `editor` / `gui` / `window` / `attach` / `detach` | `go` opens native CLAP/VST3/LV2 GUI in Attached overlay mode (`Ctrl-Shift-d` or `:editor <attach\|detach\|toggle>` switches Attached ↔ Detached; `Ctrl-Esc` closes) | [Use & Recover Plugins](workflows/use-plugins.md) |
+| `editor` / `gui` / `window` / `attach` / `detach` | `go` opens native CLAP/VST3/LV2 GUI in Attached overlay mode (`Ctrl-Shift-d` or `:editor <attach\|detach\|toggle>` switches Attached ↔ Detached; `Ctrl-Esc` closes); click a main-window pane to restore PLAY input while leaving editor open | [Use & Recover Plugins](workflows/use-plugins.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `esc` / `cancel` / `stuck note` | `Esc` — return to `NORMAL`, All Notes Off | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `exit pane` / `close pane` / `hide pane` | `gp` / `ga` / `gb` (hide) or `Ctrl-w w/h/j/k/l` (leave focus) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `insert plugin` / `decent sampler` | `/` Fuzzy Palette, `:plugin <ch> <query>`, or `:fx <strip> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
@@ -67,7 +67,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `new channel from sample` | `Shift-Enter` in the picker | [Make a Beat](workflows/make-a-beat.md) |
 | `logs` / `diagnostics` | `~/.local/share/LeeOsDAW/logs/leeosdaw.log` & `crash.log` | [Plugins & Workflow](wiki/Plugins-and-Workflow.md) |
 | `loop` / `steps` / `pattern length` | `:steps <1..64>` | [Make a Beat](workflows/make-a-beat.md) |
-| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
+| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll); click the main window to restore PLAY input from an open plugin editor | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `mini-preview` / `stepview` | `gv` or `:stepview` | [Make a Beat](workflows/make-a-beat.md) |
 | `mixer` / `strip` | `Ctrl-w l` to focus Mixer, `h`/`l` switch strips | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `mode` / `pat` / `song` | `:mode pat\|song` or `/` Palette `Toggle Pattern / Song Mode` | [Arrange a Song](workflows/arrange-a-song.md) |
