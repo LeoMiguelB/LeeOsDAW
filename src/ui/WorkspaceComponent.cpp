@@ -72,6 +72,9 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               closeSamplePickerModal(true);
               refreshViews();
           }})
+    , exportProgressOverlay_(ExportProgressOverlay::Callbacks{
+          [this]() { state_.cancelExport(); }
+      })
     , pathsManagerOverlay_(PathsManagerOverlay::Callbacks{
           [this](PathsManagerTab tab) {
               state_.pathsManager().setActiveTab(tab);
@@ -165,6 +168,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(fuzzyPalette_);
     addChildComponent(samplePickerOverlay_);
     addChildComponent(pathsManagerOverlay_);
+    addChildComponent(exportProgressOverlay_);
     addChildComponent(helpOverlay_);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
@@ -263,6 +267,8 @@ void WorkspaceComponent::resized()
     samplePickerOverlay_.toFront(false);
     pathsManagerOverlay_.setBounds(getLocalBounds());
     pathsManagerOverlay_.toFront(false);
+    exportProgressOverlay_.setBounds(getLocalBounds());
+    exportProgressOverlay_.toFront(false);
     helpOverlay_.setBounds(getLocalBounds());
     helpOverlay_.toFront(false);
 
@@ -323,6 +329,13 @@ bool WorkspaceComponent::keyPressed(const juce::KeyPress& key)
     const int code = key.getKeyCode();
     const bool isCtrl = key.getModifiers().isCtrlDown();
     const bool isShift = key.getModifiers().isShiftDown();
+
+    if (state_.isExporting())
+    {
+        if (code == juce::KeyPress::escapeKey)
+            state_.cancelExport();
+        return true;
+    }
 
     const bool isPaste = (isCtrl && (code == 'V' || code == 'v'))
                       || (isShift && code == juce::KeyPress::insertKey);
@@ -463,12 +476,34 @@ void WorkspaceComponent::handleKeyInput(const KeyInput& key)
     // F1 toggles the in-DAW help overlay from any mode.
     if (key.isFunction1)
     {
-        if (router_.mode() == InputMode::Help)
+        if (state_.isExporting())
+    {
+        exportProgressOverlay_.setViewData(state_.exportSnapshot());
+        exportProgressOverlay_.setVisible(true);
+        exportProgressOverlay_.toFront(false);
+    }
+    else
+    {
+        exportProgressOverlay_.setVisible(false);
+    }
+
+    if (router_.mode() == InputMode::Help)
             closeHelpModal();
         else
             openHelpModal(0);
         refreshViews();
         return;
+    }
+
+    if (state_.isExporting())
+    {
+        exportProgressOverlay_.setViewData(state_.exportSnapshot());
+        exportProgressOverlay_.setVisible(true);
+        exportProgressOverlay_.toFront(false);
+    }
+    else
+    {
+        exportProgressOverlay_.setVisible(false);
     }
 
     if (router_.mode() == InputMode::Help)
@@ -1627,6 +1662,17 @@ void WorkspaceComponent::refreshViews()
         pathsManagerOverlay_.setVisible(false);
     }
 
+    if (state_.isExporting())
+    {
+        exportProgressOverlay_.setViewData(state_.exportSnapshot());
+        exportProgressOverlay_.setVisible(true);
+        exportProgressOverlay_.toFront(false);
+    }
+    else
+    {
+        exportProgressOverlay_.setVisible(false);
+    }
+
     if (router_.mode() == InputMode::Help)
     {
         helpModel_.setVisibleLines(helpOverlay_.visibleLines());
@@ -1712,6 +1758,7 @@ void WorkspaceComponent::timerCallback()
     if (state_.pollLibraryIndex() && router_.mode() == InputMode::SamplePicker)
         samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
     state_.pollPluginHealth();
+    state_.pollExport();
     tickAuditions();
     Logger::instance().drainRtEvents();
     refreshViews();

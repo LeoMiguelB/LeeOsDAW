@@ -155,6 +155,9 @@ ProjectState::ProjectState(AudioEngine& engine, SampleLoader& loader, bool creat
 
 ProjectState::~ProjectState()
 {
+    exportCancelRequested_.store(true, std::memory_order_release);
+    if (exportThread_.joinable())
+        exportThread_.join();
     if (closeEditorCallback_)
         closeEditorCallback_(nullptr);
     engine_.clearActivePlanForTeardown();
@@ -2025,20 +2028,14 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 std::filesystem::create_directories(expDir, ec);
                 outPath = (expDir / outPath).string();
             }
-            const auto res = exportToWav(outPath, c.format);
-            if (res.ok)
+            if (startExportAsync(outPath, c.format))
             {
-                lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + outPath;
-                Logger::instance().logInfo("export",
-                    "Exported WAV: frames=" + std::to_string(res.framesWritten)
-                    + " path=" + outPath);
+                lastStatusMessage_ = "Exporting -> " + outPath;
+                Logger::instance().logInfo("export", "Started async WAV export: path=" + outPath);
             }
             else
             {
-                lastError_ = res.error;
-                lastStatusMessage_ = res.error;
-                Logger::instance().logError("export",
-                    "Export failed for '" + outPath + "': " + res.error);
+                lastStatusMessage_ = lastError_.empty() ? "Export already in progress" : lastError_;
             }
         },
         [this](const cmd::SetSandboxMode& c)
@@ -3814,7 +3811,10 @@ CompletedRecording ProjectState::stopRecordingAndImportClip()
     return rec;
 }
 
-ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat format)
+ExportResult ProjectState::exportToWav(const std::string& path,
+                                       ExportFormat format,
+                                       const ExportProgressCallback& onProgress,
+                                       const std::atomic<bool>* cancelFlag)
 {
     // Clone current snapshot into an isolated offline AudioEngine + ProjectState
     // so live playback is never disturbed and the bounce is 100% deterministic.
@@ -3867,7 +3867,10 @@ ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat for
             p->setOfflineBounceMode(true);
     }
 
-    ExportResult bounceRes = OfflineExporter::bounceEngine(offlineEngine, opts);
+    ExportResult bounceRes = OfflineExporter::bounceEngine(offlineEngine, opts, onProgress, cancelFlag);
+
+    if (bounceRes.cancelled)
+        return bounceRes;
 
     for (const auto& p : offlineState.livePlugins_)
     {
@@ -3877,6 +3880,187 @@ ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat for
         }
     }
     return bounceRes;
+}
+
+bool ProjectState::startExportAsync(const std::string& path, ExportFormat format)
+{
+    if (exportActive_.load(std::memory_order_acquire))
+    {
+        lastError_ = "Export already in progress";
+        return false;
+    }
+
+    if (exportThread_.joinable())
+        exportThread_.join();
+
+    // Capture everything needed on the caller thread so the worker never races with UI edits.
+    const double sampleRate = engine_.sampleRate();
+    const auto snap = captureSnapshot();
+    const auto cacheCopy = sampleCacheByPath_;
+    const auto factoryCopy = pluginFactory_;
+    const TransportMode modeCopy = transportMode_;
+    const int patternLenCopy = patternLength_;
+    const int64_t songEndTickCopy = playlist_.songEndTick();
+    const double bpmCopy = bpm_;
+
+    {
+        std::lock_guard<std::mutex> lock(exportMutex_);
+        exportOutputPath_ = path;
+        exportFormat_ = format;
+        pendingExportResult_ = {};
+    }
+    exportFramesDone_.store(0, std::memory_order_relaxed);
+    exportTotalFrames_.store(0, std::memory_order_relaxed);
+    exportPhase_.store(static_cast<int>(ExportPhase::Rendering), std::memory_order_relaxed);
+    exportCancelRequested_.store(false, std::memory_order_release);
+    exportDone_.store(false, std::memory_order_release);
+    exportActive_.store(true, std::memory_order_release);
+
+    exportThread_ = std::thread([this, path, format, sampleRate, snap, cacheCopy, factoryCopy,
+                                 modeCopy, patternLenCopy, songEndTickCopy, bpmCopy]() {
+        AudioEngine offlineEngine;
+        offlineEngine.prepareToPlay(sampleRate, 512);
+        SampleLoader offlineLoader(std::make_unique<ManualSampleExecutor>());
+        ProjectState offlineState(offlineEngine, offlineLoader, false);
+        offlineState.setPluginFactory(factoryCopy);
+        offlineState.sampleCacheByPath_ = cacheCopy;
+        for (const auto& kv : cacheCopy)
+            offlineState.liveSamples_.push_back(kv.second);
+
+        offlineState.restoreSnapshot(snap);
+        offlineLoader.pumpExecutor();
+        offlineState.pollSampleLoader();
+
+        const int64_t renderTicks = (modeCopy == TransportMode::Song)
+            ? songEndTickCopy
+            : static_cast<int64_t>(patternLenCopy) * static_cast<int64_t>(kTicksPerSixteenth);
+
+        const double seconds = (static_cast<double>(renderTicks) / kPpqn) * (60.0 / std::max(20.0, bpmCopy));
+        const int totalFrames = std::max(1, static_cast<int>(std::ceil(seconds * offlineEngine.sampleRate())));
+
+        AudioCommand playCmd;
+        playCmd.type = AudioCommandType::SetTransportPlaying;
+        playCmd.boolValue1 = true;
+        playCmd.boolValue2 = true;
+        offlineEngine.commandQueue().tryPush(playCmd);
+
+        int pdcTail = 0;
+        if (!offlineState.livePlans_.empty() && offlineState.livePlans_.back() != nullptr)
+            pdcTail = offlineState.livePlans_.back()->totalMasterLatencySamples;
+
+        ExportOptions opts;
+        opts.outputPath = path;
+        opts.format = format;
+        opts.sampleRate = offlineEngine.sampleRate();
+        opts.blockSize = 512;
+        opts.totalFrames = totalFrames;
+        opts.tailFrames = pdcTail;
+
+        exportTotalFrames_.store(totalFrames + pdcTail, std::memory_order_relaxed);
+
+        for (const auto& p : offlineState.livePlugins_)
+        {
+            if (p != nullptr)
+                p->setOfflineBounceMode(true);
+        }
+
+        ExportResult bounceRes = OfflineExporter::bounceEngine(
+            offlineEngine,
+            opts,
+            [this](const ExportProgress& prog) {
+                exportFramesDone_.store(prog.framesDone, std::memory_order_relaxed);
+                exportTotalFrames_.store(prog.totalFrames, std::memory_order_relaxed);
+                exportPhase_.store(static_cast<int>(prog.phase), std::memory_order_relaxed);
+            },
+            &exportCancelRequested_);
+
+        if (!bounceRes.cancelled)
+        {
+            for (const auto& p : offlineState.livePlugins_)
+            {
+                if (p != nullptr && p->healthState() == PluginHealthState::Crashed)
+                {
+                    bounceRes = {false, "Export failed: plugin '" + p->descriptor().name + "' crashed during offline bounce", 0};
+                    break;
+                }
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(exportMutex_);
+            pendingExportResult_ = std::move(bounceRes);
+        }
+        exportDone_.store(true, std::memory_order_release);
+    });
+
+    return true;
+}
+
+void ProjectState::cancelExport()
+{
+    if (!exportActive_.load(std::memory_order_acquire))
+        return;
+    exportCancelRequested_.store(true, std::memory_order_release);
+}
+
+bool ProjectState::pollExport()
+{
+    if (!exportDone_.load(std::memory_order_acquire))
+        return false;
+
+    if (exportThread_.joinable())
+        exportThread_.join();
+
+    ExportResult res;
+    std::string outPath;
+    {
+        std::lock_guard<std::mutex> lock(exportMutex_);
+        res = std::move(pendingExportResult_);
+        outPath = exportOutputPath_;
+        pendingExportResult_ = {};
+    }
+
+    exportDone_.store(false, std::memory_order_release);
+    exportActive_.store(false, std::memory_order_release);
+
+    if (res.cancelled)
+    {
+        lastError_.clear();
+        lastStatusMessage_ = "Export cancelled: " + outPath;
+        Logger::instance().logInfo("export", "Export cancelled for '" + outPath + "'");
+    }
+    else if (res.ok)
+    {
+        lastError_.clear();
+        lastStatusMessage_ = "Exported " + std::to_string(res.framesWritten) + " frames -> " + outPath;
+        Logger::instance().logInfo("export",
+            "Exported WAV: frames=" + std::to_string(res.framesWritten)
+            + " path=" + outPath);
+    }
+    else
+    {
+        lastError_ = res.error;
+        lastStatusMessage_ = res.error;
+        Logger::instance().logError("export",
+            "Export failed for '" + outPath + "': " + res.error);
+    }
+    return true;
+}
+
+ProjectState::ExportSnapshot ProjectState::exportSnapshot() const
+{
+    ExportSnapshot snap;
+    snap.active = exportActive_.load(std::memory_order_acquire);
+    snap.cancelled = exportCancelRequested_.load(std::memory_order_acquire);
+    snap.framesDone = exportFramesDone_.load(std::memory_order_relaxed);
+    snap.totalFrames = exportTotalFrames_.load(std::memory_order_relaxed);
+    snap.phase = static_cast<ExportPhase>(exportPhase_.load(std::memory_order_relaxed));
+    if (snap.totalFrames > 0)
+        snap.fraction = std::clamp(static_cast<float>(snap.framesDone) / static_cast<float>(snap.totalFrames), 0.0f, 1.0f);
+    std::lock_guard<std::mutex> lock(exportMutex_);
+    snap.outputPath = exportOutputPath_;
+    snap.format = exportFormat_;
+    return snap;
 }
 
 bool ProjectState::setNodeLatencyForTest(int nodeId, int latencySamples)

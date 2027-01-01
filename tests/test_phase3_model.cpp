@@ -430,4 +430,56 @@ TEST_CASE("ProjectState SetBpm updates unstretched audio clip durationTicks and 
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("OfflineExporter reports monotonic progress and respects cancellation", "[phase3][export]")
+{
+    using namespace leeos;
+
+    const auto tmpDir = std::filesystem::temp_directory_path() / "leeos_export_progress_test";
+    std::filesystem::remove_all(tmpDir);
+    std::filesystem::create_directories(tmpDir);
+
+    const std::string okPath = (tmpDir / "ok.wav").string();
+    const std::string cancelPath = (tmpDir / "cancelled.wav").string();
+
+    AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+    ProjectState state(engine, loader, true);
+    state.setPluginFactory(makeP3PluginFactory);
+    state.applyCommand(cmd::SetBpm{120.0});
+    state.applyCommand(cmd::LoadInstrumentPlugin{0, "LeadSynth"});
+    state.applyCommand(cmd::TogglePianoRollNote{0, 0, 60, 480, 0.9f});
+
+    std::vector<ExportProgress> events;
+    const auto resOk = state.exportToWav(okPath, ExportFormat::Wav32Float, [&](const ExportProgress& p) {
+        events.push_back(p);
+    });
+    REQUIRE(resOk.ok);
+    REQUIRE(!resOk.cancelled);
+    REQUIRE(std::filesystem::exists(okPath));
+    REQUIRE(events.size() >= 3);
+    REQUIRE(events.front().framesDone == 0);
+    REQUIRE(events.back().phase == ExportPhase::WritingWav);
+    REQUIRE(events.back().fraction() == Catch::Approx(1.0f));
+    for (std::size_t i = 1; i < events.size(); ++i)
+        REQUIRE(events[i].framesDone >= events[i - 1].framesDone);
+
+    std::atomic<bool> cancelFlag{false};
+    int seenBlocks = 0;
+    const auto resCancel = state.exportToWav(
+        cancelPath,
+        ExportFormat::Wav32Float,
+        [&](const ExportProgress& p) {
+            if (p.phase == ExportPhase::Rendering && ++seenBlocks >= 2)
+                cancelFlag.store(true);
+        },
+        &cancelFlag);
+    REQUIRE(!resCancel.ok);
+    REQUIRE(resCancel.cancelled);
+    REQUIRE(!std::filesystem::exists(cancelPath));
+
+    std::filesystem::remove_all(tmpDir);
+}
+
+
 
