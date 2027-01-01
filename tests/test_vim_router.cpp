@@ -216,13 +216,17 @@ TEST_CASE("ModalInputRouter InsertStep auto-advance and PlayQwerty isolation", "
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 76);
 
     cmds = router.handleKey(kChar('x'), ctx);
-    REQUIRE(cmds.empty());
+    REQUIRE(cmds.size() == 3);
+    for (const auto& cmd : cmds)
+        REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(cmd).isNoteOn);
     cmds = router.handleKey(kChar('a'), ctx);
     REQUIRE(cmds.size() == 1);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
 
     cmds = router.handleKey(kChar('z'), ctx);
-    REQUIRE(cmds.empty());
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
+    REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(cmds[0]).isNoteOn);
     cmds = router.handleKey(kChar('a'), ctx);
     REQUIRE(cmds.size() == 1);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 60);
