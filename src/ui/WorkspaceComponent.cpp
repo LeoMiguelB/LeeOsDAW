@@ -166,6 +166,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(samplePickerOverlay_);
     addChildComponent(pathsManagerOverlay_);
     addChildComponent(helpOverlay_);
+    addMouseListener(this, true);
 
     state_.setOpenEditorCallback([this](IPluginNode* plugin, const std::string& title) {
         openPluginEditorWindow(plugin, title);
@@ -213,6 +214,12 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
 WorkspaceComponent::~WorkspaceComponent()
 {
     stopTimer();
+    const auto removeMouseListenerRecursively = [this](auto&& self, juce::Component& component) -> void {
+        component.removeMouseListener(this);
+        for (int i = 0; i < component.getNumChildComponents(); ++i)
+            self(self, *component.getChildComponent(i));
+    };
+    removeMouseListenerRecursively(removeMouseListenerRecursively, *this);
     closePluginEditorWindow(nullptr);
     state_.setEditorAttachedChangedCallback(nullptr);
     state_.setExternalEditorClosedCallback(nullptr);
@@ -303,7 +310,13 @@ void WorkspaceComponent::mouseMove(const juce::MouseEvent& event)
 
 void WorkspaceComponent::mouseDown(const juce::MouseEvent& event)
 {
+    grabKeyboardFocus();
     activeSplitter_ = paneLayout_.hitTestSplitter(event.x, event.y, lastPaneRects_);
+}
+
+void WorkspaceComponent::mouseDown(const juce::MouseEvent&, juce::Component*)
+{
+    grabKeyboardFocus();
 }
 
 void WorkspaceComponent::mouseDrag(const juce::MouseEvent& event)
@@ -1854,6 +1867,7 @@ void WorkspaceComponent::syncFocusFromMouse(FocusedPane pane, CursorPos cursor)
 {
     router_.syncFocusAndCursor(pane, cursor, makeGridContext());
     state_.setFocusedCursorForReload(router_.cursor());
+    grabKeyboardFocus();
     refreshViews();
 }
 

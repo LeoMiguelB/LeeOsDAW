@@ -1186,6 +1186,12 @@ TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneS
     REQUIRE(counter->noteOnCount == 1); // Exactly 1 trigger, zero double-trigger!
     state.applyCommand(leeos::cmd::TogglePlay{});
 
+    // Live QWERTY/MIDI note commands also reach a hosted instrument exactly once.
+    counter->noteOnCount = 0;
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.85f, true});
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(counter->noteOnCount == 1);
+
     // 5. :clearpr logs INFO [edit]
     state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
     const auto logPath = leeos::Logger::instance().logFilePath();

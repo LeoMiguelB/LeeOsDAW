@@ -33,6 +33,7 @@ namespace leeos
 
 class WorkspaceComponent : public juce::Component,
                            public juce::DragAndDropContainer,
+                           private juce::MouseListener,
                            private juce::Timer
 {
 public:
@@ -103,6 +104,7 @@ public:
 
 private:
     void timerCallback() override;
+    void mouseDown(const juce::MouseEvent& event, juce::Component* source) override;
     GridContext makeGridContext() const;
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
     void rebuildFuzzyEntries();
