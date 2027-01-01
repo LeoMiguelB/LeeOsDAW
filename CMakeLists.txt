@@ -295,6 +295,7 @@ add_library(leeos_ui STATIC
     src/ui/FuzzyPaletteOverlay.cpp
     src/ui/IFileDialogBackend.cpp
     src/ui/SamplePickerOverlay.cpp
+    src/ui/ExportProgressOverlay.cpp
     src/ui/PathsManagerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
     src/ui/HelpOverlay.cpp

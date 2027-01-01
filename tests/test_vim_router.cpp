@@ -204,16 +204,32 @@ TEST_CASE("ModalInputRouter InsertStep auto-advance and PlayQwerty isolation", "
     router.handleKey(kChar('P', true), ctx);
     REQUIRE(router.mode() == InputMode::PlayQwerty);
 
-    cmds = router.handleKey(kChar('z'), ctx);
+    cmds = router.handleKey(kChar('a'), ctx);
     REQUIRE(cmds.size() == 1);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 60);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).isNoteOn);
 
-    cmds = router.handleKey(kChar('q'), ctx);
+    cmds = router.handleKey(kChar('k'), ctx);
     REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
 
-    cmds = router.handleKey(kChar('i'), ctx);
-    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 84);
+    cmds = router.handleKey(kChar(';'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 76);
+
+    cmds = router.handleKey(kChar('x'), ctx);
+    REQUIRE(cmds.size() == 3);
+    for (const auto& cmd : cmds)
+        REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(cmd).isNoteOn);
+    cmds = router.handleKey(kChar('a'), ctx);
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
+
+    cmds = router.handleKey(kChar('z'), ctx);
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 72);
+    REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(cmds[0]).isNoteOn);
+    cmds = router.handleKey(kChar('a'), ctx);
+    REQUIRE(cmds.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(cmds[0]).midiNote == 60);
 
     cmds = router.handleKey(kEsc(), ctx);
     REQUIRE(router.mode() == InputMode::Normal);
@@ -1627,7 +1643,7 @@ TEST_CASE("QWERTY Piano FL-style 2-row layout, Ctrl+T toggle, octave/velocity, s
     router.handleKey(ctrlKey('t'), ctx);
     REQUIRE(router.mode() == InputMode::PlayQwerty);
 
-    // 2. Full 2-row chromatic layout at default baseOctave=4 (C4=60) including l . ; / and 9 o 0 p
+    // 2. Full plugin-aligned piano-row chromatic layout at default baseOctave=4 (C4=60 .. E5=76)
     auto playNote = [&](char c) -> int {
         auto cmds = router.handleKey(kChar(c), ctx);
         REQUIRE(cmds.size() == 1);
@@ -1635,18 +1651,26 @@ TEST_CASE("QWERTY Piano FL-style 2-row layout, Ctrl+T toggle, octave/velocity, s
         REQUIRE(tn.isNoteOn);
         return tn.midiNote;
     };
-    REQUIRE(playNote('z') == 60); // C4
-    REQUIRE(playNote(',') == 72); // C5
-    REQUIRE(playNote('l') == 73); // C#5
-    REQUIRE(playNote('.') == 74); // D5
-    REQUIRE(playNote(';') == 75); // D#5
-    REQUIRE(playNote('/') == 76); // E5
-    REQUIRE(playNote('q') == 72); // C5
-    REQUIRE(playNote('i') == 84); // C6
-    REQUIRE(playNote('9') == 85); // C#6
-    REQUIRE(playNote('o') == 86); // D6
-    REQUIRE(playNote('0') == 87); // D#6
-    REQUIRE(playNote('p') == 88); // E6
+    REQUIRE(playNote('a') == 60); // C4
+    REQUIRE(playNote('w') == 61); // C#4
+    REQUIRE(playNote('s') == 62); // D4
+    REQUIRE(playNote('e') == 63); // D#4
+    REQUIRE(playNote('d') == 64); // E4
+    REQUIRE(playNote('f') == 65); // F4
+    REQUIRE(playNote('t') == 66); // F#4
+    REQUIRE(playNote('g') == 67); // G4
+    REQUIRE(playNote('y') == 68); // G#4
+    REQUIRE(playNote('h') == 69); // A4
+    REQUIRE(playNote('u') == 70); // A#4
+    REQUIRE(playNote('j') == 71); // B4
+    REQUIRE(playNote('k') == 72); // C5
+    REQUIRE(playNote('o') == 73); // C#5
+    REQUIRE(playNote('l') == 74); // D5
+    REQUIRE(playNote('p') == 75); // D#5
+    REQUIRE(playNote(';') == 76); // E5
+    REQUIRE(router.handleKey(kChar('q'), ctx).empty());
+    REQUIRE(router.handleKey(kChar('c'), ctx).empty());
+    REQUIRE(router.qwertyConfig().formatStatusBadge(false).find("C4-E5") != std::string::npos);
 
     // Exit with Ctrl+T emits AllNotesOff
     auto exitCmds = router.handleKey(ctrlKey('t'), ctx);
@@ -1654,22 +1678,40 @@ TEST_CASE("QWERTY Piano FL-style 2-row layout, Ctrl+T toggle, octave/velocity, s
     REQUIRE(exitCmds.size() == 1);
     REQUIRE(std::holds_alternative<cmd::AllNotesOff>(exitCmds[0]));
 
-    // 3. Octave shift ([ / ] and Left / Right) clamps to [0, 8] and releases held notes cleanly (no stuck notes)
+    // 3. Octave shift (z / x in Chromatic, [ / ] and Left / Right in all modes) clamps to [0, 8] and releases held notes cleanly
     router.handleKey(kChar('P'), ctx); // Shift+P enters PlayQwerty
     REQUIRE(router.mode() == InputMode::PlayQwerty);
-    auto holdZ = router.handleKey(kChar('z'), ctx);
-    REQUIRE(std::get<cmd::TriggerLiveNote>(holdZ[0]).midiNote == 60);
+    auto holdA = router.handleKey(kChar('a'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(holdA[0]).midiNote == 60);
 
-    // Shifting octave up while holding 'z' must emit NoteOff for MIDI 60 before shifting!
+    // Shifting octave up with 'x' while holding 'a' must emit NoteOff for MIDI 60 before shifting
+    auto octUpX = router.handleKey(kChar('x'), ctx);
+    REQUIRE(router.qwertyConfig().baseOctave == 5);
+    REQUIRE(octUpX.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(octUpX[0]).midiNote == 60);
+    REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(octUpX[0]).isNoteOn);
+
+    // New 'a' press now maps to C5 (72)
+    REQUIRE(playNote('a') == 72);
+    // Shifting octave down with 'z' while holding 'a' must emit NoteOff for MIDI 72 before shifting
+    auto octDownZ = router.handleKey(kChar('z'), ctx);
+    REQUIRE(router.qwertyConfig().baseOctave == 4);
+    REQUIRE(octDownZ.size() == 1);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(octDownZ[0]).midiNote == 72);
+    REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(octDownZ[0]).isNoteOn);
+
+    // Shifting octave up with ']' while holding 'a' still works
+    auto holdA2 = router.handleKey(kChar('a'), ctx);
+    REQUIRE(std::get<cmd::TriggerLiveNote>(holdA2[0]).midiNote == 60);
     auto octUp = router.handleKey(kChar(']'), ctx);
     REQUIRE(router.qwertyConfig().baseOctave == 5);
     REQUIRE(octUp.size() == 1);
     REQUIRE(std::get<cmd::TriggerLiveNote>(octUp[0]).midiNote == 60);
     REQUIRE_FALSE(std::get<cmd::TriggerLiveNote>(octUp[0]).isNoteOn);
 
-    // New 'z' press now maps to C5 (72)
-    REQUIRE(playNote('z') == 72);
-    router.handleKey(keyUp('z'), ctx);
+    // New 'a' press now maps to C5 (72)
+    REQUIRE(playNote('a') == 72);
+    router.handleKey(keyUp('a'), ctx);
 
     // Clamp lower [0] and upper [8]
     for (int i = 0; i < 12; ++i)
@@ -1705,9 +1747,9 @@ TEST_CASE("QWERTY Piano FL-style 2-row layout, Ctrl+T toggle, octave/velocity, s
         router.handleKey(kChar('-'), ctx);
     REQUIRE(router.qwertyConfig().velocity == 10);
 
-    auto velCmd = router.handleKey(kChar('z'), ctx);
+    auto velCmd = router.handleKey(kChar('a'), ctx);
     REQUIRE(std::get<cmd::TriggerLiveNote>(velCmd[0]).velocity == Catch::Approx(10.0f / 127.0f).margin(1e-4f));
-    router.handleKey(keyUp('z'), ctx);
+    router.handleKey(keyUp('a'), ctx);
 
     // 5. Scale lock presets (Tab cycles scale, Shift+Tab cycles root) map strictly in-key
     KeyInput tab; tab.isTab = true;

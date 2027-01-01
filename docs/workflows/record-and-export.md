@@ -62,6 +62,7 @@ Capture live hardware audio without glitching playback, and bounce deterministic
    ```
 
 - **Automatic PDC tail flush:** Mixer latency is appended automatically so delayed FX tails and reverbs are never cut off.
+- **Async progress screen & cancel:** Export runs off the UI thread with a live progress overlay (filename, phase, bar, percentage, frame count). Press `Esc` or click **Cancel** to abort and remove any partial WAV file.
 - **Sandboxed plugin safety:** Offline export uses a `500 ms` per-block worker deadline and fails loudly if a plugin worker crashes mid-bounce.
 
 ## Related

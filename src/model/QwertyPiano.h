@@ -145,43 +145,24 @@ struct QwertyPianoConfig
             int semitoneOffset = -1;
             switch (lower)
             {
-            // Lower row: C(baseOctave) .. E(baseOctave + 1)
-            case 'z': semitoneOffset = 0;  break;
-            case 's': semitoneOffset = 1;  break;
-            case 'x': semitoneOffset = 2;  break;
-            case 'd': semitoneOffset = 3;  break;
-            case 'c': semitoneOffset = 4;  break;
-            case 'v': semitoneOffset = 5;  break;
-            case 'g': semitoneOffset = 6;  break;
-            case 'b': semitoneOffset = 7;  break;
-            case 'h': semitoneOffset = 8;  break;
-            case 'n': semitoneOffset = 9;  break;
-            case 'j': semitoneOffset = 10; break;
-            case 'm': semitoneOffset = 11; break;
-            case ',': semitoneOffset = 12; break;
-            case 'l': semitoneOffset = 13; break;
-            case '.': semitoneOffset = 14; break;
-            case ';': semitoneOffset = 15; break;
-            case '/': semitoneOffset = 16; break;
-
-            // Upper row: C(baseOctave + 1) .. E(baseOctave + 2)
-            case 'q': semitoneOffset = 12; break;
-            case '2': semitoneOffset = 13; break;
-            case 'w': semitoneOffset = 14; break;
-            case '3': semitoneOffset = 15; break;
-            case 'e': semitoneOffset = 16; break;
-            case 'r': semitoneOffset = 17; break;
-            case '5': semitoneOffset = 18; break;
-            case 't': semitoneOffset = 19; break;
-            case '6': semitoneOffset = 20; break;
-            case 'y': semitoneOffset = 21; break;
-            case '7': semitoneOffset = 22; break;
-            case 'u': semitoneOffset = 23; break;
-            case 'i': semitoneOffset = 24; break;
-            case '9': semitoneOffset = 25; break;
-            case 'o': semitoneOffset = 26; break;
-            case '0': semitoneOffset = 27; break;
-            case 'p': semitoneOffset = 28; break;
+            // Plugin-aligned piano row: C(baseOctave) .. E(baseOctave + 1)
+            case 'a': semitoneOffset = 0;  break;
+            case 'w': semitoneOffset = 1;  break;
+            case 's': semitoneOffset = 2;  break;
+            case 'e': semitoneOffset = 3;  break;
+            case 'd': semitoneOffset = 4;  break;
+            case 'f': semitoneOffset = 5;  break;
+            case 't': semitoneOffset = 6;  break;
+            case 'g': semitoneOffset = 7;  break;
+            case 'y': semitoneOffset = 8;  break;
+            case 'h': semitoneOffset = 9;  break;
+            case 'u': semitoneOffset = 10; break;
+            case 'j': semitoneOffset = 11; break;
+            case 'k': semitoneOffset = 12; break;
+            case 'o': semitoneOffset = 13; break;
+            case 'l': semitoneOffset = 14; break;
+            case 'p': semitoneOffset = 15; break;
+            case ';': semitoneOffset = 16; break;
             default: return -1;
             }
             return std::clamp(baseC + semitoneOffset, 0, 127);
@@ -244,10 +225,11 @@ struct QwertyPianoConfig
 
     std::string formatStatusBadge(bool midiRecording) const
     {
-        const int lo = mapKeyToMidiNote('z');
-        const int hi = mapKeyToMidiNote('p');
+        const bool isChromatic = (scale == QwertyScale::Chromatic);
+        const int lo = mapKeyToMidiNote(isChromatic ? 'a' : 'z');
+        const int hi = mapKeyToMidiNote(isChromatic ? ';' : 'p');
         std::string out = "PLAY [Oct " + formatQwertyMidiNote(lo >= 0 ? lo : 60)
-            + "-" + formatQwertyMidiNote(hi >= 0 ? hi : 88)
+            + "-" + formatQwertyMidiNote(hi >= 0 ? hi : (isChromatic ? 76 : 88))
             + " | Vel " + std::to_string(std::clamp(velocity, 10, 127)) + " | ";
 
         if (scale == QwertyScale::Chromatic)
