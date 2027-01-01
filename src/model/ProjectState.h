@@ -16,6 +16,7 @@
 #include "model/UndoStack.h"
 
 #include <array>
+#include <atomic>
 #include <bitset>
 #include <cmath>
 #include <cstddef>
@@ -23,8 +24,10 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -129,7 +132,28 @@ public:
     bool cloneChannel(int ch);
     bool moveChannel(int fromIndex, int toIndex);
     void setTransportMode(TransportMode mode);
-    ExportResult exportToWav(const std::string& path, ExportFormat format);
+    ExportResult exportToWav(const std::string& path,
+                             ExportFormat format,
+                             const ExportProgressCallback& onProgress = {},
+                             const std::atomic<bool>* cancelFlag = nullptr);
+
+    struct ExportSnapshot
+    {
+        bool active = false;
+        bool cancelled = false;
+        int framesDone = 0;
+        int totalFrames = 0;
+        float fraction = 0.0f;
+        ExportPhase phase = ExportPhase::Rendering;
+        ExportFormat format = ExportFormat::Wav32Float;
+        std::string outputPath;
+    };
+
+    bool startExportAsync(const std::string& path, ExportFormat format);
+    bool pollExport();
+    void cancelExport();
+    bool isExporting() const noexcept { return exportActive_.load(std::memory_order_acquire); }
+    ExportSnapshot exportSnapshot() const;
     bool startRecording(const std::string& outputPath, bool spawnWriterThread = true);
     CompletedRecording stopRecordingAndImportClip();
 
@@ -423,6 +447,18 @@ private:
 
     std::string lastStatusMessage_;
     std::string lastError_;
+
+    std::atomic<bool> exportActive_{false};
+    std::atomic<bool> exportDone_{false};
+    std::atomic<bool> exportCancelRequested_{false};
+    std::atomic<int> exportFramesDone_{0};
+    std::atomic<int> exportTotalFrames_{0};
+    std::atomic<int> exportPhase_{0};
+    ExportFormat exportFormat_ = ExportFormat::Wav32Float;
+    std::string exportOutputPath_;
+    ExportResult pendingExportResult_;
+    mutable std::mutex exportMutex_;
+    std::thread exportThread_;
 };
 
 } // namespace leeos

@@ -25,7 +25,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `cliproute` / `clipgain` / `stretch` / `fit` | `:cliproute [clipId] <master\|ins>`, `:clipgain [clipId] <-60..+12>`, `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]`, `:fit <bars>`, Playlist `T` (`[STRETCH]`), `{`/`}`, right-edge drag | [Arrange a Song](workflows/arrange-a-song.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `word motion` / `w` / `b` / `e` / `W` / `B` | Counted musical-token (`w`/`b`/`e`) and grid-chunk (`W`/`B`) motions across panes in `NORMAL`/`VISUAL` (Mixer bare `b` stays FX bypass) | [Modes & Keybindings](wiki/Modes-and-Keybindings.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>`, interactive breakpoint drag/add/delete, Mixer right-click **Create Automation Clip** | [Arrange a Song](workflows/arrange-a-song.md) |
-| `bounce` / `export` / `render` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (native Save dialog when path omitted) | [Record & Export](workflows/record-and-export.md) |
+| `bounce` / `export` / `render` / `progress` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (async progress screen, `Esc` to cancel) | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `bpm lock` / `origBpm` | `:stretch <id> on 1.0 0 <origBpm>` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `browser` | `gb` or `:browser [dir]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |

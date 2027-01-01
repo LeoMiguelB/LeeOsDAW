@@ -14,6 +14,7 @@
 #include "ui/FuzzyPaletteOverlay.h"
 #include "ui/IFileDialogBackend.h"
 #include "ui/MixerPane.h"
+#include "ui/ExportProgressOverlay.h"
 #include "ui/PathsManagerOverlay.h"
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
@@ -89,6 +90,8 @@ public:
     SamplePickerOverlay& samplePickerOverlay() noexcept { return samplePickerOverlay_; }
     const PathsManagerOverlay& pathsManagerOverlay() const noexcept { return pathsManagerOverlay_; }
     PathsManagerOverlay& pathsManagerOverlay() noexcept { return pathsManagerOverlay_; }
+    const ExportProgressOverlay& exportProgressOverlay() const noexcept { return exportProgressOverlay_; }
+    ExportProgressOverlay& exportProgressOverlay() noexcept { return exportProgressOverlay_; }
     const HelpModel& helpModel() const noexcept { return helpModel_; }
     const HelpOverlay& helpOverlay() const noexcept { return helpOverlay_; }
     HelpOverlay& helpOverlay() noexcept { return helpOverlay_; }
@@ -161,6 +164,7 @@ private:
     SamplePickerModel samplePickerModel_;
     SamplePickerOverlay samplePickerOverlay_;
     PathsManagerOverlay pathsManagerOverlay_;
+    ExportProgressOverlay exportProgressOverlay_;
     HelpModel helpModel_;
     HelpOverlay helpOverlay_;
     bool returnToPathsManagerOnClose_ = false;
