@@ -80,7 +80,7 @@ endif()
 unset(_LEEOS_BUILD_SHARED_LIBS)
 unset(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
 unset(BUILD_MD2HTML_EXECUTABLE)
-target_include_directories(md4c PUBLIC "${md4c_SOURCE_DIR}/src")
+set_property(TARGET md4c PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
 
 if(LEEOS_JUCE_DIR)
     add_subdirectory("${LEEOS_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce_build")
@@ -185,6 +185,7 @@ target_include_directories(leeos_engine
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
     PRIVATE
+        ${md4c_SOURCE_DIR}/src
         ${signalsmith_stretch_SOURCE_DIR}
         ${signalsmith_linear_SOURCE_DIR}/include
 )
