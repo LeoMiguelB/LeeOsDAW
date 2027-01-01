@@ -12,6 +12,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -1309,6 +1311,65 @@ TEST_CASE("ProjectState live MIDI recording captures notes into PianoRollClip wi
     state.applyCommand(leeos::cmd::AllNotesOff{});
     REQUIRE_FALSE(state.heldLiveNotes().any());
     REQUIRE(state.channels()[0].pianoRoll.findNoteAt(960, 72) != nullptr);
+
+    engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("ProjectState excludes count-in MIDI from takes and records first downbeat note at tick zero",
+          "[model][state][midirec][countin]")
+{
+    constexpr int kBlock = 512;
+    constexpr int kPreRollSamples = 96000;
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, kBlock);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+    state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+    state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+    state.applyCommand(leeos::cmd::TogglePlay{});
+
+    std::array<float, kBlock> outL{};
+    std::array<float, kBlock> outR{};
+    engine.processBlock(outL.data(), outR.data(), kBlock);
+    REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+
+    // Notes played during pre-roll may be monitored, but never start a take note.
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.8f, true});
+    REQUIRE(state.heldLiveNotes().test(60));
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+
+    int renderedSamples = kBlock;
+    while (renderedSamples < kPreRollSamples)
+    {
+        const int count = std::min(kBlock, kPreRollSamples - renderedSamples);
+        engine.processBlock(outL.data(), outR.data(), count);
+        renderedSamples += count;
+    }
+    REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+    REQUIRE(engine.telemetry().playheadTick.load(std::memory_order_relaxed) == Catch::Approx(0.0).margin(1e-6));
+
+    // First note at downbeat is recorded at tick 0; following notes keep normal timing.
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.9f, true});
+    engine.telemetry().playheadTick.store(240.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+    const auto* firstNote = state.channels()[0].pianoRoll.findNoteAt(0, 64);
+    REQUIRE(firstNote != nullptr);
+    REQUIRE(firstNote->startTick == 0);
+    REQUIRE(firstNote->durationTicks == 240);
+
+    engine.telemetry().playheadTick.store(480.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.7f, true});
+    engine.telemetry().playheadTick.store(720.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.size() == 2u);
+    const auto* subsequentNote = state.channels()[0].pianoRoll.findNoteAt(480, 67);
+    REQUIRE(subsequentNote != nullptr);
+    REQUIRE(subsequentNote->startTick == 480);
+    REQUIRE(subsequentNote->durationTicks == 240);
 
     engine.clearActivePlanForTeardown();
 }

@@ -72,6 +72,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
   - Shift octave with **`[` / `]`** (or `Left` / `Right`); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
   - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).
   - Press **`Ctrl-r`** (or `:midirec`) to arm **Live MIDI Recording** and hit **`Space`** to record played notes straight into the active channel's Piano Roll (quantized to Piano Roll snap, undoable with `u`). Pressed keys light up live on the Piano Roll keyboard strip.
+  - With count-in enabled, live notes remain audible during pre-roll, but `:midirec` excludes them from the take until the transport downbeat.
   - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, sends All Notes Off, and finalizes any held recorded notes.
 
 ### Save, Load & Undo
