@@ -48,6 +48,7 @@ public:
 
     std::vector<uint8_t> saveStateBytes() const override;
     bool loadStateBytes(const std::vector<uint8_t>& bytes) override;
+    void setOfflineBounceMode(bool offline) noexcept override;
 
     bool hasEditor() const noexcept override;
     void* createJuceEditorComponent() override;
