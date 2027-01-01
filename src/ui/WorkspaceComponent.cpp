@@ -17,7 +17,7 @@ public:
     {
     }
 
-    void mouseDown(const juce::MouseEvent&, juce::Component*) override
+    void mouseDown(const juce::MouseEvent&) override
     {
         workspace_.grabKeyboardFocus();
     }
