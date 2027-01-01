@@ -1746,6 +1746,24 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     REQUIRE_FALSE(dynamic_cast<juce::DocumentWindow*>(&workspace.helpOverlay()) != nullptr);
     REQUIRE(workspace.helpModel().pageIndex() == 0);
     render();
+    REQUIRE(workspace.helpOverlay().visualRowCount() > workspace.helpModel().currentBlockCount());
+    REQUIRE(std::any_of(workspace.helpOverlay().visualRows().begin(),
+                        workspace.helpOverlay().visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::Heading && row.headingLevel > 1;
+                        }));
+    REQUIRE(std::any_of(workspace.helpOverlay().visualRows().begin(),
+                        workspace.helpOverlay().visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem
+                                && std::any_of(row.inlines.begin(), row.inlines.end(),
+                                    [](const leeos::HelpInline& run) { return run.bold; });
+                        }));
+    const int initialPageRows = workspace.helpOverlay().visualRowCount();
+    workspace.setBounds(0, 0, 900, 420);
+    workspace.resized();
+    REQUIRE(workspace.helpModel().totalVisualRows() == workspace.helpOverlay().visualRowCount());
+    REQUIRE(workspace.helpOverlay().visualRowCount() <= initialPageRows);
 
     // Vim motions: counts, gg/G, page keys; unknown keys never leak through.
     const auto cursorBefore = workspace.router().cursor();
@@ -1769,6 +1787,7 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     sendChar('l');
     REQUIRE(workspace.helpModel().pageIndex() == 1);
     REQUIRE(workspace.helpModel().pageIndicator().rfind("Page 2/5", 0) == 0);
+    REQUIRE(workspace.helpModel().totalVisualRows() == workspace.helpOverlay().visualRowCount());
     render();
 
     // Wheel scrolling through the overlay callback path.
@@ -1813,6 +1832,71 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     REQUIRE(workspace.keyPressed(juce::KeyPress(juce::KeyPress::F1Key)));
     REQUIRE(workspace.router().mode() == leeos::InputMode::Visual);
     REQUIRE_FALSE(workspace.helpOverlay().isVisible());
+
+    leeos::HelpModel formattedModel;
+    const std::string longText =
+        "A long paragraph demonstrates width-sensitive wrapping across the available modal "
+        "area while keeping **important keyboard names** bold and reachable through row scrolling. ";
+    formattedModel.setPagesFromTexts({
+        "# Formatting fixture\n## Section\n" + longText + longText + longText
+        + "\n\n- Outer item\n  - Nested item with a long continuation that also wraps when the modal is narrow\n\n"
+        + "| Key | Action |\n|-----|--------|\n| **j** | Move down through the rendered rows |\n"
+    });
+    formattedModel.open();
+    leeos::HelpOverlay formattedOverlay;
+    formattedOverlay.setBounds(0, 0, 520, 360);
+    formattedOverlay.setViewData(formattedModel);
+    const int narrowRows = formattedOverlay.visualRowCount();
+    REQUIRE(narrowRows > formattedModel.currentBlockCount());
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::Heading && row.headingLevel == 2;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem && row.listDepth == 1;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::ListItem
+                                && row.listDepth == 1 && row.listContinuation;
+                        }));
+    REQUIRE(std::count_if(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                          [](const leeos::HelpOverlay::VisualRow& row) {
+                              return row.kind == leeos::HelpBlockKind::Paragraph;
+                          }) > 1);
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return row.kind == leeos::HelpBlockKind::TableRow && row.tableHeader;
+                        }));
+    REQUIRE(std::any_of(formattedOverlay.visualRows().begin(), formattedOverlay.visualRows().end(),
+                        [](const leeos::HelpOverlay::VisualRow& row) {
+                            return std::any_of(row.inlines.begin(), row.inlines.end(),
+                                [](const leeos::HelpInline& run) { return run.bold; });
+                        }));
+    {
+        juce::Image image(juce::Image::ARGB, 520, 360, true);
+        juce::Graphics graphics(image);
+        formattedOverlay.paintEntireComponent(graphics, true);
+        REQUIRE(image.isValid());
+    }
+
+    formattedModel.setVisualRowCounts(narrowRows, formattedOverlay.visibleLines());
+    for (const char c : std::string("9999j"))
+    {
+        leeos::KeyInput key;
+        key.ch = c;
+        formattedModel.handleKey(key, formattedOverlay.visibleLines());
+    }
+    REQUIRE(formattedModel.scrollOffset() == formattedModel.maxScrollOffset(formattedOverlay.visibleLines()));
+    REQUIRE(formattedModel.scrollOffset() + formattedModel.visibleRows() == narrowRows);
+
+    formattedOverlay.setBounds(0, 0, 900, 360);
+    formattedOverlay.setViewData(formattedModel);
+    REQUIRE(formattedOverlay.visualRowCount() < narrowRows);
+    formattedModel.setVisualRowCounts(formattedOverlay.visualRowCount(), formattedOverlay.visibleLines());
+    REQUIRE(formattedModel.scrollOffset()
+            == formattedModel.maxScrollOffset(formattedOverlay.visibleLines()));
 
     engine.clearActivePlanForTeardown();
 }

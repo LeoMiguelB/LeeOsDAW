@@ -40,13 +40,16 @@ HelpModel makeModel(int linesPerPage = 30, int pageCount = 3)
     {
         HelpPage page;
         page.title = "Page " + std::to_string(p + 1);
-        for (int i = 0; i < linesPerPage; ++i)
-            page.lines.push_back("line " + std::to_string(i));
+        HelpBlock block;
+        block.kind = HelpBlockKind::Paragraph;
+        block.inlines.push_back({"test content", false, false, false});
+        page.blocks.push_back(std::move(block));
         pages.push_back(std::move(page));
     }
     HelpModel model;
     model.setPages(std::move(pages));
     model.open(0);
+    model.setVisualRowCounts(linesPerPage, 10);
     return model;
 }
 
@@ -58,21 +61,46 @@ void feed(HelpModel& model, const std::string& keys, int visibleLines = 10)
 
 } // namespace
 
-TEST_CASE("HelpModel parses markdown titles and keeps every line", "[help][model]")
+TEST_CASE("HelpModel parses supported Markdown blocks and inline formatting", "[help][model]")
 {
     HelpModel model;
     model.setPagesFromTexts({
-        "# Basic Navigation\n\n## Moving\n- **h** - left\n- **j** - down\n",
-        "No heading here\nsecond line\n",
+        "# Basic Navigation\n\n## Moving\nA paragraph with **bold key**, *emphasis*, and `code`.\n"
+        "- First item\n  - Nested item\n  - Second nested item\n\n"
+        "| Key | Action |\n|-----|--------|\n| **h** | Move left |\n| **j** | Move down |\n",
+        "No heading here\n",
     });
 
     REQUIRE(model.pageCount() == 2);
     REQUIRE(model.pages()[0].title == "Basic Navigation");
-    // Title line shown in header; blank + body lines kept in order.
-    REQUIRE(model.pages()[0].lines.size() == 4u);
-    REQUIRE(model.pages()[0].lines[2] == "- **h** - left");
+    const auto& blocks = model.pages()[0].blocks;
+    REQUIRE(blocks.size() == 8u);
+    REQUIRE(blocks[0].kind == HelpBlockKind::Heading);
+    REQUIRE(blocks[0].headingLevel == 2);
+    REQUIRE(blocks[1].kind == HelpBlockKind::Paragraph);
+    REQUIRE(std::any_of(blocks[1].inlines.begin(), blocks[1].inlines.end(),
+                        [](const HelpInline& run) { return run.text == "bold key" && run.bold; }));
+    REQUIRE(std::any_of(blocks[1].inlines.begin(), blocks[1].inlines.end(),
+                        [](const HelpInline& run) { return run.text == "emphasis" && run.emphasis; }));
+    REQUIRE(std::any_of(blocks[1].inlines.begin(), blocks[1].inlines.end(),
+                        [](const HelpInline& run) { return run.text == "code" && run.code; }));
+    REQUIRE(blocks[2].kind == HelpBlockKind::ListItem);
+    REQUIRE(blocks[2].listDepth == 0);
+    REQUIRE(blocks[3].kind == HelpBlockKind::ListItem);
+    REQUIRE(blocks[3].listDepth == 1);
+    REQUIRE(blocks[4].kind == HelpBlockKind::ListItem);
+    REQUIRE(blocks[4].listDepth == 1);
+    REQUIRE(blocks[5].kind == HelpBlockKind::TableRow);
+    REQUIRE(blocks[5].tableHeader);
+    REQUIRE(blocks[5].cells.size() == 2u);
+    REQUIRE(blocks[6].kind == HelpBlockKind::TableRow);
+    REQUIRE_FALSE(blocks[6].tableHeader);
+    REQUIRE(std::any_of(blocks[6].cells[0].begin(), blocks[6].cells[0].end(),
+                        [](const HelpInline& run) { return run.text == "h" && run.bold; }));
+    REQUIRE(std::any_of(blocks[7].cells[0].begin(), blocks[7].cells[0].end(),
+                        [](const HelpInline& run) { return run.text == "j" && run.bold; }));
     REQUIRE(model.pages()[1].title == "No heading here");
-    REQUIRE(model.pages()[1].lines.size() == 2u);
+    REQUIRE(model.pages()[1].blocks.size() == 1u);
     REQUIRE(model.pageIndicator() == "Page 1/2 - Basic Navigation");
 }
 
@@ -103,7 +131,9 @@ TEST_CASE("HelpModel embedded pages are the on-disk help_pages markdown", "[help
     REQUIRE(model.pages()[0].title == "Basic Navigation");
     REQUIRE(model.pages()[4].title == "File Operations");
     for (const auto& page : model.pages())
-        REQUIRE_FALSE(page.lines.empty());
+        REQUIRE_FALSE(page.blocks.empty());
+    REQUIRE(std::any_of(model.pages()[2].blocks.begin(), model.pages()[2].blocks.end(),
+                        [](const HelpBlock& block) { return block.kind == HelpBlockKind::TableRow; }));
 }
 
 TEST_CASE("HelpModel scroll clamps at top and bottom", "[help][model]")
@@ -117,11 +147,10 @@ TEST_CASE("HelpModel scroll clamps at top and bottom", "[help][model]")
     feed(model, std::string(25, 'k'));
     REQUIRE(model.scrollOffset() == 0);
 
-    // All lines reachable: bottom window ends at the last line.
+    // All rendered rows reachable: bottom window ends at the last row.
     feed(model, "G");
-    const auto visible = model.visiblePageLines(10);
-    REQUIRE(visible.size() == 10u);
-    REQUIRE(visible.back() == "line 29");
+    REQUIRE(model.scrollOffset() == model.maxScrollOffset(10));
+    REQUIRE(model.scrollOffset() + model.visibleRows() == model.totalVisualRows());
 }
 
 TEST_CASE("HelpModel counted motions and arrows", "[help][model]")
