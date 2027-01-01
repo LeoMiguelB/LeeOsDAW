@@ -270,6 +270,7 @@ Press `/` from `NORMAL` mode to fuzzy-search Actions, Plugins, Parameters, and S
 
 ### `PICKER` Mode (Floating Neovim-Style Sample Picker)
 Press **`gf`**, run `:pick` / `:samples`, or run `:load` with no path argument to open the floating Sample Picker modal (defaults to **`TREE`** mode when no library roots are configured and the index is empty):
+- UTF-8 filenames and UI punctuation render as intended in picker rows, labels, and instructions.
 - **`Tab`:** Toggle between **`FUZZY`** mode (recursive multi-token search across persistent library roots) and **`TREE`** mode (directory hierarchy navigation)
 - **`Space`:** Types a literal space in `FUZZY` mode (for multi-token queries like `snare tight`); auditions the selected sample in `TREE` mode when the inline `/` filter is inactive
 - **`Ctrl-Space`:** Audition the highlighted sample in *any* mode without overwriting the target channel (2 ms fade-out on stop/replace, live waveform playhead)

@@ -30,6 +30,8 @@ ctest --preset default
 
 Looking for **how to do a task** or searching by keyword? Start with the workflow guides:
 
+Sample Picker preserves UTF-8 characters in filenames and UI text.
+
 - **[Docs Home](docs/index.md)** — Task-based navigation ("I want to...") and map of all workflow guides.
 - **[Keyword Index](docs/keywords.md)** — Remember one keyword (e.g., `sidechain`, `pause`, `slide`, `prolong`, `rename`, `stretch`) and jump straight to the right page.
 

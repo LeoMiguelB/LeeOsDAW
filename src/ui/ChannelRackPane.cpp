@@ -1,6 +1,7 @@
 #include "ui/ChannelRackPane.h"
 #include "model/SampleLibraryIndex.h"
 #include "ui/Theme.h"
+#include "ui/Utf8Text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -343,7 +344,7 @@ void ChannelRackPane::paint(juce::Graphics& g)
     {
         g.setColour(theme::kTextMuted);
         g.setFont(juce::FontOptions(13.0f));
-        g.drawText("Empty Channel Rack — :add, gf, or drop audio files here",
+        g.drawText(ui_text::fromUtf8("Empty Channel Rack — :add, gf, or drop audio files here"),
                    0, kHeaderHeight, getWidth(), std::max(1, getHeight() - kHeaderHeight),
                    juce::Justification::centred);
         return;

@@ -1,5 +1,6 @@
 #include "ui/HelpOverlay.h"
 #include "ui/Theme.h"
+#include "ui/Utf8Text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -87,7 +88,7 @@ void HelpOverlay::paint(juce::Graphics& g)
     g.drawRoundedRectangle(chip.toFloat(), 3.0f, 1.0f);
     g.setColour(theme::kTextPrimary);
     g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
-    g.drawText(juce::String(pageIndicator_.c_str()), chip.reduced(6, 0),
+    g.drawText(ui_text::fromUtf8(pageIndicator_), chip.reduced(6, 0),
                juce::Justification::centredLeft);
 
     // Title + pending-count showcmd, right-aligned in the header.
@@ -98,7 +99,7 @@ void HelpOverlay::paint(juce::Graphics& g)
         headerRight += "  [g]";
     g.setColour(theme::kTextMuted);
     g.setFont(juce::FontOptions(11.0f));
-    g.drawText(juce::String(headerRight.c_str()),
+    g.drawText(ui_text::fromUtf8(headerRight),
                chip.getRight() + 8, header.getY(),
                header.getRight() - chip.getRight() - 20, header.getHeight(),
                juce::Justification::centredRight);
@@ -112,7 +113,7 @@ void HelpOverlay::paint(juce::Graphics& g)
     for (int i = start; i < end; ++i)
     {
         const int y = content.getY() + (i - start) * layout.lineHeight;
-        g.drawText(juce::String(lines_[static_cast<std::size_t>(i)].c_str()),
+        g.drawText(ui_text::fromUtf8(lines_[static_cast<std::size_t>(i)]),
                    content.getX(), y, content.getWidth() - 10, layout.lineHeight,
                    juce::Justification::centredLeft);
     }

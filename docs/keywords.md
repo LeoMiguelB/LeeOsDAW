@@ -102,6 +102,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `step-notes` / `rack pr sync` / `unified` | Single source of truth: Channel Rack steps are real `C4` (`60`) `isStepOneShot` notes in `PianoRollClip` (zero double-triggering; editable/deletable in PR) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Make a Beat](workflows/make-a-beat.md) |
 | `transpose` / `octave` | `K`/`J` (`±1` semi), `Ctrl-k`/`Ctrl-j` (`±12` semi) in `VISUAL` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `triplet` | `:snap 1/3` or `:snap 1/6` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
+| `UTF-8` / `Unicode filename` | Sample Picker displays Unicode filenames and UI punctuation as intended | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `velocity` | `-` / `=` (`±0.05`) in Piano Roll, or drag stalks in bottom Velocity Lane | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `highlight` / `visual` / `select` | `v` to anchor block selection in Rack, PR, or Playlist | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `seek` / `scrub` / `ruler` / `g<Space>` | Click Playlist or Piano Roll top bar/beat ruler (`cmd::SetPlayheadTick`), or press `g<Space>` to seek & play from cursor | [Arrange a Song](workflows/arrange-a-song.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
