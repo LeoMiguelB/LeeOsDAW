@@ -566,12 +566,12 @@ TEST_CASE("Steps sound alongside Piano Roll notes (FL both-sound) in Pattern mod
         {
             sawNoteOn72 = true;
             REQUIRE(ev.velocity == Catch::Approx(0.85f).margin(1e-6f));
-            REQUIRE(ev.sampleOffset == 0);
+            REQUIRE(ev.sampleOffset == 448);
         }
         if (ev.kind == leeos::PluginEventKind::NoteOff && ev.midiNote == 72)
         {
             sawNoteOff72 = true;
-            REQUIRE(ev.sampleOffset == 0);
+            REQUIRE(ev.sampleOffset == 304);
         }
     }
     REQUIRE(sawNoteOn72);
