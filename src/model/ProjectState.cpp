@@ -3851,7 +3851,16 @@ ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat for
     if (!offlineState.livePlans_.empty() && offlineState.livePlans_.back() != nullptr)
         pdcTail = offlineState.livePlans_.back()->totalMasterLatencySamples;
 
+    // Plugin-instrument latency (e.g. Chopper) may not be in the compiled plan yet;
+    // take the larger of plan PDC and any plugin-reported latency.
+    for (const auto& p : offlineState.livePlugins_)
+    {
+        if (p != nullptr)
+            pdcTail = std::max(pdcTail, p->ownLatencySamples());
+    }
+
     ExportOptions opts;
+    opts.headTrimFrames = pdcTail;
     opts.outputPath = path;
     opts.format = format;
     opts.sampleRate = offlineEngine.sampleRate();

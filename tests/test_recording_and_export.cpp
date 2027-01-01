@@ -131,3 +131,20 @@ TEST_CASE("OfflineExporter writes bit-exact 32-bit float WAV and TPDF-dithered 1
 
     std::filesystem::remove_all(tempDir);
 }
+
+// Regression #38: leading PDC latency must be trimmed so content lands at live positions.
+#include <catch2/catch_test_macros.hpp>
+TEST_CASE("bounceEngine headTrimFrames shortens output by trim", "[export][issue38]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::ExportOptions o;
+    o.outputPath = (std::filesystem::temp_directory_path() / "leeos_issue38.wav").string();
+    o.sampleRate = 48000.0;
+    o.totalFrames = 2048;
+    o.tailFrames = 256;
+    o.headTrimFrames = 256;
+    const auto r = leeos::OfflineExporter::bounceEngine(engine, o);
+    REQUIRE(r.ok);
+    REQUIRE(r.framesWritten == 2048);
+}

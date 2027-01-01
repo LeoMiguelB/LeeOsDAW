@@ -148,6 +148,12 @@ ExportResult OfflineExporter::bounceEngine(AudioEngine& engine, const ExportOpti
         offset += n;
     }
 
+    const int trim = std::clamp(options.headTrimFrames, 0, std::max(0, total - 1));
+    if (trim > 0)
+    {
+        outL.erase(outL.begin(), outL.begin() + trim);
+        outR.erase(outR.begin(), outR.begin() + trim);
+    }
     return writeStereoWav(outL, outR, options);
 }
 

@@ -1,0 +1,3 @@
+- [x] 1. Add headTrimFrames to ExportOptions and bounceEngine
+- [x] 2. Use plugin latency in exportToWav
+- [x] 3. Add regression test

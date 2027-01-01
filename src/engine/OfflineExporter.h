@@ -23,6 +23,7 @@ struct ExportOptions
     int blockSize = 512;
     int totalFrames = 0;
     int tailFrames = 0; // e.g., totalMasterLatencySamples PDC tail flush
+    int headTrimFrames = 0; // leading PDC latency frames discarded so content aligns with live timing
     uint64_t ditherSeed = 0x9E3779B97F4A7C15ULL;
 };
 
