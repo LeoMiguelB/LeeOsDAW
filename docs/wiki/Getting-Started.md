@@ -148,9 +148,9 @@ To mix levels:
   :export my_song_master.wav 32f
   :export my_song_cd.wav 16b
   ```
-- **Save & Quit (`:w` / `:q`):** Save your entire session (all 64 patterns, Playlist clips, Stretch settings, sends/sidechain, and plugin states) to a `.leeos` JSON file:
+- **Save & Quit (`:w` / `:q`):** Save your entire session (all 64 patterns, Playlist clips, Stretch settings, sends/sidechain, and plugin states) to a DAW-managed project folder (`project.leeos` schema v3 plus `samples/`, `recordings/`, `exports/`, and `backups/`). External samples are copied into `samples/` with relative paths so the folder stays portable:
   ```text
-  :w my_first_song.leeos
+  :w my_first_song
   :q
   ```
 

@@ -75,7 +75,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `ghost` / `ghost notes` | `gG` or `:ghost [on\|off\|toggle]` — toggle non-editable Piano Roll ghost notes from other channels | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `history` / `command history` | `Up` / `Down` in `COMMAND` mode (`:` bar, 64-entry cap, draft preservation) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `rmsend` / `remove send` | `:rmsend <insU> <insV\|master>` — undoable send/route removal with sole-Master guard | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
-| `open` / `save` / `project` | `:w [path]` / `:w!` / `:e [path]` / `:e!` (`.leeos` JSON; native Save/Open dialogs when path omitted or `!` used) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `open` / `save` / `project` | `:w [path]` / `:w!` / `:e [path]` / `:e!` (DAW-managed project folder with `project.leeos` schema v3 + `samples/`, `recordings/`, `exports/`, `backups/`; legacy single-file `.leeos` v1/v2 still load) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `pan` / `stereo` | `[[` / `]]`, Mixer pan bar drag (`Alt+click`/double-click resets to center), or `:pan <target> <-1.0..1.0>` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `pane` / `focus` / `split` | `Ctrl-w h/j/k/l/w`, `Ctrl-w < > + - =` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `param` / `knob` / `automate param` | `:param <target> <slot> <nameOrIdx> <0..1>` | [Use & Recover Plugins](workflows/use-plugins.md) |
