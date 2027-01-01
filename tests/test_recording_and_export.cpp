@@ -166,9 +166,9 @@ public:
                 {
                     if (events.events[e].sampleOffset == i)
                     {
-                        if (events.events[e].type == PluginEventType::NoteOn)
+                        if (events.events[e].kind == PluginEventKind::NoteOn)
                             active_ = true;
-                        else if (events.events[e].type == PluginEventType::NoteOff)
+                        else if (events.events[e].kind == PluginEventKind::NoteOff)
                             active_ = false;
                     }
                 }
