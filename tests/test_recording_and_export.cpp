@@ -4,7 +4,9 @@
 #include "engine/AudioEngine.h"
 #include "engine/AudioRecorder.h"
 #include "engine/OfflineExporter.h"
+#include "engine/PluginNode.h"
 #include "engine/SampleLoader.h"
+#include "model/ProjectState.h"
 #include "TestHelpers.h"
 
 #include <cmath>
@@ -128,6 +130,150 @@ TEST_CASE("OfflineExporter writes bit-exact 32-bit float WAV and TPDF-dithered 1
     for (int i = 0; i < frames; ++i)
         maxDiff16 = std::max(maxDiff16, std::abs(dec16.data->left[static_cast<std::size_t>(i)] - srcL[static_cast<std::size_t>(i)]));
     REQUIRE(maxDiff16 < 1.5e-4f);
+
+    std::filesystem::remove_all(tempDir);
+}
+
+namespace
+{
+
+class OfflineReadinessStubPlugin final : public IPluginNode
+{
+public:
+    explicit OfflineReadinessStubPlugin(PluginDescriptor desc,
+                                        bool& sawOfflineBeforeLoadState,
+                                        bool& sawLoadState)
+        : desc_(std::move(desc))
+        , sawOfflineBeforeLoadState_(sawOfflineBeforeLoadState)
+        , sawLoadState_(sawLoadState)
+    {
+    }
+
+    const PluginDescriptor& descriptor() const noexcept override { return desc_; }
+    void prepare(double /*sampleRate*/, int /*maxBlockSize*/) override {}
+    void reset() noexcept override { active_ = false; }
+
+    void processBlock(float* left,
+                      float* right,
+                      int numSamples,
+                      const PluginEventSlice& events) noexcept override
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            if (events.events != nullptr)
+            {
+                for (int e = 0; e < events.count; ++e)
+                {
+                    if (events.events[e].sampleOffset == i)
+                    {
+                        if (events.events[e].type == PluginEventType::NoteOn)
+                            active_ = true;
+                        else if (events.events[e].type == PluginEventType::NoteOff)
+                            active_ = false;
+                    }
+                }
+            }
+            const float sample = (active_ && ready_) ? 0.5f : 0.0f;
+            left[i] = sample;
+            right[i] = sample;
+        }
+    }
+
+    int ownLatencySamples() const noexcept override { return 0; }
+    bool isBypassed() const noexcept override { return bypassed_; }
+    void setBypassed(bool bypassed) noexcept override { bypassed_ = bypassed; }
+    int paramCount() const noexcept override { return 0; }
+    PluginParamInfo paramInfo(int /*index*/) const override { return {}; }
+    void setParamNormalized(uint32_t /*paramId*/, float /*normalizedValue*/) noexcept override {}
+    float getParamNormalized(uint32_t /*paramId*/) const noexcept override { return 0.0f; }
+
+    std::vector<uint8_t> saveStateBytes() const override { return {1, 2, 3, 4}; }
+
+    bool loadStateBytes(const std::vector<uint8_t>& bytes) override
+    {
+        sawLoadState_ = !bytes.empty();
+        // Simulate a plugin that only loads samples synchronously during state
+        // restore when non-realtime/offline mode is already enabled.
+        ready_ = offlineMode_ && !bytes.empty();
+        if (offlineMode_)
+            sawOfflineBeforeLoadState_ = true;
+        return !bytes.empty();
+    }
+
+    void setOfflineBounceMode(bool offline) noexcept override
+    {
+        offlineMode_ = offline;
+    }
+
+private:
+    PluginDescriptor desc_;
+    bool& sawOfflineBeforeLoadState_;
+    bool& sawLoadState_;
+    bool bypassed_ = false;
+    bool offlineMode_ = false;
+    bool ready_ = false;
+    bool active_ = false;
+};
+
+} // namespace
+
+TEST_CASE("exportToWav enables offline mode before loadStateBytes so plugin note onset is at start (#38)", "[phase3][export][regression]")
+{
+    const auto tempDir = std::filesystem::temp_directory_path() / "leeos_issue38_export_test";
+    std::filesystem::create_directories(tempDir);
+    const auto wavPath = (tempDir / "issue38.wav").string();
+
+    AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    SampleLoader loader(std::make_unique<ManualSampleExecutor>());
+    ProjectState state(engine, loader, false);
+
+    PluginDescriptor desc;
+    desc.id = "stub.chopper.offline";
+    desc.name = "StubChopper";
+    desc.format = PluginFormat::Vst3;
+    desc.isInstrument = true;
+
+    bool sawOfflineBeforeLoadState = false;
+    bool sawLoadState = false;
+    int instanceCount = 0;
+
+    state.setPluginFactory([&](const std::string& /*pluginId*/, bool /*isInstrument*/, std::string& /*outError*/) -> std::shared_ptr<IPluginNode> {
+        ++instanceCount;
+        if (instanceCount == 1)
+        {
+            static bool liveOffline = false;
+            static bool liveLoad = false;
+            return std::make_shared<OfflineReadinessStubPlugin>(desc, liveOffline, liveLoad);
+        }
+        return std::make_shared<OfflineReadinessStubPlugin>(desc, sawOfflineBeforeLoadState, sawLoadState);
+    });
+
+    REQUIRE(state.loadChannelInstrumentPlugin(0, desc.id));
+    state.setStep(0, 0, true);
+
+    const auto res = state.exportToWav(wavPath, ExportFormat::Wav32Float);
+    REQUIRE(res.ok);
+    REQUIRE(sawLoadState);
+    REQUIRE(sawOfflineBeforeLoadState);
+
+    auto decoded = loader.decodeFileSync(wavPath);
+    REQUIRE(decoded.ok());
+    REQUIRE(decoded.data->numFrames > 1024);
+
+    // Confirm note onset is audible near the very start of the export (first 512 frames),
+    // not delayed to the tail end.
+    int firstAudibleFrame = -1;
+    for (int i = 0; i < decoded.data->numFrames; ++i)
+    {
+        if (std::abs(decoded.data->left[static_cast<std::size_t>(i)]) > 0.1f)
+        {
+            firstAudibleFrame = i;
+            break;
+        }
+    }
+    REQUIRE(firstAudibleFrame >= 0);
+    REQUIRE(firstAudibleFrame < 512);
 
     std::filesystem::remove_all(tempDir);
 }

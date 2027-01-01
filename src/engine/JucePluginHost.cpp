@@ -274,6 +274,12 @@ bool JucePluginNode::loadStateBytes(const std::vector<uint8_t>& bytes)
     return true;
 }
 
+void JucePluginNode::setOfflineBounceMode(bool offline) noexcept
+{
+    if (instance_ != nullptr)
+        instance_->setNonRealtime(offline);
+}
+
 bool JucePluginNode::hasEditor() const noexcept
 {
     return instance_ != nullptr && instance_->hasEditor();

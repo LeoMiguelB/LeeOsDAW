@@ -3823,6 +3823,7 @@ ExportResult ProjectState::exportToWav(const std::string& path, ExportFormat for
     SampleLoader offlineLoader(std::make_unique<ManualSampleExecutor>());
     ProjectState offlineState(offlineEngine, offlineLoader, false);
     offlineState.setPluginFactory(pluginFactory_);
+    offlineState.offlineBounceMode_ = true;
     offlineState.sampleCacheByPath_ = sampleCacheByPath_;
     for (const auto& kv : sampleCacheByPath_)
         offlineState.liveSamples_.push_back(kv.second);
@@ -4082,6 +4083,8 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
                 auto p = pluginFactory_(ps.pluginId.empty() ? ps.pluginName : ps.pluginId, true, err);
                 if (p)
                 {
+                    if (offlineBounceMode_)
+                        p->setOfflineBounceMode(true);
                     p->prepare(engine_.sampleRate(), engine_.maxBlockSize());
                     p->setBypassed(ps.bypassed);
                     if (!ps.stateBytes.empty())
@@ -4162,6 +4165,8 @@ bool ProjectState::restoreSnapshot(const ProjectSnapshot& snapshot)
                 auto p = pluginFactory_(ps.pluginId.empty() ? ps.pluginName : ps.pluginId, false, err);
                 if (p)
                 {
+                    if (offlineBounceMode_)
+                        p->setOfflineBounceMode(true);
                     p->prepare(engine_.sampleRate(), engine_.maxBlockSize());
                     p->setBypassed(ps.bypassed);
                     if (!ps.stateBytes.empty())

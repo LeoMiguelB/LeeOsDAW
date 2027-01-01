@@ -418,6 +418,7 @@ private:
     void finalizeAllRecordedNotes(int64_t endTick);
 
     bool midiRecording_ = false;
+    bool offlineBounceMode_ = false;
     std::bitset<128> heldLiveNotes_{};
     std::unordered_map<int, ActiveRecordedNote> activeRecordedNotes_;
 
