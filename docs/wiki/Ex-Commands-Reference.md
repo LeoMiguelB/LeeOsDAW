@@ -323,7 +323,7 @@ With no arguments, toggles FL Studio–style **`PLAY`** mode (equivalent to **`C
 ```text
 :midirec [on|off|toggle]
 ```
-Arms or disarms live MIDI recording into the active channel's `PianoRollClip` (equivalent to **`Ctrl-r`** in `PLAY` mode or when focused on Channel Rack / Piano Roll). While playing, live QWERTY or hardware MIDI notes are quantized to the active Piano Roll snap (or left unquantized when `:snap none`) and recorded undoably on key release.
+Arms or disarms live MIDI recording into the active channel's `PianoRollClip` (equivalent to **`Ctrl-r`** in `PLAY` mode or when focused on Channel Rack / Piano Roll). While playing, live QWERTY or hardware MIDI notes are quantized to the active Piano Roll snap (or left unquantized when `:snap none`) and recorded undoably on key release. During count-in, notes remain audible for live monitoring but are excluded from the take until the transport reaches its start position.
 
 ---
 
@@ -732,8 +732,10 @@ the metronome enabled (`:metronome on`), pressing play or record first plays
 that many bars of metronome clicks — one click per beat, accented on the
 downbeat — while the transport clock runs through the pre-roll. Pattern/song
 playback (and any recording capture, audio or MIDI) starts only when the
-count-in ends, in sync at the transport start position. With the metronome
-off, count-in is disabled and playback starts immediately.
+count-in ends, in sync at the transport start position. Live MIDI remains
+audible for monitoring during pre-roll, but live MIDI recording excludes those
+notes and begins at the transport start position. With the metronome off,
+count-in is disabled and playback starts immediately.
 
 Cancelling: pause or `:metronome off` during count-in jumps to the start
 position and the pattern plays immediately (resume does not re-run the

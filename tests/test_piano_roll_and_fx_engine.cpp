@@ -7,6 +7,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -402,6 +404,120 @@ TEST_CASE("AudioEngine count-in gates pattern notes until pre-roll ends, clicks 
         }
         REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
         REQUIRE(peakIn(outL, 3000, 12000) > 0.1f); // sustained note, past click decay
+        engine.clearActivePlanForTeardown();
+    }
+}
+
+TEST_CASE("AudioEngine renders live MIDI at its event offset during and after count-in", "[engine][countin][midi]")
+{
+    constexpr int kBlock = 512;
+    constexpr int kPreRollSamples = 96000;
+    constexpr int kLastClickEnd = 72000 + 1440;
+    auto makeEngine = [kBlock](AudioEngine& engine, std::unique_ptr<CompiledAudioPlan>& plan,
+                               std::shared_ptr<TestPluginNode>& plugin, int countInBars) {
+        engine.prepareToPlay(48000.0, kBlock);
+        std::array<MixerNodeSpec, kNumMixerNodes> nodes{};
+        std::vector<MixerEdgeSpec> edges;
+        for (int i = 0; i < kNumMixerNodes; ++i)
+        {
+            nodes[static_cast<std::size_t>(i)].nodeId = i;
+            nodes[static_cast<std::size_t>(i)].fxSlotCount = 0;
+        }
+        for (int i = 1; i < kNumMixerNodes; ++i)
+            edges.push_back(MixerEdgeSpec{i, kMasterNodeId});
+        auto compiled = MixerDag::compile(nodes, edges, 4096, 48000.0);
+        REQUIRE(compiled.ok());
+        plan = std::move(compiled.plan);
+        plugin = std::make_shared<TestPluginNode>(TestPluginMode::Synth, "CountInLiveMidi");
+        plugin->prepare(48000.0, kBlock);
+
+        AudioCommand command;
+        command.type = AudioCommandType::SwapPlan;
+        command.ptrValue = plan.get();
+        REQUIRE(engine.commandQueue().tryPush(command));
+        command = AudioCommand{};
+        command.type = AudioCommandType::SetChannelInstrumentPlugin;
+        command.channelIndex = 0;
+        command.ptrValue = plugin.get();
+        REQUIRE(engine.commandQueue().tryPush(command));
+        command = AudioCommand{};
+        command.type = AudioCommandType::SetChannelParams;
+        command.channelIndex = 0;
+        command.floatValue1 = 1.0f;
+        command.intValue = 1;
+        REQUIRE(engine.commandQueue().tryPush(command));
+        command = AudioCommand{};
+        command.type = AudioCommandType::SetMetronomeEnabled;
+        command.boolValue1 = countInBars > 0;
+        REQUIRE(engine.commandQueue().tryPush(command));
+        command = AudioCommand{};
+        command.type = AudioCommandType::SetCountInBars;
+        command.intValue = countInBars;
+        REQUIRE(engine.commandQueue().tryPush(command));
+        command = AudioCommand{};
+        command.type = AudioCommandType::SetTransportPlaying;
+        command.boolValue1 = true;
+        command.boolValue2 = true;
+        REQUIRE(engine.commandQueue().tryPush(command));
+    };
+    auto render = [kBlock](AudioEngine& engine, int samples) {
+        std::array<float, kBlock> left{};
+        std::array<float, kBlock> right{};
+        while (samples > 0)
+        {
+            const int count = std::min(samples, kBlock);
+            engine.processBlock(left.data(), right.data(), count);
+            samples -= count;
+        }
+    };
+    auto triggerAndCheckOffset = [kBlock](AudioEngine& engine, const std::shared_ptr<TestPluginNode>& plugin,
+                                          int offset, PluginEventKind expectedKind = PluginEventKind::NoteOn) {
+        plugin->resetObservation();
+        MidiNoteEvent event{0, 60, expectedKind == PluginEventKind::NoteOn ? 0.8f : 0.0f,
+                            expectedKind == PluginEventKind::NoteOn, offset};
+        REQUIRE(engine.midiQueue().tryPush(event));
+        std::array<float, kBlock> left{};
+        std::array<float, kBlock> right{};
+        engine.processBlock(left.data(), right.data(), kBlock);
+        REQUIRE(plugin->observedEventCount() == 1);
+        REQUIRE(plugin->observedEvent(0).kind == expectedKind);
+        REQUIRE(plugin->observedEvent(0).sampleOffset == offset);
+        if (expectedKind == PluginEventKind::NoteOn)
+        {
+            float peak = 0.0f;
+            for (int i = offset + 1; i < kBlock; ++i)
+                peak = std::max(peak, std::abs(left[static_cast<std::size_t>(i)]));
+            REQUIRE(peak > 0.01f);
+        }
+    };
+
+    SECTION("after final count-in click, live note is delivered immediately")
+    {
+        AudioEngine engine;
+        std::unique_ptr<CompiledAudioPlan> plan;
+        std::shared_ptr<TestPluginNode> plugin;
+        makeEngine(engine, plan, plugin, 1);
+        render(engine, kLastClickEnd + 160);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+
+        triggerAndCheckOffset(engine, plugin, 137);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+
+        // The live event is monitored during pre-roll; scheduled pattern notes
+        // remain gated by the existing count-in regression above.
+        render(engine, kPreRollSamples - kLastClickEnd - 160 - kBlock);
+        triggerAndCheckOffset(engine, plugin, 91);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("count-in disabled preserves live event offset")
+    {
+        AudioEngine engine;
+        std::unique_ptr<CompiledAudioPlan> plan;
+        std::shared_ptr<TestPluginNode> plugin;
+        makeEngine(engine, plan, plugin, 0);
+        triggerAndCheckOffset(engine, plugin, 73);
         engine.clearActivePlanForTeardown();
     }
 }

@@ -42,7 +42,7 @@ Short, task-focused pages that explain controls in terms of what you're doing:
 5. [Mix, Route & Sidechain](workflows/mix-and-route.md) — Faders, panning, submix buses, parallel sends, zero-bleed sidechain.
 6. [Use & Recover Plugins](workflows/use-plugins.md) — Isolated scanning, loading instruments & FX, headless params, sandboxing, reload.
 7. [Record & Export](workflows/record-and-export.md) — Armed live recording with Playlist auto-import, 32-bit float / 16-bit TPDF WAV bounce.
-8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker, clipboard paste, library roots, undo, save/load, FL-style QWERTY Piano (`Ctrl-t`), restoring PLAY input from a plugin editor, scale lock, and live MIDI recording (`Ctrl-r`).
+8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker, clipboard paste, library roots, undo, save/load, FL-style QWERTY Piano (`Ctrl-t`), restoring PLAY input from a plugin editor, scale lock, live MIDI recording (`Ctrl-r`), and live monitoring versus take recording during count-in.
 
 ### Complete Reference
 Deep lookup tables when you want every key or parameter:
