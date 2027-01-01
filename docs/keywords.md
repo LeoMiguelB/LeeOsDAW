@@ -55,6 +55,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `glide` / `portamento` / `slide` | `S` (`Shift+s`) on overlapping note in Piano Roll | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `grid` / `snap` | `gs` or `:snap [pr\|pl] <val>` | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `half-time` / `stretch` | `:stretch <clipId> on <ratio> [semi] [origBpm]` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
+| `natural duration` / `1x stretch` | Resize Playlist Audio clip to rounded natural source-segment length; resets stretch ratio to `1.0x` while preserving pitch offset | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md), [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) |
 | `insert mode` / `step entry` | `i` -> `Space`/`Enter` toggles & advances | [Make a Beat](workflows/make-a-beat.md), [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `instrument` / `synth` | `:plugin <ch> <query>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `length` / `duration` / `resize` / `prolong` / `shorten` | `<` / `>` (also bulk resize in `VISUAL` mode) | [Write Melodies & Slides](workflows/write-melodies-and-slides.md), [Arrange a Song](workflows/arrange-a-song.md) |
@@ -67,7 +68,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `new channel from sample` | `Shift-Enter` in the picker | [Make a Beat](workflows/make-a-beat.md) |
 | `logs` / `diagnostics` | `~/.local/share/LeeOsDAW/logs/leeosdaw.log` & `crash.log` | [Plugins & Workflow](wiki/Plugins-and-Workflow.md) |
 | `loop` / `steps` / `pattern length` | `:steps <1..64>` | [Make a Beat](workflows/make-a-beat.md) |
-| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll); click the main window to restore PLAY input from an open plugin editor | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
+| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` / `count-in` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll); count-in notes sound but are excluded from takes until downbeat; click the main window to restore PLAY input from an open plugin editor | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Record & Export](workflows/record-and-export.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `mini-preview` / `stepview` | `gv` or `:stepview` | [Make a Beat](workflows/make-a-beat.md) |
 | `mixer` / `strip` | `Ctrl-w l` to focus Mixer, `h`/`l` switch strips | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `mode` / `pat` / `song` | `:mode pat\|song` or `/` Palette `Toggle Pattern / Song Mode` | [Arrange a Song](workflows/arrange-a-song.md) |
@@ -88,7 +89,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `pre` / `post` / `send` | `:send <insU> <dest> <gainDb> [pre\|post]` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `quantize` | `Q` (`Shift+q`) in Piano Roll `VISUAL` mode | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
 | `quit` / `exit` | `:q` / `:quit` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
-| `record` / `rec` / `take` | `:rec [path]` (audio take onto Playlist); `Ctrl-r` / `:midirec` (live MIDI record into Piano Roll) | [Record & Export](workflows/record-and-export.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `record` / `rec` / `take` | `:rec [path]` (audio take onto Playlist); `Ctrl-r` / `:midirec` (live MIDI record into Piano Roll; count-in notes remain audible but are not captured) | [Record & Export](workflows/record-and-export.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `redo` / `undo` | `u` (undo) / `Ctrl-r` (redo on Mixer/Playlist/Browser, or `/` Palette `Redo`), 128 steps | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `remove fx` / `rmfx` | `:rmfx <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |
 | `rename` | `R` (`Shift+r`) or `:rename [ch] <name>` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |

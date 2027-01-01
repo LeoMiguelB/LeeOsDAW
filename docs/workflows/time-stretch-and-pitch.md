@@ -34,6 +34,8 @@ Use **`:stretch`** to fit Audio clips on the Playlist to any tempo or key in rea
 
 All interactive stretches preserve `pitchSemitones`, scale `stretchRatio` multiplicatively clamped to `[0.25x, 4.0x]` (clamping clip duration to the achievable range), and auto-stamp `originalBpm` to the project BPM when unset so future `:bpm` changes keep the clip locked.
 
+Resizing a Playlist Audio clip to the rounded natural duration of its current source segment resets its stretch ratio to exactly `1.0x`. The clip's independent `pitchSemitones` offset is preserved, so returning to natural duration does not clear an intentional transposition.
+
 ---
 
 ## Common Workflows

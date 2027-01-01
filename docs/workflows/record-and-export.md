@@ -44,7 +44,22 @@ Capture live hardware audio without glitching playback, and bounce deterministic
 
 ---
 
-## Workflow 2: Bounce to WAV (`:export`)
+## Workflow 2: Record Live MIDI with Count-In
+
+1. Enable the metronome and choose a count-in length:
+   ```text
+   :metronome on
+   :countin 1
+   ```
+2. Arm live MIDI recording with `Ctrl-r` or `:midirec`, then start playback.
+   Notes played during the count-in remain audible for monitoring but are not
+   written into the take.
+3. Play the first take note at the transport downbeat. MIDI recording begins
+   there, so the first note is placed at its intended musical onset.
+
+---
+
+## Workflow 3: Bounce to WAV (`:export`)
 
 1. Check your transport mode (`Ctrl-t` or `:mode`):
    - **`SONG` mode:** Exports the full Playlist from Bar 1 to the end of the last clip (with Pattern clips, STFT-stretched Audio clips, Automation ramps, sends, sidechain, and FX).
