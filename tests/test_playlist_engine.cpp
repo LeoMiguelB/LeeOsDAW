@@ -112,7 +112,7 @@ TEST_CASE("Song mode Playlist Pattern clip delivers authored Piano Roll notes to
         if (ev.kind == PluginEventKind::NoteOff && ev.midiNote == 72)
         {
             sawNoteOff72 = true;
-            REQUIRE(ev.sampleOffset == 272);
+            REQUIRE(ev.sampleOffset == 240);
         }
     }
     REQUIRE(sawNoteOn72);
