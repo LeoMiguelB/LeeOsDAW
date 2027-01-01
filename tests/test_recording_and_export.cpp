@@ -226,7 +226,7 @@ TEST_CASE("exportToWav enables offline mode before loadStateBytes so plugin note
     AudioEngine engine;
     engine.prepareToPlay(48000.0, 512);
     SampleLoader loader(std::make_unique<ManualSampleExecutor>());
-    ProjectState state(engine, loader, false);
+    ProjectState state(engine, loader, true);
 
     PluginDescriptor desc;
     desc.id = "stub.chopper.offline";
