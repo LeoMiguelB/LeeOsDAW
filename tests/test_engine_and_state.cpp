@@ -1,6 +1,7 @@
 #include "TestHelpers.h"
 #include "engine/AudioEngine.h"
 #include "engine/Logger.h"
+#include "engine/Metronome.h"
 #include "engine/SampleLoader.h"
 #include "engine/IPluginHostTransport.h"
 #include "engine/OutOfProcessPluginNode.h"
@@ -1237,6 +1238,12 @@ TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneS
     REQUIRE(counter->noteOnCount == 1); // Exactly 1 trigger, zero double-trigger!
     state.applyCommand(leeos::cmd::TogglePlay{});
 
+    // Live QWERTY/MIDI note commands also reach a hosted instrument exactly once.
+    counter->noteOnCount = 0;
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.85f, true});
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(counter->noteOnCount == 1);
+
     // 5. :clearpr logs INFO [edit]
     state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
     const auto logPath = leeos::Logger::instance().logFilePath();
@@ -1474,7 +1481,110 @@ TEST_CASE("AudioEngine metronome clicks land on beats only when enabled and play
     }
 }
 
+TEST_CASE("Metronome click synthesis has a deterministic transient and smooth boundaries", "[engine][metronome]")
+{
+    constexpr int kSamples = 1440;
+    constexpr double kSampleRate = 48000.0;
+    constexpr float kInitial = 0.125f;
+    std::array<float, kSamples> accentedL{};
+    std::array<float, kSamples> accentedR{};
+    std::array<float, kSamples> repeatedL{};
+    std::array<float, kSamples> repeatedR{};
+    std::array<float, kSamples> regularL{};
+    std::array<float, kSamples> regularR{};
+    std::array<float, kSamples> repeatedRegularL{};
+    std::array<float, kSamples> repeatedRegularR{};
+    accentedL.fill(kInitial);
+    accentedR.fill(kInitial);
+    repeatedL.fill(kInitial);
+    repeatedR.fill(kInitial);
+    regularL.fill(kInitial);
+    regularR.fill(kInitial);
+    repeatedRegularL.fill(kInitial);
+    repeatedRegularR.fill(kInitial);
 
+    {
+        leeos::test::RtAllocGuard guard;
+        leeos::synthesizeMetronomeClick(accentedL.data(), accentedR.data(), kSamples, kSampleRate, true, 0.5f);
+        leeos::synthesizeMetronomeClick(repeatedL.data(), repeatedR.data(), kSamples, kSampleRate, true, 0.5f);
+        leeos::synthesizeMetronomeClick(regularL.data(), regularR.data(), kSamples, kSampleRate, false, 0.5f);
+        leeos::synthesizeMetronomeClick(repeatedRegularL.data(), repeatedRegularR.data(), kSamples,
+                                        kSampleRate, false, 0.5f);
+        REQUIRE(guard.allocations() == 0);
+    }
+
+    auto peakAboveInitial = [](const auto& buffer) {
+        float peak = 0.0f;
+        for (float sample : buffer)
+            peak = std::max(peak, std::abs(sample - kInitial));
+        return peak;
+    };
+    const float accentedPeak = peakAboveInitial(accentedL);
+    const float regularPeak = peakAboveInitial(regularL);
+    REQUIRE(accentedPeak > regularPeak * 1.3f);
+
+    for (int i = 0; i < kSamples; ++i)
+    {
+        REQUIRE(accentedL[static_cast<std::size_t>(i)] == repeatedL[static_cast<std::size_t>(i)]);
+        REQUIRE(accentedR[static_cast<std::size_t>(i)] == repeatedR[static_cast<std::size_t>(i)]);
+        REQUIRE(regularL[static_cast<std::size_t>(i)] == repeatedRegularL[static_cast<std::size_t>(i)]);
+        REQUIRE(regularR[static_cast<std::size_t>(i)] == repeatedRegularR[static_cast<std::size_t>(i)]);
+        REQUIRE(accentedL[static_cast<std::size_t>(i)] - kInitial
+                == accentedR[static_cast<std::size_t>(i)] - kInitial);
+        REQUIRE(regularL[static_cast<std::size_t>(i)] - kInitial
+                == regularR[static_cast<std::size_t>(i)] - kInitial);
+    }
+
+    auto bodyZeroCrossings = [](const auto& buffer) {
+        int crossings = 0;
+        constexpr int begin = 300; // Skip the transient; inspect 6-16 ms.
+        constexpr int end = 768;
+        for (int i = begin + 1; i < end; ++i)
+        {
+            const float previous = buffer[static_cast<std::size_t>(i - 1)] - kInitial;
+            const float current = buffer[static_cast<std::size_t>(i)] - kInitial;
+            if ((previous < 0.0f && current >= 0.0f) || (previous > 0.0f && current <= 0.0f))
+                ++crossings;
+        }
+        return crossings;
+    };
+    REQUIRE(bodyZeroCrossings(accentedL) > bodyZeroCrossings(regularL) * 1.5);
+
+    auto highBandMagnitude = [](const auto& buffer) {
+        double real = 0.0;
+        double imag = 0.0;
+        constexpr double frequency = 7000.0;
+        constexpr int windowSamples = 192; // First 4 ms contain the noise transient.
+        for (int i = 0; i < windowSamples; ++i)
+        {
+            const double phase = 2.0 * 3.14159265358979323846 * frequency * i / kSampleRate;
+            const double sample = buffer[static_cast<std::size_t>(i)] - kInitial;
+            real += sample * std::cos(phase);
+            imag -= sample * std::sin(phase);
+        }
+        return std::sqrt(real * real + imag * imag);
+    };
+    REQUIRE(highBandMagnitude(accentedL) > 0.05);
+    REQUIRE(highBandMagnitude(regularL) > 0.05);
+
+    REQUIRE(accentedL[0] == kInitial);
+    REQUIRE(regularL[0] == kInitial);
+    REQUIRE(std::abs(accentedL[1] - accentedL[0]) < accentedPeak * 0.1f);
+    REQUIRE(std::abs(regularL[1] - regularL[0]) < regularPeak * 0.1f);
+    REQUIRE(std::abs(accentedL[kSamples - 192 - 1] - kInitial) > 1e-4f);
+    REQUIRE(std::abs(regularL[kSamples - 192 - 1] - kInitial) > 1e-4f);
+    REQUIRE(std::abs(accentedL[kSamples - 1] - kInitial) < 1e-6f);
+    REQUIRE(std::abs(regularL[kSamples - 1] - kInitial) < 1e-6f);
+    REQUIRE(std::abs(accentedL[kSamples - 2] - accentedL[kSamples - 1]) < accentedPeak * 0.05f);
+    REQUIRE(std::abs(regularL[kSamples - 2] - regularL[kSamples - 1]) < regularPeak * 0.05f);
+
+    std::array<float, 64> shortL{};
+    std::array<float, 64> shortR{};
+    leeos::synthesizeMetronomeClick(shortL.data(), shortR.data(), static_cast<int>(shortL.size()),
+                                    kSampleRate, true, 0.5f);
+    REQUIRE(shortL.front() == 0.0f);
+    REQUIRE(shortL.back() == 0.0f);
+}
 
 TEST_CASE("ProjectState count-in commands forward effective bars to the engine", "[engine][countin]")
 {

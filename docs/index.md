@@ -42,12 +42,12 @@ Short, task-focused pages that explain controls in terms of what you're doing:
 5. [Mix, Route & Sidechain](workflows/mix-and-route.md) — Faders, panning, submix buses, parallel sends, zero-bleed sidechain.
 6. [Use & Recover Plugins](workflows/use-plugins.md) — Isolated scanning, loading instruments & FX, headless params, sandboxing, reload.
 7. [Record & Export](workflows/record-and-export.md) — Armed live recording with Playlist auto-import, 32-bit float / 16-bit TPDF WAV bounce.
-8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker, clipboard paste, library roots, undo, save/load, FL-style QWERTY Piano (`Ctrl-t`), scale lock, live MIDI recording (`Ctrl-r`), and live monitoring versus take recording during count-in.
+8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker, clipboard paste, library roots, undo, save/load, FL-style QWERTY Piano (`Ctrl-t`), restoring PLAY input from a plugin editor, scale lock, live MIDI recording (`Ctrl-r`), and live monitoring versus take recording during count-in.
 
 ### Complete Reference
 Deep lookup tables when you want every key or parameter:
 - [Ex Commands Reference](wiki/Ex-Commands-Reference.md) — All `:` commands, syntax, ranges, and examples.
-- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 8-mode cheat sheet (incl. `PICKER` and the `HELP` overlay on `F1`/`?`/`:help`), `Ctrl-w`, `g`-prefix, counts, FL-style 2-row QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`).
+- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 8-mode cheat sheet (incl. `PICKER` and the `HELP` overlay on `F1`/`?`/`:help`), `Ctrl-w`, `g`-prefix, counts, FL-style 2-row QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`), and restoring PLAY input after returning from a plugin editor.
 - [Mixer & Signal Flow](wiki/Mixer-and-Signal-Flow.md) — Plain-English audio routing, DAG cycle rejection, and multi-path PDC.
 - [Piano Roll Reference](wiki/Piano-Roll.md) — Deep dive on 960 PPQN timing and Slide mechanics.
 - [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) — Deep dive on clip types and STFT compilation.
