@@ -67,9 +67,9 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 
 ### Play Live: QWERTY Piano, Scale Lock & Live MIDI Recording
 - **Hardware MIDI keyboards** work immediately in *every* mode.
-- **FL Studio–style QWERTY piano:** Focus any channel and press **`Ctrl-t`** (or **`P`** / `:qwerty`) to toggle `PLAY` mode:
-  - Lower row `z`–`/` plays `C4`–`E5`; upper row `q`–`p` plays `C5`–`E6` (with full black-key rows `s d g h j l ;` and `2 3 5 6 7 9 0`).
-  - Shift octave with **`[` / `]`** (or `Left` / `Right`); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
+- **Plugin-aligned QWERTY piano:** Focus any channel and press **`Ctrl-t`** (or **`P`** / `:qwerty`) to toggle `PLAY` mode:
+  - White keys `a s d f g h j k l ;` and black keys `w e t y u o p` play `C4`–`E5` (matching Chopper and Drummer).
+  - Shift octave with **`z` / `x`** (in Chromatic mode) or **`[` / `]`** (`Left` / `Right` in all modes); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
   - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).
   - Press **`Ctrl-r`** (or `:midirec`) to arm **Live MIDI Recording** and hit **`Space`** to record played notes straight into the active channel's Piano Roll (quantized to Piano Roll snap, undoable with `u`). Pressed keys light up live on the Piano Roll keyboard strip.
   - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, sends All Notes Off, and finalizes any held recorded notes.

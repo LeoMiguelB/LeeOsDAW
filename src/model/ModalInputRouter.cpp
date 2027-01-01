@@ -2321,8 +2321,14 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
         return cmds;
     }
 
-    // Octave shift: [ / Left = down, ] / Right = up (release held notes cleanly first)
-    if (key.isLeft || (!key.ctrl && !key.alt && key.ch == '['))
+    // Octave shift: [ / Left (and z in Chromatic) = down, ] / Right (and x in Chromatic) = up
+    // (release held notes cleanly first)
+    const char lowerCh = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+    const bool isChromaticOctDown = !key.ctrl && !key.alt
+        && qwertyConfig_.scale == QwertyScale::Chromatic && lowerCh == 'z';
+    const bool isChromaticOctUp = !key.ctrl && !key.alt
+        && qwertyConfig_.scale == QwertyScale::Chromatic && lowerCh == 'x';
+    if (key.isLeft || (!key.ctrl && !key.alt && key.ch == '[') || isChromaticOctDown)
     {
         if (qwertyConfig_.baseOctave > 0)
         {
@@ -2331,7 +2337,7 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
         }
         return cmds;
     }
-    if (key.isRight || (!key.ctrl && !key.alt && key.ch == ']'))
+    if (key.isRight || (!key.ctrl && !key.alt && key.ch == ']') || isChromaticOctUp)
     {
         if (qwertyConfig_.baseOctave < 8)
         {
