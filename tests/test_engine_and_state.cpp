@@ -1500,7 +1500,7 @@ TEST_CASE("ProjectSerializer folder storage: round-trip, move, legacy single fil
     }
     const auto legacyRes = leeos::ProjectSerializer::loadFromFile(legacyFile.string());
     REQUIRE(legacyRes.ok());
-    REQUIRE(legacyRes.snapshot->bpm == Approx(120.0));
+    REQUIRE(legacyRes.snapshot->bpm == Catch::Approx(120.0));
 
     // 4. Missing media on save/load warns
     leeos::ProjectSnapshot missingSnap;
