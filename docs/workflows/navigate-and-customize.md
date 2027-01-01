@@ -33,6 +33,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
 | Quit | `:q` / `:quit` |
 
+Help pages render their embedded Markdown as native documentation: headings, nested lists, bold keyboard names, and shortcut tables use distinct styling, while long text wraps to the modal width. Scroll motions traverse rendered rows so wrapped paragraphs and list items remain reachable.
+
 ---
 
 ## Key Everyday Concepts

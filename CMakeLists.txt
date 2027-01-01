@@ -59,6 +59,29 @@ endfunction()
 
 include(FetchContent)
 
+FetchContent_Declare(
+    md4c
+    GIT_REPOSITORY https://github.com/mity/md4c.git
+    GIT_TAG release-0.5.2
+    GIT_SHALLOW TRUE
+)
+if(DEFINED BUILD_SHARED_LIBS)
+    set(_LEEOS_BUILD_SHARED_LIBS "${BUILD_SHARED_LIBS}")
+    set(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED TRUE)
+endif()
+set(BUILD_SHARED_LIBS OFF)
+set(BUILD_MD2HTML_EXECUTABLE OFF)
+FetchContent_MakeAvailable(md4c)
+if(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
+    set(BUILD_SHARED_LIBS "${_LEEOS_BUILD_SHARED_LIBS}")
+else()
+    unset(BUILD_SHARED_LIBS)
+endif()
+unset(_LEEOS_BUILD_SHARED_LIBS)
+unset(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
+unset(BUILD_MD2HTML_EXECUTABLE)
+target_include_directories(md4c PUBLIC "${md4c_SOURCE_DIR}/src")
+
 if(LEEOS_JUCE_DIR)
     add_subdirectory("${LEEOS_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce_build")
 else()
@@ -170,6 +193,8 @@ target_link_libraries(leeos_engine
     PUBLIC
         juce::juce_audio_formats
         juce::juce_core
+    PRIVATE
+        md4c
 )
 
 target_compile_definitions(leeos_engine

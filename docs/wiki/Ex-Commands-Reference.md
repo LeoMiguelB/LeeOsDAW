@@ -752,7 +752,7 @@ restarts the pre-roll at the new length from the same start position.
 ```text
 :help [page]
 ```
-Opens the in-DAW help overlay (same as `F1`, or `?` in `NORMAL` mode) at the given 1-based page number (default: first page). Inside `HELP` mode: `j`/`k` (counts allowed), `Ctrl-d`/`Ctrl-u`, `gg`/`G`, `h`/`l` for pages, `q`/`Esc`/`F1` to close. See [Modes & Keybindings](Modes-and-Keybindings.md).
+Opens the in-DAW help overlay (same as `F1`, or `?` in `NORMAL` mode) at the given 1-based page number (default: first page). Embedded Markdown pages render with native heading, list, bold-span, and table formatting; long content wraps to the overlay width. Inside `HELP` mode, `j`/`k` (counts allowed), `Ctrl-d`/`Ctrl-u`, and the mouse wheel scroll rendered rows, including wrapped continuations; `gg`/`G` jump to their bounds, and `h`/`l` change pages. Press `q`/`Esc`/`F1` to close. See [Modes & Keybindings](Modes-and-Keybindings.md).
 
 **Examples:**
 ```text

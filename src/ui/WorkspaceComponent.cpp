@@ -291,6 +291,8 @@ void WorkspaceComponent::resized()
     pathsManagerOverlay_.toFront(false);
     helpOverlay_.setBounds(getLocalBounds());
     helpOverlay_.toFront(false);
+    if (router_.mode() == InputMode::Help)
+        syncHelpOverlayLayout();
 
     notifyHostWindowMovedOrResized();
 }
@@ -1656,8 +1658,7 @@ void WorkspaceComponent::refreshViews()
 
     if (router_.mode() == InputMode::Help)
     {
-        helpModel_.setVisibleLines(helpOverlay_.visibleLines());
-        helpOverlay_.setViewData(helpModel_);
+        syncHelpOverlayLayout();
         helpOverlay_.setVisible(true);
         helpOverlay_.toFront(false);
     }
@@ -1665,6 +1666,13 @@ void WorkspaceComponent::refreshViews()
     {
         helpOverlay_.setVisible(false);
     }
+}
+
+void WorkspaceComponent::syncHelpOverlayLayout()
+{
+    helpOverlay_.setViewData(helpModel_);
+    helpModel_.setVisualRowCounts(helpOverlay_.visualRowCount(), helpOverlay_.visibleLines());
+    helpOverlay_.setViewData(helpModel_);
 }
 
 void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)

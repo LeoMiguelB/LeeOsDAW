@@ -116,6 +116,7 @@ private:
     void closePathsManagerModal();
     void openHelpModal(int pageIndex = 0);
     void closeHelpModal();
+    void syncHelpOverlayLayout();
     void handlePathsManagerResult(const PathsManagerKeyResult& res);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
