@@ -34,4 +34,4 @@
 |-----|--------|
 | **:** | Enter ex-command mode |
 | **/** | Fuzzy search within UI |
-| **Ctrl+T** | Toggle qwerty piano mode |
+| **Ctrl+T** | Toggle QWERTY piano mode (`A`–`;` white, `W E T Y U O P` black, `Z`/`X` or `[`/`]` octave) |
