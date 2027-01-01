@@ -393,6 +393,8 @@ if(LEEOS_BUILD_TESTS)
         tests/test_sample_picker.cpp
         tests/test_paths_manager.cpp
         tests/test_help_model.cpp
+        tests/test_expression_poc.cpp
+        src/expression_poc/ExpressionPadModel.cpp
     )
 
     target_link_libraries(leeos_tests
@@ -432,6 +434,46 @@ leeos_apply_sanitizers(leeos_plugin_scanner)
 leeos_apply_sanitizers(leeos_plugin_host)
 leeos_apply_sanitizers(leeos_ui)
 leeos_apply_sanitizers(leeos_daw)
+
+# Standalone 2D pointer expression POC (Issue #45; separate from main LeeOsDAW)
+juce_add_gui_app(leeos_expression_poc
+    PRODUCT_NAME "LeeOsDAW-ExpressionPOC"
+)
+
+target_sources(leeos_expression_poc
+    PRIVATE
+        src/expression_poc/ExpressionPadModel.cpp
+        src/expression_poc/main.cpp
+)
+
+target_include_directories(leeos_expression_poc
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/expression_poc
+)
+
+target_link_libraries(leeos_expression_poc
+    PRIVATE
+        juce::juce_gui_basics
+        juce::juce_audio_devices
+)
+
+target_compile_definitions(leeos_expression_poc
+    PRIVATE
+        $<$<PLATFORM_ID:Linux>:JUCE_JACK=1>
+        $<$<PLATFORM_ID:Linux>:JUCE_ALSA=1>
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_APPLICATION_NAME_STRING="LeeOsDAW-ExpressionPOC"
+        JUCE_APPLICATION_VERSION_STRING="0.1.0"
+)
+
+target_compile_options(leeos_expression_poc
+    PRIVATE
+        $<$<CXX_COMPILER_ID:Clang,GNU>:-Wall -Wextra>
+)
+
+leeos_apply_sanitizers(leeos_expression_poc)
 
 # Install rules for portable bundles, AppImage, and future installers
 install(TARGETS leeos_daw leeos_plugin_scanner leeos_plugin_host
