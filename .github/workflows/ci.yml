@@ -15,8 +15,59 @@ env:
   CCACHE_MAXSIZE: 2G
 
 jobs:
+  changes:
+    name: Detect non-doc changes
+    runs-on: ubuntu-22.04
+    outputs:
+      run_cpp: ${{ steps.filter.outputs.run_cpp }}
+    steps:
+      - name: Checkout
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "run_cpp=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            CHANGED=$(git diff --name-only HEAD^1 HEAD)
+          else
+            if git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+              CHANGED=$(git diff --name-only HEAD^1 HEAD)
+            else
+              echo "run_cpp=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          RUN_CPP=false
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              docs/*|.agents/*|openspec/*|*.md|LICENSE)
+                ;;
+              *)
+                RUN_CPP=true
+                break
+                ;;
+            esac
+          done <<< "$CHANGED"
+
+          echo "run_cpp=$RUN_CPP" >> "$GITHUB_OUTPUT"
+
   linux-fast:
     name: Linux (${{ matrix.preset }})
+    needs: changes
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -24,10 +75,16 @@ jobs:
         preset: [default, asan-ubsan]
 
     steps:
+      - name: Skip C++ build (docs/agent-rules-only change)
+        if: needs.changes.outputs.run_cpp != 'true'
+        run: echo "Only docs/agent-rules/OpenSpec files changed; skipping C++ build and tests."
+
       - name: Checkout
+        if: needs.changes.outputs.run_cpp == 'true'
         uses: actions/checkout@v4
 
       - name: Install Linux build & audio dependencies
+        if: needs.changes.outputs.run_cpp == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -39,6 +96,7 @@ jobs:
             libgtk-3-dev libcurl4-openssl-dev
 
       - name: Cache FetchContent sources (.deps/*-src)
+        if: needs.changes.outputs.run_cpp == 'true'
         uses: actions/cache@v4
         with:
           path: .deps/*-src
@@ -47,6 +105,7 @@ jobs:
             deps-src-linux-
 
       - name: Cache ccache
+        if: needs.changes.outputs.run_cpp == 'true'
         uses: actions/cache@v4
         with:
           path: .ccache
@@ -56,25 +115,30 @@ jobs:
             ccache-linux-
 
       - name: Configure (${{ matrix.preset }})
+        if: needs.changes.outputs.run_cpp == 'true'
         run: |
           cmake --preset ${{ matrix.preset }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build (${{ matrix.preset }})
+        if: needs.changes.outputs.run_cpp == 'true'
         run: cmake --build --preset ${{ matrix.preset }} -j "$(nproc)"
 
       - name: Test (${{ matrix.preset }})
+        if: needs.changes.outputs.run_cpp == 'true'
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & WM_PID=$!; sleep 0.3; ctest --preset ${{ matrix.preset }} --output-on-failure; RC=$?; kill $WM_PID 2>/dev/null || true; exit $RC'
 
       - name: Show ccache stats
+        if: needs.changes.outputs.run_cpp == 'true'
         run: ccache -s
 
   linux-sanitizers:
     name: Linux (${{ matrix.preset }})
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run_cpp == 'true'
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
