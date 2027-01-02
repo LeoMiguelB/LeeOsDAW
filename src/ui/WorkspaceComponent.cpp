@@ -1794,6 +1794,7 @@ void WorkspaceComponent::timerCallback()
         samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
     state_.pollPluginHealth();
     state_.pollExport();
+    state_.pollAutoSave();
     tickAuditions();
     Logger::instance().drainRtEvents();
     refreshViews();

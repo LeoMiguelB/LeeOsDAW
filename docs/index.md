@@ -23,7 +23,7 @@ LeeOsDAW is a keyboard-first, mouse-friendly Digital Audio Workstation. Use the 
 | Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `pan drag`, `reset`, `rmsend`, `badges`, `fx inspector`, `reorder`, `undo coalesce`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |
 | Add synths, FX & recover crashes | [Use & Recover Plugins](workflows/use-plugins.md) | `scan`, `vst3`, `clap`, `lv2`, `fx`, `param`, `editor`, `attach`, `detach`, `sandbox`, `reload` |
 | Record a mic/line take or bounce WAV | [Record & Export](workflows/record-and-export.md) | `arm`, `rec`, `record`, `export`, `export!`, `bounce`, `32f`, `16b`, `dither` |
-| Move fast, resize panes & save | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) | `ctrl-w`, `arrows`, `speed`, `SPD`, `f`, `gg`, `G`, `history`, `showcmd`, `resize`, `palette`, `browser`, `picker`, `paste`, `roots`, `rename`, `undo`, `save`, `w!`, `e!`, `pause` |
+| Move fast, resize panes & save | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) | `ctrl-w`, `arrows`, `speed`, `SPD`, `f`, `gg`, `G`, `history`, `showcmd`, `resize`, `palette`, `browser`, `picker`, `paste`, `roots`, `rename`, `undo`, `save`, `autosave`, `recover`, `w!`, `e!`, `pause` |
 
 ---
 

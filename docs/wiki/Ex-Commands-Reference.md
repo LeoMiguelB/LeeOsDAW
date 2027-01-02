@@ -96,6 +96,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
 | **Save Project** | `:w [path]` / `:w!` or `:save [path]` | Project folder (or `.leeos` JSON v3 inside folder); copies external media into `samples/` and opens Save As dialog when untitled or `:w!` |
 | **Open Project** | `:e [path]` / `:e!` or `:open [path]` | Project folder or `.leeos` JSON file (v1, v2, or v3); opens Open Project dialog when path omitted or `:e!` |
+| **Auto-Save** | `:autosave [on\|off\|interval <sec>\|status\|list\|recover [index]]` | Non-destructive rolling snapshots in `<configDir>/autosaves/`; default ON, `60s` (`5..3600`), cap `10` |
 | **Quit** | `:q` or `:quit` | No arguments |
 
 ---
@@ -830,6 +831,46 @@ Spawns a replacement worker for the specified plugin (or the currently focused C
 :w                           # Quick-save to song_01.leeos
 :e song_01.leeos
 :open "/home/user/projects/trap_140.leeos"
+```
+
+---
+
+### `:autosave` — Configure Periodic Phantom Auto-Save & Recover Snapshots
+```text
+:autosave
+:autosave status
+:autosave on
+:autosave off
+:autosave interval <seconds>
+:autosave list
+:autosave recover [index]
+```
+- **Enabled by default** with a **60-second** interval (`[5, 3600]` seconds) and a **10-snapshot** rolling retention cap.
+- Configuration persists in `<configDir>/autosave.json` alongside `paths.json`.
+- Snapshots are written atomically to `<configDir>/autosaves/` (never overwriting your active `.leeos` project file, and covering both saved and untitled projects) as raw JSON snapshots without duplicating media subfolders.
+- Writes are **dirty-gated** (skipped when nothing has changed since the last autosave or manual `:w`) and **deferred** while audio recording or offline export is active. All serialization and file I/O run strictly on the message thread.
+- No startup recovery popup dialog is ever shown. Recover manually via `:autosave list` + `:autosave recover [index]` (1-based newest-first; defaults to `1`) or by opening any `.leeos` snapshot with `:e <path>` / the Open Project dialog. Recovering clears the active project path so a subsequent `:w` prompts Save As instead of overwriting the rolling snapshot.
+
+```mermaid
+flowchart LR
+    Edit["Project mutation"] --> Dirty["Dirty flag set"]
+    Dirty --> Tick["Message-thread timer tick"]
+    Tick --> Guard{"Recording or exporting?"}
+    Guard -- "Yes" --> Defer["Defer until idle"]
+    Guard -- "No" --> Due{"Enabled and interval elapsed?"}
+    Due -- "No" --> Wait["Keep waiting"]
+    Due -- "Yes" --> Write["Write atomic snapshot to autosaves/"]
+    Write --> Prune["Prune oldest beyond cap (10)"]
+```
+
+**Examples:**
+```text
+:autosave status
+:autosave interval 30
+:autosave off
+:autosave on
+:autosave list
+:autosave recover 1
 ```
 
 ---
