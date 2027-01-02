@@ -183,8 +183,8 @@ TEST_CASE("UI snapshots: key WorkspaceComponent states at 1280x720 with layout i
         REQUIRE(h.workspace.router().mode() == leeos::InputMode::PlayQwerty);
 
         leeos::ExpressionController controller;
-        controller.beginCapture(640.0f, 360.0f);
-        controller.updatePointer(760.0f, 280.0f);
+        controller.setCaptured(true);
+        controller.applyDelta(120.0f, -80.0f);
 
         leeos::ExpressionHudOverlay hud;
         hud.updateFromController(controller);
@@ -285,8 +285,10 @@ TEST_CASE("Real DocumentWindow focus round-trip preserves WorkspaceComponent key
     mainWindow.toFront(true);
     workspace.grabKeyboardFocus();
 
+#if JUCE_MODAL_LOOPS_PERMITTED
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
         mm->runDispatchLoopUntil(50);
+#endif
 
     juce::DocumentWindow secondaryWindow("Secondary Focus Stealer", juce::Colours::darkgrey,
                                          juce::DocumentWindow::closeButton);
@@ -295,15 +297,19 @@ TEST_CASE("Real DocumentWindow focus round-trip preserves WorkspaceComponent key
     secondaryWindow.setVisible(true);
     secondaryWindow.toFront(true);
 
+#if JUCE_MODAL_LOOPS_PERMITTED
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
         mm->runDispatchLoopUntil(50);
+#endif
 
     secondaryWindow.setVisible(false);
     mainWindow.toFront(true);
     workspace.grabKeyboardFocus();
 
+#if JUCE_MODAL_LOOPS_PERMITTED
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
         mm->runDispatchLoopUntil(50);
+#endif
 
     REQUIRE(workspace.keyPressed(juce::KeyPress('w', juce::ModifierKeys::ctrlModifier, 0)));
     REQUIRE(workspace.keyPressed(juce::KeyPress('l')));
