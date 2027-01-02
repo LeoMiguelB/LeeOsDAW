@@ -22,9 +22,13 @@ conflicts with those, they win.
 When picking up a ticket, always start with the OpenSpec process:
 **explore → propose → [user gate] → implement (apply)**, then reference the
 change from the issue. Always stop for user approval before coding on `spike`,
-`poc`, `feat`, `ui`, or any ticket with open questions or explicit approval
-gates (e.g. wireframes). Before opening or merging any PR, run the
-`preflight-audit` Pre-PR / Pre-Merge Audit.
+`poc`, `feat`, `ui`, or any ticket with material open questions or explicit
+approval gates (e.g. wireframes). Decide low-level implementation, test, and CI
+details yourself in `design.md` using existing conventions and
+`.agents/references/golden-patterns.md` — do not ask the user about internal
+naming, interface reuse, test trigger mechanics, default thresholds, or CI step
+flags. Before opening or merging any PR, run the `preflight-audit` Pre-PR /
+Pre-Merge Audit.
 
 New tickets follow the structured format in
 `.agents/skills/create-ticket/references/ticket-format.md`

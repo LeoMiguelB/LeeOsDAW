@@ -86,8 +86,12 @@ swarm.
     `chore`), fills out the `preflight-audit` Pre-Implementation Gate form,
     writes OpenSpec planning artifacts (`proposal`, `specs`, `design`, `tasks`)
     citing `.agents/references/golden-patterns.md`, and **STOPS before editing
-    source code** to present wireframes, architecture choices, open questions,
-    and POC/PR scope to the user.
+    source code** to present wireframes, material open questions, and POC/PR
+    scope to the user. Decide low-level implementation, test, and CI details in
+    `design.md` using existing interfaces and `golden-patterns.md` — never ask
+    the user about internal naming, test trigger mechanics, default thresholds,
+    or CI step flags. If no material open questions remain, ask only for a
+    simple go/no-go approval of the plan.
   - **Exception:** Small, unambiguous `fix` or `chore` tickets with zero open
     questions, verified base branch, and no explicit approval gates (such as
     wireframes) may proceed directly from Stage 1 into Stage 2.

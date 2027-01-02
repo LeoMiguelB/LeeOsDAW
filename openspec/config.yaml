@@ -20,7 +20,8 @@ rules:
     - List exact target file paths, public symbol signatures, and thread/ownership boundaries (audio RT thread vs UI/message thread vs worker thread) so a low-thinking implementer has zero architectural decisions left to guess.
     - Include a `Reference Patterns` section citing concrete repo `path:line` exemplars (see `.agents/references/golden-patterns.md`) for the implementer to mirror.
     - Include an `Edge Cases & Early-Return Paths` section enumerating null, empty, idle, offline-vs-realtime, and early-return branches (such as `activePlan == nullptr` in `AudioEngine::processBlock`) that must uphold all invariants.
-    - Include an `Approvals & Open Questions` section listing any unresolved decisions, wireframes, base-branch questions, or spike/POC scope questions. Implementation MUST NOT begin until every item is resolved by the user.
+    - Include an `Approvals & Open Questions` section listing ONLY unresolved user-facing behaviour, UI/wireframe, public-contract, base-branch, or spike/POC scope questions (or `None`). Implementation MUST NOT begin until every listed item is resolved by the user.
+    - Decide low-level implementation, test, and CI details yourself using repo conventions and `.agents/references/golden-patterns.md` (e.g. reusing existing interfaces, internal naming, test trigger/fixture mechanics, sensible default thresholds/opt-in flags, CI step options). Record them as settled decisions in `design.md` — never put them in `Approvals & Open Questions`.
   tasks:
     - Keep tasks atomic (ideally 1–3 files per task) and decision-free, naming exact file paths and concrete test cases (input -> expected output) rather than generic "add unit tests".
     - Pair every implementation group with automated unit, integration, or system/sanitizer verification tasks.
