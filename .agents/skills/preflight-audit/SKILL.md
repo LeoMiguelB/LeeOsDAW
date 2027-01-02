@@ -5,7 +5,7 @@ license: MIT
 metadata:
   author: project
   version: "1.0"
-  references: "golden-patterns, ticket-format, openspec"
+  references: "golden-patterns, verification-boundary, ticket-format, openspec"
 ---
 
 # Preflight & Audit Skill
@@ -30,6 +30,10 @@ Before writing or editing any code for a ticket or OpenSpec change, fill out the
 - **Target files to edit/create:**
   - `<path>`
 - **Golden Pattern exemplar (`.agents/references/golden-patterns.md`):** `<path:line>`
+- **Subsystem usability invariants (`.agents/references/verification-boundary.md`):**
+  - Affected subsystems: `<Transport/Recording | Audio/Export | UI/Focus | Keybindings | State/Persistence>`
+  - Applicable invariants (copied verbatim, or `N/A` with reason): <list>
+- **Human-Only verification required?:** `NONE` | `YES` (list boundary reason + 3–5 step Human Smoke Script)
 - **RT-safety & early-return paths (for `src/engine/` changes):**
   - All early-return paths checked (e.g. `activePlan == nullptr`, offline vs realtime): <list or `N/A`>
   - Zero heap allocation / zero locks on audio thread: YES / N/A
@@ -65,7 +69,14 @@ Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
 |---|---------------------------------|--------|----------------------------------------------------------|
 | 1 | ...                             | PASS / BLOCKED | ... |
 
-### 2. Documentation Audit (All 5 Targets)
+### 2. Usability & Verification Boundary Audit (`.agents/references/verification-boundary.md`)
+
+| Check | Status | Details / Evidence |
+|-------|--------|--------------------|
+| Applicable subsystem usability invariants tested in CI | PASS / BLOCKED / N/A | `<test file:test name>` |
+| Permanently Human-Only boundary touched? | NONE / AWAITING HUMAN SMOKE | If `AWAITING HUMAN SMOKE`, paste the 3–5 step Human Smoke Script into the PR body; never claim agent-verified for human-only items |
+
+### 3. Documentation Audit (All 5 Targets)
 
 | Target | Status | Details / Reason if N/A |
 |--------|--------|-------------------------|
@@ -75,7 +86,7 @@ Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
 | `docs/workflows/` | UPDATED / N/A | |
 | `README.md` | UPDATED / N/A | |
 
-### 3. Branch, Scope & CI Audit
+### 4. Branch, Scope & CI Audit
 
 - **PR base branch:** `main` — targets `main` directly (not a long-lived integration branch) unless explicitly requested by the user? `YES` / `MISMATCH`
 - **Ticket type allows PR/merge:** `YES` (`spike`/`poc` explicitly approved if applicable)
