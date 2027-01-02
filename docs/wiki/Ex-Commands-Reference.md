@@ -96,7 +96,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
 | **Save Project** | `:w [path]` / `:w!` or `:save [path]` | Project folder (or `.leeos` JSON v3 inside folder); copies external media into `samples/` and opens Save As dialog when untitled or `:w!` |
 | **Open Project** | `:e [path]` / `:e!` or `:open [path]` | Project folder or `.leeos` JSON file (v1, v2, or v3); opens Open Project dialog when path omitted or `:e!` |
-| **Quit** | `:q` or `:quit` | No arguments |
+| **Quit** | `:q` / `:quit`, `:q!` / `:quit!`, `:wq` | No arguments (`:q` prompts when dirty; `:q!` discards; `:wq` saves then quits) |
 
 ---
 
@@ -834,12 +834,17 @@ Spawns a replacement worker for the specified plugin (or the currently focused C
 
 ---
 
-### `:q` / `:quit` — Exit LeeOsDAW
+### `:q` / `:quit` / `:q!` / `:wq` — Exit LeeOsDAW
 ```text
 :q
 :quit
+:q!
+:quit!
+:wq
 ```
-Cleanly stops audio/MIDI devices and closes LeeOsDAW.
+- **`:q` / `:quit`** — Cleanly stops audio/MIDI devices and closes LeeOsDAW. If the project has unsaved changes (`*` in the window title), opens the in-app **Unsaved Changes** confirmation modal offering **Save & Quit** (`s`), **Discard & Quit** (`d`), and **Cancel** (`c` / `Esc`). Window close and OS quit follow the same guard.
+- **`:q!` / `:quit!`** — Force-quits immediately without prompting, discarding any unsaved changes.
+- **`:wq`** — Saves the current project (opening Save As if untitled) and quits only if the save succeeds.
 
 ---
 

@@ -223,7 +223,25 @@ ParseResult CommandParser::parse(std::string_view input)
         {
             return {std::nullopt, "Usage: :quit"};
         }
-        return {cmd::Quit{}, {}};
+        return {cmd::Quit{false}, {}};
+    }
+
+    if (cmdName == "q!" || cmdName == "quit!")
+    {
+        if (tokens.size() != 1)
+        {
+            return {std::nullopt, "Usage: :q!"};
+        }
+        return {cmd::Quit{true}, {}};
+    }
+
+    if (cmdName == "wq")
+    {
+        if (tokens.size() != 1)
+        {
+            return {std::nullopt, "Usage: :wq"};
+        }
+        return {cmd::WriteAndQuit{}, {}};
     }
 
     if (cmdName == "bpm")

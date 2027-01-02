@@ -317,6 +317,7 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::TriggerLiveNote>(cmd)
         && !std::holds_alternative<cmd::AllNotesOff>(cmd)
         && !std::holds_alternative<cmd::Quit>(cmd)
+        && !std::holds_alternative<cmd::WriteAndQuit>(cmd)
         && !std::holds_alternative<cmd::ShowStatusMessage>(cmd)
         && !std::holds_alternative<cmd::Undo>(cmd)
         && !std::holds_alternative<cmd::Redo>(cmd)
@@ -399,7 +400,10 @@ void ProjectState::commitUndoTransaction()
     pendingTransactionSnapshot_.reset();
 
     if (mutated && snap.has_value())
+    {
         undoStack_.pushUndo(std::move(*snap));
+        markDirty();
+    }
 }
 
 void ProjectState::cancelUndoTransaction()
@@ -432,6 +436,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 commitUndoTransaction();
                 undoStack_.pushUndo(captureSnapshot());
+                markDirty();
             }
             else
             {
@@ -442,6 +447,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         else
         {
             undoStack_.pushUndo(captureSnapshot());
+            markDirty();
         }
     }
 
@@ -1050,9 +1056,48 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::AllNotesOff;
             engine_.commandQueue().tryPush(ac);
         },
-        [this](const cmd::Quit&)
+        [this](const cmd::Quit& c)
         {
-            quitRequested_ = true;
+            if (c.force || !dirty_)
+            {
+                exitConfirmationRequested_ = false;
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = true;
+            }
+            else
+            {
+                exitConfirmationRequested_ = true;
+                quitRequested_ = false;
+            }
+        },
+        [this](const cmd::WriteAndQuit&)
+        {
+            exitConfirmationRequested_ = false;
+            if (currentProjectPath_.empty())
+            {
+                pendingQuitAfterSave_ = true;
+                FileDialogRequest req;
+                req.kind = FileDialogRequest::Kind::SaveProject;
+                fileDialogRequest_ = req;
+                lastStatusMessage_ = "Opening Save Project dialog...";
+                return;
+            }
+            const auto res = saveToFile(currentProjectPath_);
+            if (res.ok)
+            {
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = true;
+                lastStatusMessage_ = "Saved project: " + currentProjectPath_;
+                Logger::instance().logInfo("project", "Saved project: " + currentProjectPath_);
+            }
+            else
+            {
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = false;
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+                Logger::instance().logError("project", "Failed to save project '" + currentProjectPath_ + "': " + res.error);
+            }
         },
         [this](const cmd::ShowStatusMessage& c)
         {
@@ -1086,9 +1131,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastStatusMessage_ = "Saved project: " + currentProjectPath_;
                 Logger::instance().logInfo("project", "Saved project: " + currentProjectPath_);
+                if (pendingQuitAfterSave_)
+                {
+                    pendingQuitAfterSave_ = false;
+                    quitRequested_ = true;
+                }
             }
             else
             {
+                pendingQuitAfterSave_ = false;
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
                 Logger::instance().logError("project", "Failed to save project '" + c.path + "': " + res.error);
@@ -2610,6 +2661,7 @@ bool ProjectState::setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNod
     ac.channelIndex = ch;
     ac.ptrValue = rawPtr;
     engine_.commandQueue().tryPush(ac);
+    markDirty();
     return true;
 }
 
@@ -2643,7 +2695,10 @@ bool ProjectState::appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> 
         "Added FX node=" + std::to_string(nodeId)
         + " slot=" + std::to_string(slots.size() - 1)
         + " name='" + slots.back().pluginName + "'");
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
@@ -2669,7 +2724,10 @@ bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
         + " slot=" + std::to_string(slot)
         + " name='" + fx.pluginName
         + "' bypassed=" + (fx.bypassed ? "true" : "false"));
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
@@ -2695,7 +2753,10 @@ bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
         "Removed FX node=" + std::to_string(nodeId)
         + " slot=" + std::to_string(slot)
         + " name='" + removedName + "'");
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot)
@@ -2715,7 +2776,10 @@ bool ProjectState::reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot)
         "Reordered FX node=" + std::to_string(nodeId)
         + " from=" + std::to_string(fromSlot)
         + " to=" + std::to_string(toSlot));
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 IPluginNode* ProjectState::resolvePlugin(const CommandTarget& target, int slot) const noexcept
@@ -2798,6 +2862,7 @@ bool ProjectState::setPluginParamNormalized(const CommandTarget& target,
     lastStatusMessage_ = info.name + ": "
         + (updatedInfo.formattedValue.empty() ? pctStr : updatedInfo.formattedValue)
         + " (" + pctStr + ")";
+    markDirty();
     return true;
 }
 
@@ -3354,6 +3419,7 @@ bool ProjectState::addMixerSend(int fromNode, int toNode, float gainDb, SendTapP
         mixerEdges_ = std::move(backupEdges);
         return false;
     }
+    markDirty();
     return true;
 }
 
@@ -3405,6 +3471,7 @@ bool ProjectState::removeMixerSend(int fromNode, int toNode)
     }
     const std::string dst = (toNode == kMasterNodeId) ? "Master" : ("INS " + std::to_string(toNode));
     lastStatusMessage_ = "Removed send INS " + std::to_string(fromNode) + " -> " + dst;
+    markDirty();
     return true;
 }
 
@@ -3516,6 +3583,7 @@ bool ProjectState::createNewPattern(const std::string& name)
     activePatternIndex_ = freeSlot;
     syncChannelsFromActivePattern();
     lastStatusMessage_ = "Created " + patterns_[static_cast<std::size_t>(freeSlot)].name;
+    markDirty();
     return true;
 }
 
@@ -3604,6 +3672,7 @@ bool ProjectState::deleteChannel(int ch)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Deleted channel " + std::to_string(ch + 1) + " (" + removedName + ")";
+    markDirty();
     return true;
 }
 
@@ -3685,6 +3754,7 @@ bool ProjectState::cloneChannel(int ch)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Cloned channel " + std::to_string(ch + 1) + " -> " + std::to_string(insertPos + 1);
+    markDirty();
     return true;
 }
 
@@ -3753,6 +3823,7 @@ bool ProjectState::moveChannel(int fromIndex, int toIndex)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Moved channel " + std::to_string(fromIndex + 1) + " -> " + std::to_string(toIndex + 1);
+    markDirty();
     return true;
 }
 
@@ -3806,6 +3877,7 @@ CompletedRecording ProjectState::stopRecordingAndImportClip()
             clip.label = std::filesystem::path(rec.path).filename().string();
             playlist_.addClip(std::move(clip));
             rebuildAndPushPlaylistPlan();
+            markDirty();
         }
     }
     return rec;
@@ -4084,6 +4156,7 @@ bool ProjectState::addMixerEdge(int fromNode, int toNode)
         mixerEdges_ = std::move(backupEdges);
         return false;
     }
+    markDirty();
     return true;
 }
 
@@ -4447,6 +4520,7 @@ bool ProjectState::undo()
         return false;
     restoreSnapshot(*prev);
     lastStatusMessage_ = "Undo";
+    markDirty();
     return true;
 }
 
@@ -4457,6 +4531,7 @@ bool ProjectState::redo()
         return false;
     restoreSnapshot(*next);
     lastStatusMessage_ = "Redo";
+    markDirty();
     return true;
 }
 
@@ -4471,7 +4546,10 @@ SerializeResult ProjectState::saveToFile(const std::string& path)
     const std::string resolvedPath = ProjectSerializer::resolveProjectFilePath(targetPath, /*forSave=*/true);
     const auto res = ProjectSerializer::saveToFile(captureSnapshot(), resolvedPath);
     if (res.ok)
+    {
         currentProjectPath_ = resolvedPath;
+        dirty_ = false;
+    }
     return res;
 }
 
@@ -4497,6 +4575,7 @@ DeserializeResult ProjectState::loadFromFile(const std::string& path)
     undoStack_.clear();
     restoreSnapshot(*res.snapshot);
     currentProjectPath_ = resolvedPath;
+    dirty_ = false;
     return res;
 }
 
