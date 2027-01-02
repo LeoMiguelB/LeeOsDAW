@@ -35,6 +35,8 @@ public:
     int countInBars() const noexcept { return countInBars_; }
     bool isInCountIn() const noexcept;
     int countInBarsRemaining() const noexcept;
+    // Remaining pre-roll ticks until count-in ends (0.0 when not in count-in).
+    double countInRemainingTicks() const noexcept;
     // Tick at which pre-roll ends and playback begins (the transport start
     // position). -inf-equivalent (very negative) when no pre-roll is armed,
     // so engine gating comparisons are inert when count-in is unused.

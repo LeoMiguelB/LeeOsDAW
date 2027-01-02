@@ -7,6 +7,7 @@
 #include "engine/PluginSandboxManager.h"
 #include "engine/SampleData.h"
 #include "engine/SampleLoader.h"
+#include "model/AutoSaveController.h"
 #include "model/PathsManagerModel.h"
 #include "model/PianoRoll.h"
 #include "model/Playlist.h"
@@ -153,6 +154,7 @@ public:
     bool pollExport();
     void cancelExport();
     bool isExporting() const noexcept { return exportActive_.load(std::memory_order_acquire); }
+    void setExportingForTest(bool exporting) noexcept { exportActive_.store(exporting, std::memory_order_release); }
     ExportSnapshot exportSnapshot() const;
     bool startRecording(const std::string& outputPath, bool spawnWriterThread = true);
     CompletedRecording stopRecordingAndImportClip();
@@ -182,6 +184,15 @@ public:
     SerializeResult saveToFile(const std::string& path = {});
     DeserializeResult loadFromFile(const std::string& path);
     const std::string& currentProjectPath() const noexcept { return currentProjectPath_; }
+
+    void configureAutoSave(const std::filesystem::path& configJsonPath,
+                           const std::filesystem::path& autosavesDir);
+    AutoSaveController& autoSaveController() noexcept { return autoSave_; }
+    const AutoSaveController& autoSaveController() const noexcept { return autoSave_; }
+    bool isDirtySinceAutoSave() const noexcept { return stateRevision_ != lastAutoSavedRevision_; }
+    uint64_t stateRevision() const noexcept { return stateRevision_; }
+    bool pollAutoSave();
+    bool writeAutoSaveSnapshot(std::string* outPath = nullptr, std::string* outError = nullptr);
 
     // Read-only accessors
     const std::vector<ChannelModel>& channels() const noexcept { return channels_; }
@@ -431,6 +442,9 @@ private:
     std::optional<size_t> transactionCmdIndex_;
     std::optional<ProjectSnapshot> pendingTransactionSnapshot_;
     std::string currentProjectPath_;
+    AutoSaveController autoSave_;
+    uint64_t stateRevision_ = 0;
+    uint64_t lastAutoSavedRevision_ = 0;
 
     PluginFactory pluginFactory_;
     PluginScanCallback pluginScanCallback_;
