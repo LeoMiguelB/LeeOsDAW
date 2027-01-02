@@ -82,6 +82,13 @@ int TransportClock::countInBarsRemaining() const noexcept
     return static_cast<int>(std::ceil(remainingTicks / static_cast<double>(kTicksPerBar) - 1e-9));
 }
 
+double TransportClock::countInRemainingTicks() const noexcept
+{
+    if (!isInCountIn())
+        return 0.0;
+    return std::max(0.0, countInEndTick_ - totalTicks_);
+}
+
 void TransportClock::beginCountIn() noexcept
 {
     countInEndTick_ = totalTicks_;

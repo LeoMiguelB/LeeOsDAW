@@ -1760,3 +1760,286 @@ TEST_CASE("ProjectSerializer folder storage: round-trip, move, legacy single fil
 
     fs::remove_all(base, ec);
 }
+
+TEST_CASE("Count-in downbeat pickup captures early/boundary MIDI notes and chords while dropping mid-count-in notes",
+          "[model][state][countin][midirec]")
+{
+    namespace fs = std::filesystem;
+    constexpr int kBlock = 512;
+    // Default 120 BPM at 48 kHz -> 0.04 ticks/sample, 1 bar (3840 ticks) = 96000 samples.
+    // Pickup window = kCountInPickupWindowTicks (240 ticks) = 6000 samples.
+    auto advanceSamples = [kBlock](leeos::AudioEngine& eng, int totalSamples) {
+        std::vector<float> outL(static_cast<std::size_t>(kBlock), 0.0f);
+        std::vector<float> outR(static_cast<std::size_t>(kBlock), 0.0f);
+        int remaining = totalSamples;
+        while (remaining > 0)
+        {
+            const int n = std::min(kBlock, remaining);
+            eng.processBlock(outL.data(), outR.data(), n);
+            remaining -= n;
+        }
+    };
+
+    SECTION("early single note within pickup window snaps to tick 0 and finalizes cleanly")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        // Advance to 3000 samples (120 ticks) before downbeat -> inside 240-tick pickup window
+        advanceSamples(engine, 93000);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        REQUIRE(engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed)
+                == Catch::Approx(120.0).margin(1e-2));
+
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.9f, true});
+        REQUIRE(state.channels()[0].pianoRoll.empty());
+
+        // Advance 3000 samples to downbeat (tick 0), then 12000 samples to tick 480
+        advanceSamples(engine, 3000);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+        REQUIRE(engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed) == Catch::Approx(0.0));
+
+        advanceSamples(engine, 12000);
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.0f, false});
+
+        REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+        const auto& n = state.channels()[0].pianoRoll.notes()[0];
+        REQUIRE(n.midiNote == 60);
+        REQUIRE(n.startTick == 0);
+        REQUIRE(n.durationTicks == 480);
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("multi-note chord within pickup window is captured intact at tick 0")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        // Advance to 100 ticks before downbeat (93500 samples)
+        advanceSamples(engine, 93500);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        REQUIRE(engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed)
+                == Catch::Approx(100.0).margin(1e-2));
+
+        for (int note : {60, 64, 67})
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, note, 0.85f, true});
+
+        advanceSamples(engine, 2500 + 12000); // cross downbeat + 480 ticks
+        for (int note : {60, 64, 67})
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, note, 0.0f, false});
+
+        REQUIRE(state.channels()[0].pianoRoll.size() == 3u);
+        for (int note : {60, 64, 67})
+        {
+            const auto* rec = state.channels()[0].pianoRoll.findNoteAt(0, note);
+            REQUIRE(rec != nullptr);
+            REQUIRE(rec->durationTicks == 480);
+        }
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("boundary-block hit before telemetry flips 1 -> 0 is captured at tick 0")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        // Stop 256 samples (10.24 ticks) before downbeat: strictly less than one 512-sample block.
+        advanceSamples(engine, 96000 - 256);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        const double rem = engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed);
+        REQUIRE(rem > 0.0);
+        REQUIRE(rem < 20.48);
+
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 62, 0.8f, true});
+
+        // Step the boundary block; countInBarsRemaining flips to 0.
+        advanceSamples(engine, 512);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+
+        advanceSamples(engine, 12000 - 256); // land at tick 480
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 62, 0.0f, false});
+
+        const auto* rec = state.channels()[0].pianoRoll.findNoteAt(0, 62);
+        REQUIRE(rec != nullptr);
+        REQUIRE(rec->durationTicks == 480);
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("mid-count-in note outside pickup window is audition-only and NOT recorded")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        // Advance only 1000 samples (40 ticks) -> 3800 ticks remaining (> 240 pickup window)
+        advanceSamples(engine, 1000);
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        REQUIRE(engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed)
+                > leeos::kCountInPickupWindowTicks);
+
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.9f, true});
+        advanceSamples(engine, 1000);
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.0f, false});
+
+        REQUIRE(state.channels()[0].pianoRoll.empty());
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("staccato pickup note released while still in count-in gets minTicks instead of full bar")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        advanceSamples(engine, 93000); // 120 ticks remaining
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 65, 0.8f, true});
+        advanceSamples(engine, 500);   // 100 ticks remaining (still in count-in)
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 65, 0.0f, false});
+
+        REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+        const auto& n = state.channels()[0].pianoRoll.notes()[0];
+        REQUIRE(n.startTick == 0);
+        REQUIRE(n.durationTicks == static_cast<int64_t>(leeos::kTicksPerSixteenth));
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("non-zero start position snaps pickup note to start tick")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+        leeos::ProjectState state(engine, loader, true);
+
+        leeos::AudioCommand seek;
+        seek.type = leeos::AudioCommandType::SetPlayheadTick;
+        seek.doubleValue = 960.0;
+        engine.commandQueue().tryPush(seek);
+        advanceSamples(engine, kBlock);
+
+        state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+        state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+        state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+        state.applyCommand(leeos::cmd::TogglePlay{});
+
+        advanceSamples(engine, 93000); // 120 ticks before tick 960
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 69, 0.85f, true});
+
+        advanceSamples(engine, 3000 + 12000); // tick 960 + 480 = 1440
+        state.applyCommand(leeos::cmd::TriggerLiveNote{0, 69, 0.0f, false});
+
+        const auto* rec = state.channels()[0].pianoRoll.findNoteAt(960, 69);
+        REQUIRE(rec != nullptr);
+        REQUIRE(rec->durationTicks == 480);
+
+        engine.clearActivePlanForTeardown();
+    }
+
+    SECTION("activePlan == nullptr still updates countInRemainingTicks telemetry")
+    {
+        leeos::AudioEngine engine;
+        engine.prepareToPlay(48000.0, kBlock);
+        REQUIRE(engine.activePlan() == nullptr);
+
+        leeos::AudioCommand ci;
+        ci.type = leeos::AudioCommandType::SetCountInBars;
+        ci.intValue = 1;
+        engine.commandQueue().tryPush(ci);
+
+        leeos::AudioCommand play;
+        play.type = leeos::AudioCommandType::SetTransportPlaying;
+        play.boolValue1 = true;
+        engine.commandQueue().tryPush(play);
+
+        advanceSamples(engine, 48000); // half bar
+        REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+        REQUIRE(engine.telemetry().countInRemainingTicks.load(std::memory_order_relaxed)
+                == Catch::Approx(1920.0).margin(1e-2));
+    }
+
+    SECTION("non-RT Layer 1 Logger records transport, midirec, pickup capture, and mid-count-in drop")
+    {
+        const fs::path logDir = fs::temp_directory_path() / "leeosdaw_test_countin_log";
+        std::error_code ec;
+        fs::remove_all(logDir, ec);
+        REQUIRE(leeos::Logger::instance().init(logDir, 1));
+        const fs::path logPath = leeos::Logger::instance().logFilePath();
+
+        {
+            leeos::AudioEngine engine;
+            engine.prepareToPlay(48000.0, kBlock);
+            leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+            leeos::ProjectState state(engine, loader, true);
+
+            state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+            state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+            state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+            state.applyCommand(leeos::cmd::TogglePlay{});
+
+            // Mid-count-in drop
+            advanceSamples(engine, 1000);
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.8f, true});
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.0f, false});
+
+            // Pickup capture
+            advanceSamples(engine, 92000); // total 93000 -> 120 ticks remaining
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.8f, true});
+            advanceSamples(engine, 3000);
+            state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.0f, false});
+
+            state.applyCommand(leeos::cmd::TogglePlay{});
+            engine.clearActivePlanForTeardown();
+        }
+
+        leeos::Logger::instance().shutdown();
+        std::ifstream ifs(logPath);
+        REQUIRE(ifs.is_open());
+        const std::string contents((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+        fs::remove_all(logDir, ec);
+
+        REQUIRE(contents.find("[transport] play ") != std::string::npos);
+        REQUIRE(contents.find("[transport] stop ") != std::string::npos);
+        REQUIRE(contents.find("[midirec] MIDI Record: ON") != std::string::npos);
+        REQUIRE(contents.find("[midirec] Count-in drop (outside pickup window)") != std::string::npos);
+        REQUIRE(contents.find("[midirec] Count-in pickup capture") != std::string::npos);
+    }
+}
