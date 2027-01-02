@@ -18,6 +18,12 @@ AudioEngine::AudioEngine()
     }
     clock_.prepare(sampleRate_);
     voicePool_.prepare(sampleRate_);
+    exprVolumeSmoother_.prepare(sampleRate_, 12.0);
+    exprVolumeSmoother_.reset(1.0f);
+    exprAxisBSmoother_.prepare(sampleRate_, 12.0);
+    exprAxisBSmoother_.reset(0.0f);
+    exprAxisCSmoother_.prepare(sampleRate_, 12.0);
+    exprAxisCSmoother_.reset(0.0f);
     auditionFadeStep_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate_ * 0.002));
     telemetry_.reset();
     auditionFadeStep_ = 1.0f / static_cast<float>(std::max(1.0, sampleRate_ * 0.002));
@@ -387,6 +393,23 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             clock_.setCountInBars(cmd.intValue);
             break;
         }
+        case AudioCommandType::SetExpressionState:
+        {
+            expressionActive_ = cmd.boolValue1;
+            if (expressionActive_)
+            {
+                exprVolumeSmoother_.setTarget(std::clamp(cmd.floatValue1, 0.0f, 4.0f));
+                exprAxisBSmoother_.setTarget(std::clamp(cmd.floatValue2, -1.0f, 1.0f));
+                exprAxisCSmoother_.setTarget(std::clamp(static_cast<float>(cmd.doubleValue), 0.0f, 1.0f));
+            }
+            else
+            {
+                exprVolumeSmoother_.setTarget(1.0f);
+                exprAxisBSmoother_.setTarget(0.0f);
+                exprAxisCSmoother_.setTarget(0.0f);
+            }
+            break;
+        }
         }
     }
 
@@ -404,6 +427,21 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         renderAuditionBlock(outL, outR, numSamples);
         const int numSteps = clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
         renderMetronomeClicks(outL, outR, numSteps, numSamples);
+
+        if (expressionActive_ || exprVolumeSmoother_.isSmoothing()
+            || exprAxisBSmoother_.isSmoothing() || exprAxisCSmoother_.isSmoothing())
+        {
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float exprGain = exprVolumeSmoother_.next();
+                const float exprPan = exprAxisBSmoother_.next();
+                (void)exprAxisCSmoother_.next();
+                const float gainL = exprGain * std::min(1.0f, 1.0f - exprPan);
+                const float gainR = exprGain * std::min(1.0f, 1.0f + exprPan);
+                outL[i] *= gainL;
+                outR[i] *= gainR;
+            }
+        }
 
         telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
         telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
@@ -776,6 +814,21 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         plan->execute(stripControls_, &telemetry_, outL + offset, outR + offset, chunkSamples);
         renderAuditionBlock(outL + offset, outR + offset, chunkSamples);
         renderMetronomeClicks(outL + offset, outR + offset, numSteps, chunkSamples);
+
+        if (expressionActive_ || exprVolumeSmoother_.isSmoothing()
+            || exprAxisBSmoother_.isSmoothing() || exprAxisCSmoother_.isSmoothing())
+        {
+            for (int i = 0; i < chunkSamples; ++i)
+            {
+                const float exprGain = exprVolumeSmoother_.next();
+                const float exprPan = exprAxisBSmoother_.next();
+                (void)exprAxisCSmoother_.next();
+                const float gainL = exprGain * std::min(1.0f, 1.0f - exprPan);
+                const float gainR = exprGain * std::min(1.0f, 1.0f + exprPan);
+                outL[offset + i] *= gainL;
+                outR[offset + i] *= gainR;
+            }
+        }
 
         bool hadNonFinite = false;
         for (int i = 0; i < chunkSamples; ++i)

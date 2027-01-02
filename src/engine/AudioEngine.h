@@ -6,6 +6,7 @@
 #include "engine/EngineTelemetry.h"
 #include "engine/Logger.h"
 #include "engine/MixerDag.h"
+#include "engine/OnePoleSmoother.h"
 #include "engine/PatternEvaluator.h"
 #include "engine/PluginNode.h"
 #include "engine/SamplerVoicePool.h"
@@ -64,6 +65,10 @@ public:
     CompiledPlaylistPlan* activePlaylistPlan() const noexcept { return activePlaylistPlan_.load(std::memory_order_acquire); }
     TransportMode transportMode() const noexcept { return transportMode_.load(std::memory_order_relaxed); }
     bool metronomeEnabled() const noexcept { return metronomeEnabled_; }
+    bool expressionActive() const noexcept { return expressionActive_; }
+    float expressionVolumeGain() const noexcept { return exprVolumeSmoother_.current(); }
+    float expressionAxisB() const noexcept { return exprAxisBSmoother_.current(); }
+    float expressionAxisC() const noexcept { return exprAxisCSmoother_.current(); }
     int activeChannelCount() const noexcept { return numActiveChannels_; }
     int armedChannel() const noexcept { return armedChannel_; }
     const TransportClock& transportClock() const noexcept { return clock_; }
@@ -94,6 +99,12 @@ private:
     SamplerVoicePool voicePool_;
     EngineTelemetry telemetry_;
     AudioRecorder recorder_;
+
+    // RT-safe smoothed 2D expression controller outputs
+    bool expressionActive_ = false;
+    OnePoleSmoother exprVolumeSmoother_;
+    OnePoleSmoother exprAxisBSmoother_;
+    OnePoleSmoother exprAxisCSmoother_;
 
     std::atomic<CompiledAudioPlan*> activePlan_{nullptr};
     std::atomic<const CompiledNoteSchedule*> activeNoteSchedule_{nullptr};
