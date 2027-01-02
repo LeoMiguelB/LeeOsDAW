@@ -232,6 +232,39 @@ RenderedAudio HeadlessSessionRunner::renderFrames(int totalFrames,
     return out;
 }
 
+bool HeadlessSessionRunner::verifyCountInDownbeatAlignment(int countInBars,
+                                                           int blockSize,
+                                                           int64_t expectedTick,
+                                                           int64_t tickTolerance)
+{
+    if (countInBars < 0 || blockSize <= 0)
+        return false;
+
+    const double sampleRate = engine_.sampleRate();
+    const double bpm = engine_.transportClock().bpm();
+    const int64_t ticksPerBeat = kTicksPerBar / 4;
+    const int64_t ticksPerBar = kTicksPerBar;
+    const double framesPerTick = (60.0 / std::max(1.0, bpm)) * sampleRate / static_cast<double>(ticksPerBeat);
+
+    const int countInFrames = static_cast<int>(std::llround(static_cast<double>(countInBars * ticksPerBar) * framesPerTick));
+    const int postFrames = blockSize * 4;
+
+    parseAndApply(":play");
+
+    if (countInFrames > 0)
+    {
+        renderFrames(countInFrames, {blockSize}, true);
+    }
+
+    const int64_t observedTick = static_cast<int64_t>(std::llround(engine_.transportClock().currentTick()));
+    renderFrames(postFrames, {blockSize}, true);
+
+    parseAndApply(":stop");
+
+    const int64_t delta = std::llabs(observedTick - (expectedTick + static_cast<int64_t>(countInBars) * ticksPerBar));
+    return delta <= tickTolerance;
+}
+
 void HeadlessSessionRunner::writeWavFile(const std::filesystem::path& path,
                                          double sampleRate,
                                          const std::vector<float>& monoSamples)

@@ -62,11 +62,21 @@ public:
 
     std::vector<uint8_t> saveStateBytes() const override;
     bool loadStateBytes(const std::vector<uint8_t>& bytes) override;
+    void setOfflineBounceMode(bool offline) noexcept override;
 
     TestPluginMode mode() const noexcept { return mode_; }
     void resetObservation() noexcept;
     int observedEventCount() const noexcept;
     ObservedEvent observedEvent(int index) const noexcept;
+
+    void setStrictContractMode(bool enabled) noexcept;
+    bool isStrictContractMode() const noexcept;
+    void resetContractTracking() noexcept;
+    uint32_t contractViolationCount() const noexcept;
+    bool sawPrepareBeforeProcess() const noexcept;
+    bool sawOfflineModeBeforeLoadState() const noexcept;
+    bool sawInvalidEventOffset() const noexcept;
+    bool sawNonMonotonicEventOffset() const noexcept;
 
 private:
     struct Voice
@@ -103,6 +113,16 @@ private:
     uint64_t voiceAgeCounter_ = 0;
     std::array<ObservedEvent, kMaxObservedEvents> observedEvents_{};
     std::atomic<int> observedEventCount_{0};
+
+    std::atomic<bool> strictContractMode_{false};
+    std::atomic<bool> prepared_{false};
+    std::atomic<bool> offlineBounceMode_{false};
+    std::atomic<bool> loadStateCalled_{false};
+    std::atomic<bool> prepareViolation_{false};
+    std::atomic<bool> offlineOrderViolation_{false};
+    std::atomic<bool> invalidOffsetViolation_{false};
+    std::atomic<bool> nonMonotonicOffsetViolation_{false};
+    std::atomic<uint32_t> contractViolationCount_{0};
 
     PdcDelayLine delayLine_;
 };

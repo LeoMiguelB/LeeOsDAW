@@ -54,6 +54,11 @@ public:
                                const std::vector<int>& blockSizeSchedule = {128},
                                bool enforceRtGuard = true);
 
+    bool verifyCountInDownbeatAlignment(int countInBars = 1,
+                                        int blockSize = 128,
+                                        int64_t expectedTick = 0,
+                                        int64_t tickTolerance = 1);
+
     AudioEngine& engine() noexcept { return engine_; }
     const AudioEngine& engine() const noexcept { return engine_; }
 
