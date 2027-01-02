@@ -266,13 +266,20 @@ std::filesystem::path AutoSaveController::makeSnapshotPath(const std::string& cu
 
 std::vector<AutoSaveEntry> AutoSaveController::listSnapshots() const
 {
-    std::vector<AutoSaveEntry> entries;
+    struct IndexedEntry
+    {
+        AutoSaveEntry entry;
+        std::filesystem::file_time_type rawTime{};
+        bool hasTime = false;
+    };
+
+    std::vector<IndexedEntry> entries;
     if (autosavesDir_.empty())
-        return entries;
+        return {};
 
     std::error_code ec;
     if (!std::filesystem::exists(autosavesDir_, ec) || ec)
-        return entries;
+        return {};
 
     for (const auto& entry : std::filesystem::directory_iterator(autosavesDir_, ec))
     {
@@ -284,27 +291,38 @@ std::vector<AutoSaveEntry> AutoSaveController::listSnapshots() const
         if (!isAutosaveExtension(entry.path()))
             continue;
 
-        AutoSaveEntry info;
-        info.path = entry.path();
-        info.filename = entry.path().filename().string();
+        IndexedEntry indexed;
+        indexed.entry.path = entry.path();
+        indexed.entry.filename = entry.path().filename().string();
         std::error_code timeEc;
         const auto ft = entry.last_write_time(timeEc);
-        info.mtimeEpochSeconds = timeEc ? 0 : fileTimeToEpochSeconds(ft);
+        if (!timeEc)
+        {
+            indexed.rawTime = ft;
+            indexed.hasTime = true;
+            indexed.entry.mtimeEpochSeconds = fileTimeToEpochSeconds(ft);
+        }
         std::error_code sizeEc;
-        info.sizeBytes = entry.file_size(sizeEc);
+        indexed.entry.sizeBytes = entry.file_size(sizeEc);
         if (sizeEc)
-            info.sizeBytes = 0;
-        entries.push_back(std::move(info));
+            indexed.entry.sizeBytes = 0;
+        entries.push_back(std::move(indexed));
     }
 
-    // Newest first (tie-break by filename descending for deterministic same-second ordering).
-    std::sort(entries.begin(), entries.end(), [](const AutoSaveEntry& a, const AutoSaveEntry& b) {
-        if (a.mtimeEpochSeconds != b.mtimeEpochSeconds)
-            return a.mtimeEpochSeconds > b.mtimeEpochSeconds;
-        return a.filename > b.filename;
+    // Newest first using full filesystem timestamp precision (tie-break by filename descending).
+    std::sort(entries.begin(), entries.end(), [](const IndexedEntry& a, const IndexedEntry& b) {
+        if (a.hasTime != b.hasTime)
+            return a.hasTime;
+        if (a.hasTime && a.rawTime != b.rawTime)
+            return a.rawTime > b.rawTime;
+        return a.entry.filename > b.entry.filename;
     });
 
-    return entries;
+    std::vector<AutoSaveEntry> result;
+    result.reserve(entries.size());
+    for (auto& indexed : entries)
+        result.push_back(std::move(indexed.entry));
+    return result;
 }
 
 int AutoSaveController::pruneOldSnapshots() const

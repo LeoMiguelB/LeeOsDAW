@@ -257,6 +257,12 @@ TEST_CASE("ProjectState phantom autosave writes valid snapshots without touching
     fakeNow = 1500;
     REQUIRE_FALSE(rig.state.pollAutoSave());
 
+    // Shift earlier untitled snapshot mtime back so coarse-grained filesystems
+    // deterministically order the subsequent saved-project snapshot as newest.
+    std::filesystem::last_write_time(
+        snapsAfterUntitled.front().path,
+        std::filesystem::last_write_time(snapsAfterUntitled.front().path) - std::chrono::seconds(5));
+
     // Modify saved project -> phantom autosave leaves currentProjectPath_ untouched
     rig.state.applyCommand(cmd::SetBpm{152.0});
     fakeNow = 1560;
