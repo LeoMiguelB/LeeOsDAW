@@ -12,13 +12,19 @@ conflicts with those, they win.
   highest-capability, highest-thinking model available.
 - Clear-cut implementation following an already-settled spec: use the
   cheapest, lowest-thinking model that can do it reliably.
+- When only low-thinking models are available, still run the
+  `preflight-audit` skill's Pre-Implementation Gate and stop for user
+  approval before editing source code. Use `.agents/references/golden-patterns.md`
+  to mirror canonical subsystem patterns.
 
 ## Ticket intake
 
 When picking up a ticket, always start with the OpenSpec process:
-**explore → propose → implement (apply)**, then reference the change from the
-issue. This is the reference workflow, not an exhaustive script — add or skip
-steps only with a stated reason.
+**explore → propose → [user gate] → implement (apply)**, then reference the
+change from the issue. Always stop for user approval before coding on `spike`,
+`poc`, `feat`, `ui`, or any ticket with open questions or explicit approval
+gates (e.g. wireframes). Before opening or merging any PR, run the
+`preflight-audit` Pre-PR / Pre-Merge Audit.
 
 New tickets follow the structured format in
 `.agents/skills/create-ticket/references/ticket-format.md`

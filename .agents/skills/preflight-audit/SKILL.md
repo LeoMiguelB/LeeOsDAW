@@ -1,0 +1,99 @@
+---
+name: preflight-audit
+description: Mandatory mechanical checklists for pre-implementation gap checks, pre-PR/pre-merge audits, and CI root-cause analysis. Designed to give low-thinking models high reliability and prevent skipping wireframes, spikes, docs, or edge cases. Use before implementing any ticket or OpenSpec change, before opening or merging any PR, and when diagnosing test or CI failures.
+license: MIT
+metadata:
+  author: project
+  version: "1.0"
+  references: "golden-patterns, ticket-format, openspec"
+---
+
+# Preflight & Audit Skill
+
+This skill replaces open-ended "pause if unclear" guidance with **rigid, mechanical forms**. Fill every field literally. Do not skip fields or summarize them away.
+
+---
+
+## Part 1: Pre-Implementation Gate (Run BEFORE Editing Any Source File)
+
+Before writing or editing any code for a ticket or OpenSpec change, fill out the form below in full.
+
+```markdown
+### Pre-Implementation Gate
+
+- **Ticket / Change:** #<number> / <openspec-change-name>
+- **Type:** `fix` | `feat` | `ui` | `refactor` | `perf` | `spike` | `poc` | `chore`
+- **Target base branch:** `<branch>` (verified against repo / user intent: YES / NO)
+- **PR expected?:** YES / NO / ASK (always ASK for `spike` and `poc`)
+- **Explicit approval gates in ticket/spec:** <quote any wireframe, mockup, design review, or "discuss first" requirement — or `NONE`>
+- **Approval status:** APPROVED / PENDING / N/A
+- **Target files to edit/create:**
+  - `<path>`
+- **Golden Pattern exemplar (`.agents/references/golden-patterns.md`):** `<path:line>`
+- **RT-safety & early-return paths (for `src/engine/` changes):**
+  - All early-return paths checked (e.g. `activePlan == nullptr`, offline vs realtime): <list or `N/A`>
+  - Zero heap allocation / zero locks on audio thread: YES / N/A
+- **Docs targets affected:** `docs/wiki/`, `docs/index.md`, `docs/keywords.md`, `docs/workflows/`, `README.md` (list each as `UPDATE` or `N/A`)
+- **Unspecified choices / assumptions:**
+  - <list EVERY design, architecture, UI layout, or behaviour choice not stated verbatim in the ticket or approved OpenSpec — or `NONE`>
+```
+
+### Hard Stop Rules (No Exceptions)
+
+You **MUST STOP before editing any source file** and present the filled form + concise questions/options to the user if **ANY** of the following is true:
+
+1. **Type is `spike`:** Produce research findings and a proposed design only. Never implement production code or open a PR without explicit user sign-off.
+2. **Type is `poc`:** Confirm with the user whether they want a local-only branch/build or a PR, and whether a follow-up feature ticket should wait for POC feedback.
+3. **Explicit approval gate is `PENDING`:** For example, a ticket requires a UI wireframe or architecture decision. Present the wireframe (using Mermaid or concrete layout spec) and wait for approval before coding.
+4. **Type is `feat` or `ui` and OpenSpec design has not yet been approved by the user** (even when running on a low-thinking model with no high-thinking model available).
+5. **Target base branch is `NO` (unverified or inconsistent with sibling PRs).**
+6. **Unspecified choices / assumptions is not `NONE`.**
+
+Only clear-cut `fix` or `chore` tickets with `Approval status: N/A` (or `APPROVED`), verified base branch, and `Unspecified choices: NONE` may proceed directly to implementation.
+
+---
+
+## Part 2: Pre-PR / Pre-Merge Audit (Run BEFORE Opening or Merging Any PR)
+
+Before running `gh pr create` or `gh pr merge`, fill out every table below. If **any** required item is `BLOCKED` or `MISSING`, **do not open or merge the PR** — fix it or escalate to the user first.
+
+### 1. Ticket Acceptance Criteria Audit
+
+Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
+
+| # | Acceptance Criterion (verbatim) | Status | Evidence (`file:line`, test name, or user approval link) |
+|---|---------------------------------|--------|----------------------------------------------------------|
+| 1 | ...                             | PASS / BLOCKED | ... |
+
+### 2. Documentation Audit (All 5 Targets)
+
+| Target | Status | Details / Reason if N/A |
+|--------|--------|-------------------------|
+| `docs/wiki/` | UPDATED / N/A | |
+| `docs/index.md` | UPDATED / N/A | |
+| `docs/keywords.md` | UPDATED / N/A | |
+| `docs/workflows/` | UPDATED / N/A | |
+| `README.md` | UPDATED / N/A | |
+
+### 3. Branch, Scope & CI Audit
+
+- **PR base branch:** `<branch>` — matches intended target and sibling PRs? `YES` / `MISMATCH`
+- **Ticket type allows PR/merge:** `YES` (`spike`/`poc` explicitly approved if applicable)
+- **Automated tests written:** `<test file paths>` (no local build/run unless explicitly required)
+- **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING`
+
+---
+
+## Part 3: CI / Test Failure Root-Cause Gate
+
+When asked to investigate or determine the cause of a failing test or CI check:
+
+1. **Read the CI log** to get the exact failing test name, file, line, and assertion.
+2. **Read the failing test code** around that line to see what setup and inputs it uses.
+3. **Read the production code path** exercised by that test — trace initialization, branches, and **early returns** until you find the exact line causing the wrong value or crash.
+4. **Report all three together:**
+   - Failing test & assertion (`tests/...:<line>`)
+   - Exact production root cause (`src/...:<line>` and why it happens)
+   - Minimal proposed fix
+5. **Never** stop at pasting the failing test assertion and asking "Want me to investigate why?"
+6. If the user asked to determine the cause *before* making a fix, stop after step 4 and wait for approval.
