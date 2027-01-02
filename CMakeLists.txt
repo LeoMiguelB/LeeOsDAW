@@ -408,6 +408,7 @@ if(LEEOS_BUILD_TESTS)
         tests/test_engine_and_state.cpp
         tests/test_device_controller.cpp
         tests/test_ui_smoke.cpp
+        tests/test_ui_snapshots.cpp
         tests/test_system_soak.cpp
         tests/test_golden_regression.cpp
         tests/test_plugin_hosting.cpp
