@@ -105,6 +105,8 @@ public:
     StatuslineBar& statuslineBar() noexcept { return statuslineBar_; }
 
 private:
+    class WorkspaceMouseFocusListener;
+
     void timerCallback() override;
     GridContext makeGridContext() const;
     void syncFocusFromMouse(FocusedPane pane, CursorPos cursor);
@@ -117,6 +119,7 @@ private:
     void closePathsManagerModal();
     void openHelpModal(int pageIndex = 0);
     void closeHelpModal();
+    void syncHelpOverlayLayout();
     void handlePathsManagerResult(const PathsManagerKeyResult& res);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
@@ -173,6 +176,7 @@ private:
     IPluginNode* activeEditorPlugin_ = nullptr;
     IPluginNode* activeExternalEditorPlugin_ = nullptr;
     std::unique_ptr<PluginEditorWindow> editorWindow_;
+    std::unique_ptr<WorkspaceMouseFocusListener> mouseFocusListener_;
     PaneLayout paneLayout_;
     WorkspacePaneRects lastPaneRects_{};
     PaneSplitterId activeSplitter_ = PaneSplitterId::None;

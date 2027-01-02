@@ -401,7 +401,7 @@ std::filesystem::path PathsManagerModel::resolvedExportDir(const std::string& cu
     {
         const auto parent = std::filesystem::path(currentProjectPath).parent_path();
         if (!parent.empty())
-            return parent;
+            return parent / "exports";
     }
     if (!browserDir.empty())
         return std::filesystem::path(browserDir);

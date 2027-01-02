@@ -94,9 +94,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | :--- | :--- | :--- |
 | **Toggle Piano Roll** | `:pr` | No arguments (same as `gp`) |
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
-| **Save Project** | `:w [path]` / `:w!` or `:save [path]` | `.leeos` JSON v2; opens Save As dialog when untitled or `:w!` |
-| **Open Project** | `:e [path]` / `:e!` or `:open [path]` | `.leeos` JSON v2; opens Open Project dialog when path omitted or `:e!` |
-| **Open Project** | `:e <path>` or `:open <path>` | Path to a `.leeos` JSON project file (v1 or v2) |
+| **Save Project** | `:w [path]` / `:w!` or `:save [path]` | Project folder (or `.leeos` JSON v3 inside folder); copies external media into `samples/` and opens Save As dialog when untitled or `:w!` |
+| **Open Project** | `:e [path]` / `:e!` or `:open [path]` | Project folder or `.leeos` JSON file (v1, v2, or v3); opens Open Project dialog when path omitted or `:e!` |
 | **Quit** | `:q` or `:quit` | No arguments |
 
 ---
@@ -324,7 +323,7 @@ With no arguments, toggles FL Studio–style **`PLAY`** mode (equivalent to **`C
 ```text
 :midirec [on|off|toggle]
 ```
-Arms or disarms live MIDI recording into the active channel's `PianoRollClip` (equivalent to **`Ctrl-r`** in `PLAY` mode or when focused on Channel Rack / Piano Roll). While playing, live QWERTY or hardware MIDI notes are quantized to the active Piano Roll snap (or left unquantized when `:snap none`) and recorded undoably on key release.
+Arms or disarms live MIDI recording into the active channel's `PianoRollClip` (equivalent to **`Ctrl-r`** in `PLAY` mode or when focused on Channel Rack / Piano Roll). While playing, live QWERTY or hardware MIDI notes are quantized to the active Piano Roll snap (or left unquantized when `:snap none`) and recorded undoably on key release. During count-in, notes remain audible for live monitoring but are excluded from the take until the transport reaches its start position.
 
 ---
 
@@ -733,8 +732,10 @@ the metronome enabled (`:metronome on`), pressing play or record first plays
 that many bars of metronome clicks — one click per beat, accented on the
 downbeat — while the transport clock runs through the pre-roll. Pattern/song
 playback (and any recording capture, audio or MIDI) starts only when the
-count-in ends, in sync at the transport start position. With the metronome
-off, count-in is disabled and playback starts immediately.
+count-in ends, in sync at the transport start position. Live MIDI remains
+audible for monitoring during pre-roll, but live MIDI recording excludes those
+notes and begins at the transport start position. With the metronome off,
+count-in is disabled and playback starts immediately.
 
 Cancelling: pause or `:metronome off` during count-in jumps to the start
 position and the pattern plays immediately (resume does not re-run the
@@ -753,7 +754,7 @@ restarts the pre-roll at the new length from the same start position.
 ```text
 :help [page]
 ```
-Opens the in-DAW help overlay (same as `F1`, or `?` in `NORMAL` mode) at the given 1-based page number (default: first page). Inside `HELP` mode: `j`/`k` (counts allowed), `Ctrl-d`/`Ctrl-u`, `gg`/`G`, `h`/`l` for pages, `q`/`Esc`/`F1` to close. See [Modes & Keybindings](Modes-and-Keybindings.md).
+Opens the in-DAW help overlay (same as `F1`, or `?` in `NORMAL` mode) at the given 1-based page number (default: first page). Embedded Markdown pages render with native heading, list, bold-span, and table formatting; long content wraps to the overlay width. Inside `HELP` mode, `j`/`k` (counts allowed), `Ctrl-d`/`Ctrl-u`, and the mouse wheel scroll rendered rows, including wrapped continuations; `gg`/`G` jump to their bounds, and `h`/`l` change pages. Press `q`/`Esc`/`F1` to close. See [Modes & Keybindings](Modes-and-Keybindings.md).
 
 **Examples:**
 ```text

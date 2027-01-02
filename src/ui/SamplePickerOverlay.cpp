@@ -1,5 +1,6 @@
 #include "ui/SamplePickerOverlay.h"
 #include "ui/Theme.h"
+#include "ui/Utf8Text.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -38,11 +39,6 @@ std::string rootLeafLabel(const std::string& path)
     const std::filesystem::path p(path);
     const std::string name = p.filename().string();
     return name.empty() ? path : name;
-}
-
-bool isPositionHighlighted(const std::vector<uint16_t>& positions, std::size_t charIdx) noexcept
-{
-    return std::binary_search(positions.begin(), positions.end(), static_cast<uint16_t>(charIdx));
 }
 
 } // namespace
@@ -177,8 +173,10 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
     g.drawRoundedRectangle(targetChip.toFloat(), 3.0f, 1.0f);
     g.setColour(theme::kCursorBorder);
     g.setFont(juce::FontOptions(10.5f).withStyle("Bold"));
-    g.drawText("-> " + juce::String(isDirMode ? directoryPickPurposeLabel(directoryPurpose_) : targetChannelLabel_.c_str()),
-               targetChip.reduced(6, 0),
+    const auto targetLabel = isDirMode
+        ? ui_text::fromUtf8(directoryPickPurposeLabel(directoryPurpose_))
+        : ui_text::fromUtf8(targetChannelLabel_);
+    g.drawText(ui_text::fromUtf8("-> ") + targetLabel, targetChip.reduced(6, 0),
                juce::Justification::centredLeft, true);
 
     const auto drawPill = [&](const juce::Rectangle<int>& r, const juce::String& label, bool active, juce::Colour accent) {
@@ -311,14 +309,17 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
             const int subW = row.subLabel.empty() ? 0 : 120;
             const int nameRight = rowRect.getRight() - subW - 6;
 
-            // Render filename with per-character fuzzy match highlight.
+            // Match offsets are UTF-8 byte positions; render and highlight complete code points.
             g.setFont(rowFont);
             int cx = x;
-            for (std::size_t ci = 0; ci < row.displayName.size() && cx < nameRight; ++ci)
+            for (const auto& codePoint : ui_text::codePoints(row.displayName))
             {
-                const juce::String ch(juce::String::charToString(static_cast<juce::juce_wchar>(row.displayName[ci])));
+                if (cx >= nameRight)
+                    break;
+                const juce::String ch(juce::String::charToString(codePoint.value));
                 const int cw = std::max(5, static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(rowFont, ch))));
-                const bool hl = isPositionHighlighted(row.matchPositions, ci);
+                const bool hl = ui_text::isCodePointHighlighted(row.matchPositions, codePoint.byteOffset,
+                                                                codePoint.byteLength);
                 g.setColour(hl ? theme::kModePalette : (row.isDirectory ? theme::kModeCommand : theme::kTextPrimary));
                 g.drawText(ch, cx, rowRect.getY(), cw + 2, rowRect.getHeight(), juce::Justification::centredLeft);
                 if (hl)
@@ -447,9 +448,10 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
         };
         drawMetaRow("File", juce::String(previewInfo_->fileName));
         drawMetaRow("Folder", juce::String(previewInfo_->folderPath));
-        const juce::String fmt = juce::String(formatSampleRate(previewInfo_->sampleRate))
-            + " · " + juce::String(previewInfo_->bitsPerSample) + "-bit"
+        const std::string fmtText = formatSampleRate(previewInfo_->sampleRate)
+            + " · " + std::to_string(previewInfo_->bitsPerSample) + "-bit"
             + " · " + (previewInfo_->numChannels > 1 ? "Stereo" : "Mono");
+        const auto fmt = ui_text::fromUtf8(fmtText);
         drawMetaRow("Format", fmt);
         drawMetaRow("Length", juce::String(formatDuration(previewInfo_->durationSeconds))
             + " (" + juce::String(previewInfo_->numFrames) + " smps)");
@@ -493,12 +495,12 @@ void SamplePickerOverlay::paint(juce::Graphics& g)
 
     g.setColour(theme::kTextMuted);
     g.setFont(juce::FontOptions(10.0f));
-    const juce::String line1 = (mode_ == SamplePickerMode::Fuzzy)
+    const std::string line1 = (mode_ == SamplePickerMode::Fuzzy)
         ? "C-j/k Up/Down nav · Tab Fuzzy/Tree · Space query · C-Space audition · C-a auto"
         : "j/k nav · l/Enter open · h/- parent · / filter · Space/C-Space audition · C-a auto";
-    g.drawText(line1, footer.getX() + 10, footer.getY() + 4, footer.getWidth() - 20, 16,
+    g.drawText(ui_text::fromUtf8(line1), footer.getX() + 10, footer.getY() + 4, footer.getWidth() - 20, 16,
                juce::Justification::centredLeft);
-    g.drawText("C-0..9 root scope · C-b add root · C-o OS picker · C-v paste path · Esc close",
+    g.drawText(ui_text::fromUtf8("C-0..9 root scope · C-b add root · C-o OS picker · C-v paste path · Esc close"),
                footer.getX() + 10, footer.getY() + 22, footer.getWidth() - 20, 16,
                juce::Justification::centredLeft);
 }

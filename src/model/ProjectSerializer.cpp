@@ -569,6 +569,129 @@ DeserializeResult ProjectSerializer::fromJsonString(const std::string& jsonText)
     return res;
 }
 
+namespace
+{
+
+constexpr const char* kDefaultProjectFileName = "project.leeos";
+
+void ensureProjectSubfolders(const std::filesystem::path& folder)
+{
+    if (folder.empty())
+        return;
+    std::filesystem::create_directories(folder / "samples");
+    std::filesystem::create_directories(folder / "recordings");
+    std::filesystem::create_directories(folder / "exports");
+    std::filesystem::create_directories(folder / "backups");
+}
+
+bool isInsideDirectory(const std::filesystem::path& child, const std::filesystem::path& dir)
+{
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(child, dir, ec);
+    if (ec || rel.empty())
+        return false;
+    const auto it = rel.begin();
+    return it != rel.end() && *it != "..";
+}
+
+std::string copyMediaIntoSamples(const std::string& rawPath,
+                                 const std::filesystem::path& projectFolder,
+                                 std::vector<std::string>& warnings)
+{
+    if (rawPath.empty())
+        return rawPath;
+
+    std::error_code ec;
+    std::filesystem::path src(rawPath);
+    if (src.is_relative())
+        src = projectFolder / src;
+
+    if (!std::filesystem::exists(src, ec) || ec)
+    {
+        warnings.push_back("Missing sample: " + rawPath);
+        return rawPath;
+    }
+
+    if (isInsideDirectory(src, projectFolder))
+    {
+        const auto rel = std::filesystem::relative(src, projectFolder, ec);
+        if (!ec && !rel.empty())
+            return rel.generic_string();
+        return rawPath;
+    }
+
+    const std::filesystem::path samplesDir = projectFolder / "samples";
+    std::filesystem::create_directories(samplesDir, ec);
+
+    const std::string stem = src.stem().string();
+    const std::string ext = src.extension().string();
+    const auto srcSize = std::filesystem::file_size(src, ec);
+
+    std::filesystem::path dest = samplesDir / src.filename();
+    int suffix = 1;
+    while (std::filesystem::exists(dest, ec) && !ec)
+    {
+        std::error_code sizeEc;
+        if (std::filesystem::file_size(dest, sizeEc) == srcSize && !sizeEc)
+        {
+            const auto rel = std::filesystem::relative(dest, projectFolder, ec);
+            return (!ec && !rel.empty()) ? rel.generic_string() : dest.string();
+        }
+        dest = samplesDir / (stem + "_" + std::to_string(suffix++) + ext);
+    }
+
+    std::filesystem::copy_file(src, dest, std::filesystem::copy_options::none, ec);
+    if (ec)
+    {
+        warnings.push_back("Failed to copy sample into project: " + rawPath);
+        return rawPath;
+    }
+
+    const auto rel = std::filesystem::relative(dest, projectFolder, ec);
+    return (!ec && !rel.empty()) ? rel.generic_string() : dest.string();
+}
+
+} // namespace
+
+std::string ProjectSerializer::resolveProjectFilePath(const std::string& path, bool forSave)
+{
+    if (path.empty())
+        return {};
+
+    const std::filesystem::path fsPath(path);
+    std::error_code ec;
+    if (std::filesystem::is_directory(fsPath, ec) && !ec)
+    {
+        const auto defaultFile = fsPath / kDefaultProjectFileName;
+        if (forSave || std::filesystem::exists(defaultFile, ec))
+            return defaultFile.string();
+
+        for (const auto& entry : std::filesystem::directory_iterator(fsPath, ec))
+        {
+            if (entry.is_regular_file() && entry.path().extension() == ".leeos")
+                return entry.path().string();
+        }
+        return defaultFile.string();
+    }
+
+    if (!fsPath.has_extension())
+        return (fsPath / kDefaultProjectFileName).string();
+
+    return path;
+}
+
+std::string ProjectSerializer::resolveSamplePath(const std::string& projectFolder, const std::string& storedPath)
+{
+    if (storedPath.empty() || projectFolder.empty())
+        return storedPath;
+
+    const std::filesystem::path p(storedPath);
+    if (p.is_absolute())
+        return storedPath;
+
+    return (std::filesystem::path(projectFolder) / p).lexically_normal().string();
+}
+
 SerializeResult ProjectSerializer::saveToFile(const ProjectSnapshot& snapshot, const std::string& path)
 {
     SerializeResult res;
@@ -580,15 +703,34 @@ SerializeResult ProjectSerializer::saveToFile(const ProjectSnapshot& snapshot, c
 
     try
     {
-        const std::filesystem::path fsPath(path);
-        if (fsPath.has_parent_path())
-            std::filesystem::create_directories(fsPath.parent_path());
+        const std::string resolvedPath = resolveProjectFilePath(path, /*forSave=*/true);
+        const std::filesystem::path fsPath(resolvedPath);
+        const std::filesystem::path projectFolder = fsPath.parent_path();
+        if (!projectFolder.empty())
+            ensureProjectSubfolders(projectFolder);
 
-        const std::string json = toJsonString(snapshot);
-        juce::File file(path);
+        ProjectSnapshot stored = snapshot;
+        if (!projectFolder.empty())
+        {
+            for (auto& ch : stored.channels)
+            {
+                if (!ch.samplePath.empty())
+                    ch.samplePath = copyMediaIntoSamples(ch.samplePath, projectFolder, res.warnings);
+                if (!ch.linkedAudioSamplePath.empty())
+                    ch.linkedAudioSamplePath = copyMediaIntoSamples(ch.linkedAudioSamplePath, projectFolder, res.warnings);
+            }
+            for (auto& cl : stored.playlistClips)
+            {
+                if (!cl.samplePath.empty())
+                    cl.samplePath = copyMediaIntoSamples(cl.samplePath, projectFolder, res.warnings);
+            }
+        }
+
+        const std::string json = toJsonString(stored);
+        juce::File file(resolvedPath);
         if (!file.replaceWithText(juce::String(json)))
         {
-            res.error = "Failed to write project file: " + path;
+            res.error = "Failed to write project file: " + resolvedPath;
             return res;
         }
         res.ok = true;
@@ -609,14 +751,35 @@ DeserializeResult ProjectSerializer::loadFromFile(const std::string& path)
         return res;
     }
 
-    juce::File file(path);
+    const std::string resolvedPath = resolveProjectFilePath(path, /*forSave=*/false);
+    juce::File file(resolvedPath);
     if (!file.existsAsFile())
     {
-        res.error = "Project file not found: " + path;
+        res.error = "Project file not found: " + resolvedPath;
         return res;
     }
 
-    return fromJsonString(file.loadFileAsString().toStdString());
+    res = fromJsonString(file.loadFileAsString().toStdString());
+    if (!res.ok())
+        return res;
+
+    const std::string projectFolder = std::filesystem::path(resolvedPath).parent_path().string();
+    if (!projectFolder.empty())
+    {
+        for (auto& ch : res.snapshot->channels)
+        {
+            if (!ch.samplePath.empty())
+                ch.samplePath = resolveSamplePath(projectFolder, ch.samplePath);
+            if (!ch.linkedAudioSamplePath.empty())
+                ch.linkedAudioSamplePath = resolveSamplePath(projectFolder, ch.linkedAudioSamplePath);
+        }
+        for (auto& cl : res.snapshot->playlistClips)
+        {
+            if (!cl.samplePath.empty())
+                cl.samplePath = resolveSamplePath(projectFolder, cl.samplePath);
+        }
+    }
+    return res;
 }
 
 } // namespace leeos

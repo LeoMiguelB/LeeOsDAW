@@ -59,6 +59,34 @@ endfunction()
 
 include(FetchContent)
 
+FetchContent_Declare(
+    md4c
+    GIT_REPOSITORY https://github.com/mity/md4c.git
+    GIT_TAG release-0.5.2
+    GIT_SHALLOW TRUE
+)
+# Force the cache entry: md4c declares option(BUILD_SHARED_LIBS ON) on
+# Linux and, under its old CMake policies, option() overrides a normal
+# variable. A shared libmd4c.so is not staged by the leeos_runtime
+# install component and breaks AppImage packaging (linuxdeploy cannot
+# find libmd4c.so.0), so keep md4c static.
+if(DEFINED CACHE{BUILD_SHARED_LIBS})
+    set(_LEEOS_BUILD_SHARED_LIBS "$CACHE{BUILD_SHARED_LIBS}")
+    set(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED TRUE)
+endif()
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
+set(BUILD_MD2HTML_EXECUTABLE OFF)
+FetchContent_MakeAvailable(md4c)
+if(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
+    set(BUILD_SHARED_LIBS "${_LEEOS_BUILD_SHARED_LIBS}" CACHE BOOL "Build shared libraries" FORCE)
+else()
+    unset(BUILD_SHARED_LIBS CACHE)
+endif()
+unset(_LEEOS_BUILD_SHARED_LIBS)
+unset(_LEEOS_BUILD_SHARED_LIBS_WAS_DEFINED)
+unset(BUILD_MD2HTML_EXECUTABLE)
+set_property(TARGET md4c PROPERTY INTERFACE_INCLUDE_DIRECTORIES "")
+
 if(LEEOS_JUCE_DIR)
     add_subdirectory("${LEEOS_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce_build")
 else()
@@ -162,6 +190,7 @@ target_include_directories(leeos_engine
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
     PRIVATE
+        ${md4c_SOURCE_DIR}/src
         ${signalsmith_stretch_SOURCE_DIR}
         ${signalsmith_linear_SOURCE_DIR}/include
 )
@@ -170,6 +199,8 @@ target_link_libraries(leeos_engine
     PUBLIC
         juce::juce_audio_formats
         juce::juce_core
+    PRIVATE
+        md4c
 )
 
 target_compile_definitions(leeos_engine

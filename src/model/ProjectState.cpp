@@ -4468,15 +4468,17 @@ SerializeResult ProjectState::saveToFile(const std::string& path)
         return {false, "No project path specified (use :w <path>)", {}};
     }
     refreshPluginStateCaches();
-    const auto res = ProjectSerializer::saveToFile(captureSnapshot(), targetPath);
+    const std::string resolvedPath = ProjectSerializer::resolveProjectFilePath(targetPath, /*forSave=*/true);
+    const auto res = ProjectSerializer::saveToFile(captureSnapshot(), resolvedPath);
     if (res.ok)
-        currentProjectPath_ = targetPath;
+        currentProjectPath_ = resolvedPath;
     return res;
 }
 
 DeserializeResult ProjectState::loadFromFile(const std::string& path)
 {
-    auto res = ProjectSerializer::loadFromFile(path);
+    const std::string resolvedPath = ProjectSerializer::resolveProjectFilePath(path, /*forSave=*/false);
+    auto res = ProjectSerializer::loadFromFile(resolvedPath);
     if (!res.ok())
         return res;
 
@@ -4486,10 +4488,15 @@ DeserializeResult ProjectState::loadFromFile(const std::string& path)
         if (!ch.samplePath.empty() && !std::filesystem::exists(ch.samplePath))
             res.warnings.push_back("Missing sample: " + ch.samplePath);
     }
+    for (const auto& cl : res.snapshot->playlistClips)
+    {
+        if (!cl.samplePath.empty() && !std::filesystem::exists(cl.samplePath))
+            res.warnings.push_back("Missing sample: " + cl.samplePath);
+    }
 
     undoStack_.clear();
     restoreSnapshot(*res.snapshot);
-    currentProjectPath_ = path;
+    currentProjectPath_ = resolvedPath;
     return res;
 }
 

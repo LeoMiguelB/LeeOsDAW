@@ -19,7 +19,7 @@ LeeOsDAW is a keyboard-first, mouse-friendly Digital Audio Workstation. Use the 
 | Build a drum beat from samples | [Make a Beat](workflows/make-a-beat.md) | `kick`, `snare`, `step`, `insert`, `cutself`, `load`, `picker`, `audition`, `fill`, `pitch` |
 | Write chords, melodies, or 808 glides | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) | `piano roll`, `ghost`, `velocity lane`, `slide`, `chord`, `transpose`, `quantize`, `velocity`, `audition`, `ruler`, `drag`, `clearpr`, `unified steps` |
 | Turn patterns into a full track | [Arrange a Song](workflows/arrange-a-song.md) | `playlist`, `cliproute`, `clipgain`, `scroll`, `zoom`, `seek`, `ruler`, `g<Space>`, `pattern`, `patclone`, `patdel`, `patrename`, `song`, `clip`, `drag and drop`, `move clip`, `waveform`, `gf`, `slice`, `automation`, `breakpoints`, `fade` |
-| Fit a loop to your project tempo | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) | `stretch`, `fit`, `T`, `{`, `}`, `bpm lock`, `pitch`, `half-time`, `stft` |
+| Fit a loop to your project tempo | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) | `stretch`, `fit`, `T`, `{`, `}`, `natural duration`, `1x`, `bpm lock`, `pitch`, `half-time`, `stft` |
 | Balance levels, sends & sidechain | [Mix, Route & Sidechain](workflows/mix-and-route.md) | `fader`, `pan drag`, `reset`, `rmsend`, `badges`, `fx inspector`, `reorder`, `undo coalesce`, `pan`, `bus`, `send`, `pre`, `post`, `sidechain`, `pdc` |
 | Add synths, FX & recover crashes | [Use & Recover Plugins](workflows/use-plugins.md) | `scan`, `vst3`, `clap`, `lv2`, `fx`, `param`, `editor`, `attach`, `detach`, `sandbox`, `reload` |
 | Record a mic/line take or bounce WAV | [Record & Export](workflows/record-and-export.md) | `arm`, `rec`, `record`, `export`, `export!`, `bounce`, `32f`, `16b`, `dither` |
@@ -42,12 +42,12 @@ Short, task-focused pages that explain controls in terms of what you're doing:
 5. [Mix, Route & Sidechain](workflows/mix-and-route.md) — Faders, panning, submix buses, parallel sends, zero-bleed sidechain.
 6. [Use & Recover Plugins](workflows/use-plugins.md) — Isolated scanning, loading instruments & FX, headless params, sandboxing, reload.
 7. [Record & Export](workflows/record-and-export.md) — Armed live recording with Playlist auto-import, 32-bit float / 16-bit TPDF WAV bounce.
-8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker, clipboard paste, library roots, undo, save/load, FL-style QWERTY Piano (`Ctrl-t`), scale lock, live MIDI recording (`Ctrl-r`), and 2D pointer expression (`Ctrl-e` / `Ctrl-l`).
+8. [Navigate & Manage Workspace](workflows/navigate-and-customize.md) — Modes, transport (`Space` / `Ctrl+Space`), pane resizing, search, Sample Picker with Unicode filename display, clipboard paste, library roots, undo, save/load, plugin-aligned QWERTY Piano (`Ctrl-t`), restoring PLAY input from a plugin editor, scale lock, live MIDI recording (`Ctrl-r`), live monitoring versus take recording during count-in, and 2D pointer expression (`Ctrl-e` / `Ctrl-l`).
 
 ### Complete Reference
 Deep lookup tables when you want every key or parameter:
 - [Ex Commands Reference](wiki/Ex-Commands-Reference.md) — All `:` commands, syntax, ranges, and examples.
-- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 8-mode cheat sheet (incl. `PICKER` and the `HELP` overlay on `F1`/`?`/`:help`), `Ctrl-w`, `g`-prefix, counts, FL-style 2-row QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`), and `PLAY`-mode 2D pointer expression (`Ctrl-e` / `Ctrl-l`).
+- [Modes & Keybindings](wiki/Modes-and-Keybindings.md) — Full 8-mode cheat sheet (incl. `PICKER` and the formatted, wrapping `HELP` overlay on `F1`/`?`/`:help`), `Ctrl-w`, `g`-prefix, counts, plugin-aligned QWERTY piano (`Ctrl-t`, scale lock, octave/velocity, live MIDI record `Ctrl-r`), restoring PLAY input after returning from a plugin editor, and `PLAY`-mode 2D pointer expression (`Ctrl-e` / `Ctrl-l`).
 - [Mixer & Signal Flow](wiki/Mixer-and-Signal-Flow.md) — Plain-English audio routing, DAG cycle rejection, and multi-path PDC.
 - [Piano Roll Reference](wiki/Piano-Roll.md) — Deep dive on 960 PPQN timing and Slide mechanics.
 - [Playlist & Stretch Reference](wiki/Playlist-and-Stretch.md) — Deep dive on clip types and STFT compilation.

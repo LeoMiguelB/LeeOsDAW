@@ -8,10 +8,12 @@ pre-roll bars before pattern/song playback begins at the transport start
 position. During pre-roll the clock SHALL emit step-crossing events on every
 beat (one click per beat at 4/4 via the metronome click path, downbeat
 accented by the normal metronome rule) and SHALL NOT trigger pattern/song
-voices, Playlist audio clips, automation, or live-MIDI voices for ticks
-before the start position. Playback SHALL then begin at the start position
-in sync, with the first event at the start tick landing at its normal sample
-offset.
+voices, Playlist audio clips, or automation for ticks before the start
+position. Live MIDI input SHALL remain audible for instrument monitoring at
+its normal sample offset during pre-roll, while live-MIDI recording remains
+excluded until the start position. Playback SHALL then begin at the start
+position in sync, with the first event at the start tick landing at its normal
+sample offset.
 
 #### Scenario: Two-bar count-in delays the first pattern event by exactly two bars
 - **GIVEN** metronome on, `:countin 2`, 120 BPM, a pattern note at tick 0

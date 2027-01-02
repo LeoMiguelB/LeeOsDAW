@@ -396,6 +396,17 @@ bool PlaylistModel::stretchAudioClipToDuration(PlaylistClip& clip, int64_t targe
         const double naturalTicksAtCurrentBpm = std::max(
             1.0,
             naturalSeconds * (currentBpm / 60.0) * kPpqn);
+        const int64_t naturalDurationTicks = static_cast<int64_t>(std::llround(naturalTicksAtCurrentBpm));
+
+        if (clampedTarget == naturalDurationTicks)
+        {
+            clip.stretchEnabled = true;
+            clip.stretchRatio = 1.0f;
+            clip.originalBpm = currentBpm;
+            clip.durationTicks = naturalDurationTicks;
+            clip.durationManuallyEdited = true;
+            return true;
+        }
 
         const double rawNewRatio = static_cast<double>(clampedTarget) / naturalTicksAtCurrentBpm;
         const double clampedRatio = std::clamp(rawNewRatio, 0.25, 4.0);

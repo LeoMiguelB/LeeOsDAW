@@ -28,10 +28,13 @@ struct DeserializeResult
 class ProjectSerializer
 {
 public:
-    static constexpr int kCurrentSchemaVersion = 2;
+    static constexpr int kCurrentSchemaVersion = 3;
 
     static std::string toJsonString(const ProjectSnapshot& snapshot);
     static DeserializeResult fromJsonString(const std::string& jsonText);
+
+    static std::string resolveProjectFilePath(const std::string& path, bool forSave);
+    static std::string resolveSamplePath(const std::string& projectFolder, const std::string& storedPath);
 
     static SerializeResult saveToFile(const ProjectSnapshot& snapshot, const std::string& path);
     static DeserializeResult loadFromFile(const std::string& path);

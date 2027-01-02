@@ -1,6 +1,7 @@
 #include "TestHelpers.h"
 #include "engine/AudioEngine.h"
 #include "engine/Logger.h"
+#include "engine/Metronome.h"
 #include "engine/SampleLoader.h"
 #include "engine/IPluginHostTransport.h"
 #include "engine/OutOfProcessPluginNode.h"
@@ -13,6 +14,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <juce_audio_formats/juce_audio_formats.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -1236,6 +1239,12 @@ TEST_CASE("Unified PianoRollClip single source of truth: step parity, isStepOneS
     REQUIRE(counter->noteOnCount == 1); // Exactly 1 trigger, zero double-trigger!
     state.applyCommand(leeos::cmd::TogglePlay{});
 
+    // Live QWERTY/MIDI note commands also reach a hosted instrument exactly once.
+    counter->noteOnCount = 0;
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.85f, true});
+    engine.processBlock(outL.data(), outR.data(), 512);
+    REQUIRE(counter->noteOnCount == 1);
+
     // 5. :clearpr logs INFO [edit]
     state.applyCommand(leeos::cmd::ClearPianoRollChannel{0, false});
     const auto logPath = leeos::Logger::instance().logFilePath();
@@ -1310,6 +1319,65 @@ TEST_CASE("ProjectState live MIDI recording captures notes into PianoRollClip wi
     state.applyCommand(leeos::cmd::AllNotesOff{});
     REQUIRE_FALSE(state.heldLiveNotes().any());
     REQUIRE(state.channels()[0].pianoRoll.findNoteAt(960, 72) != nullptr);
+
+    engine.clearActivePlanForTeardown();
+}
+
+TEST_CASE("ProjectState excludes count-in MIDI from takes and records first downbeat note at tick zero",
+          "[model][state][midirec][countin]")
+{
+    constexpr int kBlock = 512;
+    constexpr int kPreRollSamples = 96000;
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, kBlock);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+
+    state.applyCommand(leeos::cmd::SetMetronomeEnabled{true});
+    state.applyCommand(leeos::cmd::SetMetronomeCountIn{1});
+    state.applyCommand(leeos::cmd::ToggleMidiRecording{});
+    state.applyCommand(leeos::cmd::TogglePlay{});
+
+    std::array<float, kBlock> outL{};
+    std::array<float, kBlock> outR{};
+    engine.processBlock(outL.data(), outR.data(), kBlock);
+    REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 1);
+
+    // Notes played during pre-roll may be monitored, but never start a take note.
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.8f, true});
+    REQUIRE(state.heldLiveNotes().test(60));
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 60, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.empty());
+
+    int renderedSamples = kBlock;
+    while (renderedSamples < kPreRollSamples)
+    {
+        const int count = std::min(kBlock, kPreRollSamples - renderedSamples);
+        engine.processBlock(outL.data(), outR.data(), count);
+        renderedSamples += count;
+    }
+    REQUIRE(engine.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0);
+    REQUIRE(engine.telemetry().playheadTick.load(std::memory_order_relaxed) == Catch::Approx(0.0).margin(1e-6));
+
+    // First note at downbeat is recorded at tick 0; following notes keep normal timing.
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.9f, true});
+    engine.telemetry().playheadTick.store(240.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 64, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.size() == 1u);
+    const auto* firstNote = state.channels()[0].pianoRoll.findNoteAt(0, 64);
+    REQUIRE(firstNote != nullptr);
+    REQUIRE(firstNote->startTick == 0);
+    REQUIRE(firstNote->durationTicks == 240);
+
+    engine.telemetry().playheadTick.store(480.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.7f, true});
+    engine.telemetry().playheadTick.store(720.0, std::memory_order_relaxed);
+    state.applyCommand(leeos::cmd::TriggerLiveNote{0, 67, 0.0f, false});
+    REQUIRE(state.channels()[0].pianoRoll.size() == 2u);
+    const auto* subsequentNote = state.channels()[0].pianoRoll.findNoteAt(480, 67);
+    REQUIRE(subsequentNote != nullptr);
+    REQUIRE(subsequentNote->startTick == 480);
+    REQUIRE(subsequentNote->durationTicks == 240);
 
     engine.clearActivePlanForTeardown();
 }
@@ -1414,7 +1482,110 @@ TEST_CASE("AudioEngine metronome clicks land on beats only when enabled and play
     }
 }
 
+TEST_CASE("Metronome click synthesis has a deterministic transient and smooth boundaries", "[engine][metronome]")
+{
+    constexpr int kSamples = 1440;
+    constexpr double kSampleRate = 48000.0;
+    constexpr float kInitial = 0.125f;
+    std::array<float, kSamples> accentedL{};
+    std::array<float, kSamples> accentedR{};
+    std::array<float, kSamples> repeatedL{};
+    std::array<float, kSamples> repeatedR{};
+    std::array<float, kSamples> regularL{};
+    std::array<float, kSamples> regularR{};
+    std::array<float, kSamples> repeatedRegularL{};
+    std::array<float, kSamples> repeatedRegularR{};
+    accentedL.fill(kInitial);
+    accentedR.fill(kInitial);
+    repeatedL.fill(kInitial);
+    repeatedR.fill(kInitial);
+    regularL.fill(kInitial);
+    regularR.fill(kInitial);
+    repeatedRegularL.fill(kInitial);
+    repeatedRegularR.fill(kInitial);
 
+    {
+        leeos::test::RtAllocGuard guard;
+        leeos::synthesizeMetronomeClick(accentedL.data(), accentedR.data(), kSamples, kSampleRate, true, 0.5f);
+        leeos::synthesizeMetronomeClick(repeatedL.data(), repeatedR.data(), kSamples, kSampleRate, true, 0.5f);
+        leeos::synthesizeMetronomeClick(regularL.data(), regularR.data(), kSamples, kSampleRate, false, 0.5f);
+        leeos::synthesizeMetronomeClick(repeatedRegularL.data(), repeatedRegularR.data(), kSamples,
+                                        kSampleRate, false, 0.5f);
+        REQUIRE(guard.allocations() == 0);
+    }
+
+    auto peakAboveInitial = [](const auto& buffer) {
+        float peak = 0.0f;
+        for (float sample : buffer)
+            peak = std::max(peak, std::abs(sample - kInitial));
+        return peak;
+    };
+    const float accentedPeak = peakAboveInitial(accentedL);
+    const float regularPeak = peakAboveInitial(regularL);
+    REQUIRE(accentedPeak > regularPeak * 1.3f);
+
+    for (int i = 0; i < kSamples; ++i)
+    {
+        REQUIRE(accentedL[static_cast<std::size_t>(i)] == repeatedL[static_cast<std::size_t>(i)]);
+        REQUIRE(accentedR[static_cast<std::size_t>(i)] == repeatedR[static_cast<std::size_t>(i)]);
+        REQUIRE(regularL[static_cast<std::size_t>(i)] == repeatedRegularL[static_cast<std::size_t>(i)]);
+        REQUIRE(regularR[static_cast<std::size_t>(i)] == repeatedRegularR[static_cast<std::size_t>(i)]);
+        REQUIRE(accentedL[static_cast<std::size_t>(i)] - kInitial
+                == accentedR[static_cast<std::size_t>(i)] - kInitial);
+        REQUIRE(regularL[static_cast<std::size_t>(i)] - kInitial
+                == regularR[static_cast<std::size_t>(i)] - kInitial);
+    }
+
+    auto bodyZeroCrossings = [](const auto& buffer) {
+        int crossings = 0;
+        constexpr int begin = 300; // Skip the transient; inspect 6-16 ms.
+        constexpr int end = 768;
+        for (int i = begin + 1; i < end; ++i)
+        {
+            const float previous = buffer[static_cast<std::size_t>(i - 1)] - kInitial;
+            const float current = buffer[static_cast<std::size_t>(i)] - kInitial;
+            if ((previous < 0.0f && current >= 0.0f) || (previous > 0.0f && current <= 0.0f))
+                ++crossings;
+        }
+        return crossings;
+    };
+    REQUIRE(bodyZeroCrossings(accentedL) > bodyZeroCrossings(regularL) * 1.5);
+
+    auto highBandMagnitude = [](const auto& buffer) {
+        double real = 0.0;
+        double imag = 0.0;
+        constexpr double frequency = 7000.0;
+        constexpr int windowSamples = 192; // First 4 ms contain the noise transient.
+        for (int i = 0; i < windowSamples; ++i)
+        {
+            const double phase = 2.0 * 3.14159265358979323846 * frequency * i / kSampleRate;
+            const double sample = buffer[static_cast<std::size_t>(i)] - kInitial;
+            real += sample * std::cos(phase);
+            imag -= sample * std::sin(phase);
+        }
+        return std::sqrt(real * real + imag * imag);
+    };
+    REQUIRE(highBandMagnitude(accentedL) > 0.05);
+    REQUIRE(highBandMagnitude(regularL) > 0.05);
+
+    REQUIRE(accentedL[0] == kInitial);
+    REQUIRE(regularL[0] == kInitial);
+    REQUIRE(std::abs(accentedL[1] - accentedL[0]) < accentedPeak * 0.1f);
+    REQUIRE(std::abs(regularL[1] - regularL[0]) < regularPeak * 0.1f);
+    REQUIRE(std::abs(accentedL[kSamples - 192 - 1] - kInitial) > 1e-4f);
+    REQUIRE(std::abs(regularL[kSamples - 192 - 1] - kInitial) > 1e-4f);
+    REQUIRE(std::abs(accentedL[kSamples - 1] - kInitial) < 1e-6f);
+    REQUIRE(std::abs(regularL[kSamples - 1] - kInitial) < 1e-6f);
+    REQUIRE(std::abs(accentedL[kSamples - 2] - accentedL[kSamples - 1]) < accentedPeak * 0.05f);
+    REQUIRE(std::abs(regularL[kSamples - 2] - regularL[kSamples - 1]) < regularPeak * 0.05f);
+
+    std::array<float, 64> shortL{};
+    std::array<float, 64> shortR{};
+    leeos::synthesizeMetronomeClick(shortL.data(), shortR.data(), static_cast<int>(shortL.size()),
+                                    kSampleRate, true, 0.5f);
+    REQUIRE(shortL.front() == 0.0f);
+    REQUIRE(shortL.back() == 0.0f);
+}
 
 TEST_CASE("ProjectState count-in commands forward effective bars to the engine", "[engine][countin]")
 {
@@ -1497,4 +1668,95 @@ TEST_CASE("Pattern length grows beyond 64 steps across parser, state, clock, sch
         REQUIRE(loaded.snapshot->patternLength == 128);
         REQUIRE(loaded.snapshot->channels[0].notes.size() == 2u);
     }
+}
+
+TEST_CASE("ProjectSerializer folder storage: round-trip, move, legacy single file, missing media",
+          "[model][serializer][project-folder]")
+{
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / "leeos_folder_storage_test";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::create_directories(base, ec);
+
+    // Create a dummy external sample file
+    const fs::path externalSample = base / "external_kick.wav";
+    {
+        std::ofstream ofs(externalSample, std::ios::binary);
+        ofs << "RIFF0000WAVEfmt ";
+    }
+
+    // 1. Save to a project folder (no extension) -> creates subfolders, copies sample, writes relative path
+    const fs::path projDir = base / "MySong";
+    leeos::ProjectSnapshot snap;
+    snap.bpm = 128.0;
+    leeos::ChannelSnapshot ch;
+    ch.name = "Kick";
+    ch.samplePath = externalSample.string();
+    snap.channels.push_back(ch);
+
+    const auto saveRes = leeos::ProjectSerializer::saveToFile(snap, projDir.string());
+    REQUIRE(saveRes.ok);
+    REQUIRE(fs::exists(projDir / "project.leeos"));
+    REQUIRE(fs::is_directory(projDir / "samples"));
+    REQUIRE(fs::is_directory(projDir / "recordings"));
+    REQUIRE(fs::is_directory(projDir / "exports"));
+    REQUIRE(fs::is_directory(projDir / "backups"));
+    REQUIRE(fs::exists(projDir / "samples" / "external_kick.wav"));
+
+    // Verify stored JSON uses relative samplePath and schemaVersion = 3
+    {
+        std::ifstream ifs(projDir / "project.leeos");
+        const std::string json((std::istreambuf_iterator<char>(ifs)),
+                               std::istreambuf_iterator<char>());
+        REQUIRE(json.find("\"schemaVersion\": 3") != std::string::npos);
+        REQUIRE(json.find("samples/external_kick.wav") != std::string::npos);
+    }
+
+    // 2. Move the folder and remove the original external sample -> reload resolves moved sample
+    const fs::path movedDir = base / "MovedSong";
+    fs::rename(projDir, movedDir);
+    fs::remove(externalSample, ec);
+
+    const auto loadRes = leeos::ProjectSerializer::loadFromFile(movedDir.string());
+    REQUIRE(loadRes.ok());
+    REQUIRE(loadRes.snapshot->channels.size() == 1);
+    const fs::path loadedSample(loadRes.snapshot->channels[0].samplePath);
+    REQUIRE(loadedSample == (movedDir / "samples" / "external_kick.wav").lexically_normal());
+    REQUIRE(fs::exists(loadedSample));
+
+    // 3. Legacy single-file v2 load still works
+    const fs::path legacyFile = base / "legacy_v2.leeos";
+    {
+        std::ofstream ofs(legacyFile);
+        ofs << R"({"schemaVersion":2,"bpm":120.0,"patternLength":16,"channels":[{"name":"Hat","samplePath":"","stepMask":"0","gainDb":0.0,"pan":0.0,"pitchSemitones":0,"mute":false,"solo":false,"cutSelf":false,"targetInsert":0,"kind":"sampler","notes":[]}],"mixerNodes":[],"mixerEdges":[]})";
+    }
+    const auto legacyRes = leeos::ProjectSerializer::loadFromFile(legacyFile.string());
+    REQUIRE(legacyRes.ok());
+    REQUIRE(legacyRes.snapshot->bpm == Catch::Approx(120.0));
+
+    // 4. Missing media on save/load warns
+    leeos::ProjectSnapshot missingSnap;
+    leeos::ChannelSnapshot missingCh;
+    missingCh.name = "Ghost";
+    missingCh.samplePath = (base / "does_not_exist.wav").string();
+    missingSnap.channels.push_back(missingCh);
+    const auto missingSaveRes = leeos::ProjectSerializer::saveToFile(missingSnap, (base / "MissingProj").string());
+    REQUIRE(missingSaveRes.ok);
+    REQUIRE_FALSE(missingSaveRes.warnings.empty());
+
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 512);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    const auto stateLoadRes = state.loadFromFile((base / "MissingProj").string());
+    REQUIRE(stateLoadRes.ok());
+    REQUIRE_FALSE(stateLoadRes.warnings.empty());
+
+    // 5. PathsManagerModel::resolvedExportDir points to <projectFolder>/exports
+    leeos::PathsManagerModel paths;
+    const auto exportDir = paths.resolvedExportDir((movedDir / "project.leeos").string(), "");
+    REQUIRE(exportDir == movedDir / "exports");
+
+    fs::remove_all(base, ec);
 }

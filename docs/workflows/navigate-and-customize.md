@@ -33,6 +33,8 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
 | Quit | `:q` / `:quit` |
 
+Help pages render their embedded Markdown as native documentation: headings, nested lists, bold keyboard names, and shortcut tables use distinct styling, while long text wraps to the modal width. Scroll motions traverse rendered rows so wrapped paragraphs and list items remain reachable.
+
 ---
 
 ## Key Everyday Concepts
@@ -61,17 +63,19 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 - Press **`gb`** (or `:browser "/path/to/samples"`) to dock/hide the sample & plugin Browser. Single-click or press `Space` on an audio file to **audition** without overwriting the active channel; double-click or press `Enter` to load/enter directories; `l` descends directories, `h`/`-`/`Backspace` ascends, and mouse wheel scrolls vertically. Drag audio items directly onto the **Channel Rack** or **Playlist**.
 
 ### Sample Picker (`gf`) & Clipboard
-- Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). It is context-aware: it targets the focused **Channel Rack** channel by default, or the focused **Playlist** track & bar (`Master` routing) when the Playlist is focused (`Enter` / `Ctrl-Enter` / `Shift-Enter` drop Audio clips; `Ctrl-o` opens the native OS file dialog). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Esc` closes. Details in [Make a Beat](make-a-beat.md) and [Arrange a Song](arrange-a-song.md).
+- Press **`gf`** to open the floating **Sample Picker** (`PICKER` mode). It is context-aware: it targets the focused **Channel Rack** channel by default, or the focused **Playlist** track & bar (`Master` routing) when the Playlist is focused (`Enter` / `Ctrl-Enter` / `Shift-Enter` drop Audio clips; `Ctrl-o` opens the native OS file dialog). `Tab` switches **FUZZY** / **TREE**; `Ctrl-Space` auditions; `Esc` closes. Unicode filenames (for example, `café.wav`) and UI punctuation render as intended. Details in [Make a Beat](make-a-beat.md) and [Arrange a Song](arrange-a-song.md).
 - Library roots persist across sessions. Add one with **`Ctrl-b`** in `TREE` mode or `:roots add <dir>`; the Browser pane (`gb`) shows them too.
 - **`Ctrl-v`** pastes clipboard text into `COMMAND`, `PALETTE`, and `PICKER` prompts. `file://` links are decoded and spaced paths are auto-quoted in the Command Bar.
 
 ### Play Live: QWERTY Piano, Scale Lock & Live MIDI Recording
 - **Hardware MIDI keyboards** work immediately in *every* mode.
 - **Plugin-aligned QWERTY piano:** Focus any channel and press **`Ctrl-t`** (or **`P`** / `:qwerty`) to toggle `PLAY` mode:
+  - If a plugin editor has keyboard focus, click a main-window pane first; the editor remains open and mapped PLAY keys then reach the selected channel's instrument.
   - White keys `a s d f g h j k l ;` and black keys `w e t y u o p` play `C4`–`E5` (matching Chopper and Drummer).
   - Shift octave with **`z` / `x`** (in Chromatic mode) or **`[` / `]`** (`Left` / `Right` in all modes); adjust velocity with **`-` / `=`** (or `Down` / `Up`).
   - Cycle **Scale Lock** presets (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major/Minor`, `Blues`, `Dorian`, `Mixolydian`) with **`Tab`** and root note with **`Shift+Tab`** (or `:qwerty scale <name>` / `:qwerty root <C..B>` / `/` Palette).
   - Press **`Ctrl-r`** (or `:midirec`) to arm **Live MIDI Recording** and hit **`Space`** to record played notes straight into the active channel's Piano Roll (quantized to Piano Roll snap, undoable with `u`). Pressed keys light up live on the Piano Roll keyboard strip.
+  - With count-in enabled, live notes remain audible during pre-roll, but `:midirec` excludes them from the take until the transport downbeat.
   - **2D Pointer Expression (`Ctrl-e` / `Ctrl-l`):** Inside `PLAY` mode, press **`Ctrl-e`** to toggle relative pointer expression capture (Y = Volume, X = Axis B, diagonal = emergent Axis C). Press **`Ctrl-l`** to toggle `SPRING` (return to neutral on release) vs. `LATCH` (hold last position). A compact HUD shows the `(X, Y)` crosshair and live readouts. *Known OS limitation:* laptop palm rejection ("Disable touchpad while typing") may suppress trackpad motion for ~200–500 ms after keypresses; external mice are unaffected.
   - **`Esc`** or **`Ctrl-t`** exits `PLAY` mode, releases pointer capture, sends All Notes Off, and finalizes any held recorded notes.
 

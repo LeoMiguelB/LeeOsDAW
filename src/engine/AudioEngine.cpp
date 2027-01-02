@@ -749,10 +749,6 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
                     continue;
 
                 const int sampOff = std::clamp(me.sampleOffset, 0, chunkSamples - 1);
-                if (clock_.ticksPerSample() > 0.0
-                    && clock_.lastBlockStartTotalTicks() + sampOff * clock_.ticksPerSample()
-                        < clock_.countInEndTick() - 1e-9)
-                    continue; // live note during count-in pre-roll: not triggered, not recorded
                 if (st.instrumentPlugin != nullptr)
                 {
                     PluginEvent pe;
