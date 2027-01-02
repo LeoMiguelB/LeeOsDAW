@@ -84,6 +84,7 @@ void TestPluginNode::prepare(double sampleRate, int /*maxBlockSize*/)
     if (mode_ == TestPluginMode::Effect && delayLine_.delaySamples() != latencySamples_)
         delayLine_.allocate(latencySamples_);
 
+    prepared_.store(true, std::memory_order_relaxed);
     reset();
 }
 
@@ -93,6 +94,65 @@ void TestPluginNode::reset() noexcept
         v = Voice{};
     voiceAgeCounter_ = 0;
     delayLine_.reset();
+}
+
+void TestPluginNode::setOfflineBounceMode(bool offline) noexcept
+{
+    if (strictContractMode_.load(std::memory_order_relaxed) && offline
+        && loadStateCalled_.load(std::memory_order_relaxed)
+        && !offlineBounceMode_.load(std::memory_order_relaxed))
+    {
+        offlineOrderViolation_.store(true, std::memory_order_relaxed);
+        contractViolationCount_.fetch_add(1u, std::memory_order_relaxed);
+    }
+    offlineBounceMode_.store(offline, std::memory_order_relaxed);
+}
+
+void TestPluginNode::setStrictContractMode(bool enabled) noexcept
+{
+    strictContractMode_.store(enabled, std::memory_order_relaxed);
+}
+
+bool TestPluginNode::isStrictContractMode() const noexcept
+{
+    return strictContractMode_.load(std::memory_order_relaxed);
+}
+
+void TestPluginNode::resetContractTracking() noexcept
+{
+    prepared_.store(false, std::memory_order_relaxed);
+    offlineBounceMode_.store(false, std::memory_order_relaxed);
+    loadStateCalled_.store(false, std::memory_order_relaxed);
+    prepareViolation_.store(false, std::memory_order_relaxed);
+    offlineOrderViolation_.store(false, std::memory_order_relaxed);
+    invalidOffsetViolation_.store(false, std::memory_order_relaxed);
+    nonMonotonicOffsetViolation_.store(false, std::memory_order_relaxed);
+    contractViolationCount_.store(0u, std::memory_order_relaxed);
+}
+
+uint32_t TestPluginNode::contractViolationCount() const noexcept
+{
+    return contractViolationCount_.load(std::memory_order_relaxed);
+}
+
+bool TestPluginNode::sawPrepareBeforeProcess() const noexcept
+{
+    return !prepareViolation_.load(std::memory_order_relaxed);
+}
+
+bool TestPluginNode::sawOfflineModeBeforeLoadState() const noexcept
+{
+    return !offlineOrderViolation_.load(std::memory_order_relaxed);
+}
+
+bool TestPluginNode::sawInvalidEventOffset() const noexcept
+{
+    return invalidOffsetViolation_.load(std::memory_order_relaxed);
+}
+
+bool TestPluginNode::sawNonMonotonicEventOffset() const noexcept
+{
+    return nonMonotonicOffsetViolation_.load(std::memory_order_relaxed);
 }
 
 void TestPluginNode::resetObservation() noexcept
@@ -218,6 +278,35 @@ void TestPluginNode::processBlock(float* left,
 {
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
+
+    if (strictContractMode_.load(std::memory_order_relaxed))
+    {
+        if (!prepared_.load(std::memory_order_relaxed))
+        {
+            prepareViolation_.store(true, std::memory_order_relaxed);
+            contractViolationCount_.fetch_add(1u, std::memory_order_relaxed);
+        }
+
+        if (events.events != nullptr && events.count > 0)
+        {
+            int prevOffset = -1;
+            for (int e = 0; e < events.count; ++e)
+            {
+                const int offset = events.events[e].sampleOffset;
+                if (offset < 0 || offset >= numSamples)
+                {
+                    invalidOffsetViolation_.store(true, std::memory_order_relaxed);
+                    contractViolationCount_.fetch_add(1u, std::memory_order_relaxed);
+                }
+                if (e > 0 && offset < prevOffset)
+                {
+                    nonMonotonicOffsetViolation_.store(true, std::memory_order_relaxed);
+                    contractViolationCount_.fetch_add(1u, std::memory_order_relaxed);
+                }
+                prevOffset = offset;
+            }
+        }
+    }
 
     const bool bypassed = bypassed_.load(std::memory_order_relaxed);
     if (bypassed)
@@ -433,6 +522,8 @@ std::vector<uint8_t> TestPluginNode::saveStateBytes() const
 
 bool TestPluginNode::loadStateBytes(const std::vector<uint8_t>& bytes)
 {
+    loadStateCalled_.store(true, std::memory_order_relaxed);
+
     if (bytes.size() != sizeof(SerializedTestState))
         return false;
 

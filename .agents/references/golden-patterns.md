@@ -82,10 +82,11 @@ UI components render from pure model state and forward user gestures back to mod
 ## 7. Headless System, Soak & Golden Regression Tests
 
 - **Exemplars:**
-  - `tests/HeadlessSessionRunner.h` / `tests/HeadlessSessionRunner.cpp`
-  - `tests/TestHelpers.h` / `tests/TestHelpers.cpp`
+  - `tests/HeadlessSessionRunner.h` / `tests/HeadlessSessionRunner.cpp` (includes `verifyCountInDownbeatAlignment`)
+  - `tests/TestHelpers.h` / `tests/TestHelpers.cpp` (includes `AudioSanityReport`, `analyzeBuffer`, `assertAudioSanity`, `findFirstAudibleSample`, `assertOnsetWithinBlocks`)
   - `tests/test_system_soak.cpp`
   - `tests/test_golden_regression.cpp`
+  - `tests/test_usability_invariants.cpp` (live MIDI onset, downbeat count-in alignment, `activePlan == nullptr` idle rendering, strict `TestPluginNode` contract ordering)
 
 ## 8. User-Facing Documentation (All 5 Targets)
 

@@ -427,6 +427,7 @@ if(LEEOS_BUILD_TESTS)
         tests/test_paths_manager.cpp
         tests/test_help_model.cpp
         tests/test_expression_controller.cpp
+        tests/test_usability_invariants.cpp
     )
 
     target_link_libraries(leeos_tests
