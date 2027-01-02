@@ -220,6 +220,7 @@ public:
     void markDirty() noexcept { dirty_ = true; }
     void clearDirty() noexcept { dirty_ = false; }
     bool quitRequested() const noexcept { return quitRequested_; }
+    void clearQuitRequest() noexcept { quitRequested_ = false; }
     bool exitConfirmationRequested() const noexcept { return exitConfirmationRequested_; }
     void clearExitConfirmationRequest() noexcept { exitConfirmationRequested_ = false; }
     bool pendingQuitAfterSave() const noexcept { return pendingQuitAfterSave_; }

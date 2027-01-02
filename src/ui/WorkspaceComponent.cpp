@@ -824,6 +824,7 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
     }
     else if (state_.quitRequested())
     {
+        state_.clearQuitRequest();
         if (onQuitRequested_)
             onQuitRequested_();
         else if (auto* app = juce::JUCEApplication::getInstance())
