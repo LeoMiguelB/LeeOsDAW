@@ -44,7 +44,8 @@ paths; attach logs (or excerpt them in a comment) when local context matters.
 
 - Always branch from `origin/main` and open every PR directly against `main`.
 - Never stack PRs onto long-lived integration or feature branches unless the user explicitly requests a stacked branch.
-- Never merge a PR while required CI checks (`Linux (default)`, `Linux (asan-ubsan)`) are pending, failing, or behind `main`.
+- Never merge a PR with code, build, or test changes while required CI checks (`Linux (default)`, `Linux (asan-ubsan)`) are pending, failing, or behind `main`.
+- Pure docs or agent-rule PRs (Markdown/YAML/skills only, zero functional, build, or CI workflow changes) do not need to wait for C++ CI checks before merging.
 
 ## Constraints
 

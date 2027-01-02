@@ -108,7 +108,7 @@ Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
 - **PR base branch:** `main` — targets `main` directly (not a long-lived integration branch) unless explicitly requested by the user? `YES` / `MISMATCH`
 - **Ticket type allows PR/merge:** `YES` (`spike`/`poc` explicitly approved if applicable)
 - **Automated tests written:** `<test file paths>` (no local build/run unless explicitly required)
-- **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING`
+- **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING` / `N/A (docs/agent-rules-only PR — no code, build, or CI workflow changes)`
 
 ---
 
