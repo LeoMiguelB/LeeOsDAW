@@ -13,6 +13,7 @@ Skills are located in the `skills/` subdirectory (auto-discovered by the harness
 
 Shared references live in `references/`:
 - `references/golden-patterns.md` — canonical LeeOsDAW code and test exemplars per subsystem plus the 5 documentation targets
+- `references/verification-boundary.md` — CI-automatable vs permanently human-only verification boundary, mechanical subsystem usability invariants, and the Human-Only Smoke Script template
 
 ## Constraint: Do Not Build or Run Tests Locally Unless Explicitly Required
 
