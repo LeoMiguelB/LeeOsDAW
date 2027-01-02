@@ -1768,9 +1768,9 @@ TEST_CASE("Count-in downbeat pickup captures early/boundary MIDI notes and chord
     constexpr int kBlock = 512;
     // Default 120 BPM at 48 kHz -> 0.04 ticks/sample, 1 bar (3840 ticks) = 96000 samples.
     // Pickup window = kCountInPickupWindowTicks (240 ticks) = 6000 samples.
-    auto advanceSamples = [](leeos::AudioEngine& eng, int totalSamples) {
-        std::vector<float> outL(kBlock, 0.0f);
-        std::vector<float> outR(kBlock, 0.0f);
+    auto advanceSamples = [kBlock](leeos::AudioEngine& eng, int totalSamples) {
+        std::vector<float> outL(static_cast<std::size_t>(kBlock), 0.0f);
+        std::vector<float> outR(static_cast<std::size_t>(kBlock), 0.0f);
         int remaining = totalSamples;
         while (remaining > 0)
         {
@@ -1950,7 +1950,7 @@ TEST_CASE("Count-in downbeat pickup captures early/boundary MIDI notes and chord
         leeos::ProjectState state(engine, loader, true);
 
         leeos::AudioCommand seek;
-        seek.type = leeos::AudioCommandType::SeekToTick;
+        seek.type = leeos::AudioCommandType::SetPlayheadTick;
         seek.doubleValue = 960.0;
         engine.commandQueue().tryPush(seek);
         advanceSamples(engine, kBlock);
