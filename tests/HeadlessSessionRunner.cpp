@@ -241,28 +241,25 @@ bool HeadlessSessionRunner::verifyCountInDownbeatAlignment(int countInBars,
         return false;
 
     const double sampleRate = engine_.sampleRate();
-    const double bpm = engine_.transport().bpm();
-    const int64_t ticksPerBeat = kTicksPerQuarter;
-    const int64_t ticksPerBar = ticksPerBeat * 4;
+    const double bpm = engine_.transportClock().bpm();
+    const int64_t ticksPerBeat = kTicksPerBar / 4;
+    const int64_t ticksPerBar = kTicksPerBar;
     const double framesPerTick = (60.0 / std::max(1.0, bpm)) * sampleRate / static_cast<double>(ticksPerBeat);
 
     const int countInFrames = static_cast<int>(std::llround(static_cast<double>(countInBars * ticksPerBar) * framesPerTick));
     const int postFrames = blockSize * 4;
 
-    engine_.setMetronomeEnabled(true);
-    engine_.setRecording(true);
-    engine_.setPlaying(true);
+    parseAndApply(":play");
 
     if (countInFrames > 0)
     {
         renderFrames(countInFrames, {blockSize}, true);
     }
 
-    const int64_t observedTick = engine_.transport().playheadTick();
+    const int64_t observedTick = static_cast<int64_t>(std::llround(engine_.transportClock().currentTick()));
     renderFrames(postFrames, {blockSize}, true);
 
-    engine_.setRecording(false);
-    engine_.setPlaying(false);
+    parseAndApply(":stop");
 
     const int64_t delta = std::llabs(observedTick - (expectedTick + static_cast<int64_t>(countInBars) * ticksPerBar));
     return delta <= tickTolerance;
