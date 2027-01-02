@@ -23,7 +23,7 @@ Before writing or editing any code for a ticket or OpenSpec change, fill out the
 
 - **Ticket / Change:** #<number> / <openspec-change-name>
 - **Type:** `fix` | `feat` | `ui` | `refactor` | `perf` | `spike` | `poc` | `chore`
-- **Target base branch:** `<branch>` (verified against repo / user intent: YES / NO)
+- **Target base branch:** `main` (always `main` unless the user explicitly requested another base branch; verified: YES / NO)
 - **PR expected?:** YES / NO / ASK (always ASK for `spike` and `poc`)
 - **Explicit approval gates in ticket/spec:** <quote any wireframe, mockup, design review, or "discuss first" requirement — or `NONE`>
 - **Approval status:** APPROVED / PENDING / N/A
@@ -46,7 +46,7 @@ You **MUST STOP before editing any source file** and present the filled form + c
 2. **Type is `poc`:** Confirm with the user whether they want a local-only branch/build or a PR, and whether a follow-up feature ticket should wait for POC feedback.
 3. **Explicit approval gate is `PENDING`:** For example, a ticket requires a UI wireframe or architecture decision. Present the wireframe (using Mermaid or concrete layout spec) and wait for approval before coding.
 4. **Type is `feat` or `ui` and OpenSpec design has not yet been approved by the user** (even when running on a low-thinking model with no high-thinking model available).
-5. **Target base branch is `NO` (unverified or inconsistent with sibling PRs).**
+5. **Target base branch is not `main`** (without explicit user instruction) or is `NO` (unverified).
 6. **Unspecified choices / assumptions is not `NONE`.**
 
 Only clear-cut `fix` or `chore` tickets with `Approval status: N/A` (or `APPROVED`), verified base branch, and `Unspecified choices: NONE` may proceed directly to implementation.
@@ -77,7 +77,7 @@ Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
 
 ### 3. Branch, Scope & CI Audit
 
-- **PR base branch:** `<branch>` — matches intended target and sibling PRs? `YES` / `MISMATCH`
+- **PR base branch:** `main` — targets `main` directly (not a long-lived integration branch) unless explicitly requested by the user? `YES` / `MISMATCH`
 - **Ticket type allows PR/merge:** `YES` (`spike`/`poc` explicitly approved if applicable)
 - **Automated tests written:** `<test file paths>` (no local build/run unless explicitly required)
 - **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING`
