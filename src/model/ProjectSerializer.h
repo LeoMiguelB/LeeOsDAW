@@ -37,6 +37,7 @@ public:
     static std::string resolveSamplePath(const std::string& projectFolder, const std::string& storedPath);
 
     static SerializeResult saveToFile(const ProjectSnapshot& snapshot, const std::string& path);
+    static SerializeResult writeRawSnapshotFile(const ProjectSnapshot& snapshot, const std::string& path);
     static DeserializeResult loadFromFile(const std::string& path);
 };
 

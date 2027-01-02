@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -372,7 +373,12 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::ToggleMidiRecording>(cmd)
         && !std::holds_alternative<cmd::ToggleMetronome>(cmd)
         && !std::holds_alternative<cmd::SetMetronomeEnabled>(cmd)
-        && !std::holds_alternative<cmd::SetMetronomeCountIn>(cmd);
+        && !std::holds_alternative<cmd::SetMetronomeCountIn>(cmd)
+        && !std::holds_alternative<cmd::SetAutoSaveEnabled>(cmd)
+        && !std::holds_alternative<cmd::SetAutoSaveInterval>(cmd)
+        && !std::holds_alternative<cmd::ShowAutoSaveStatus>(cmd)
+        && !std::holds_alternative<cmd::ListAutoSaves>(cmd)
+        && !std::holds_alternative<cmd::RecoverAutoSave>(cmd);
 }
 
 void ProjectState::beginUndoTransaction()
@@ -425,6 +431,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
 
     if (isUndoableCommand(cmd))
     {
+        ++stateRevision_;
         if (inUndoTransaction_)
         {
             const size_t cmdIdx = cmd.index();
@@ -2497,6 +2504,84 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             lastStatusMessage_ = "Metronome count-in: " + std::to_string(metronomeCountInBars_) + " bars";
         },
+        [this](const cmd::SetAutoSaveEnabled& c)
+        {
+            const bool persisted = autoSave_.setEnabled(c.enabled, true);
+            lastStatusMessage_ = c.enabled
+                ? ("Auto-save: ON (" + std::to_string(autoSave_.config().intervalSeconds) + "s)")
+                : "Auto-save: OFF";
+            if (!persisted && !autoSave_.configJsonPath().empty())
+            {
+                lastError_ = "Failed to persist autosave config";
+                lastStatusMessage_ = lastError_;
+            }
+        },
+        [this](const cmd::SetAutoSaveInterval& c)
+        {
+            const bool persisted = autoSave_.setIntervalSeconds(c.seconds, true);
+            lastStatusMessage_ = "Auto-save interval: " + std::to_string(autoSave_.config().intervalSeconds) + "s";
+            if (!persisted && !autoSave_.configJsonPath().empty())
+            {
+                lastError_ = "Failed to persist autosave config";
+                lastStatusMessage_ = lastError_;
+            }
+        },
+        [this](const cmd::ShowAutoSaveStatus&)
+        {
+            const auto& cfg = autoSave_.config();
+            const auto snaps = autoSave_.listSnapshots();
+            lastStatusMessage_ = std::string("Auto-save: ") + (cfg.enabled ? "ON" : "OFF")
+                + " | interval=" + std::to_string(cfg.intervalSeconds) + "s"
+                + " | cap=" + std::to_string(cfg.maxSnapshots)
+                + " | snapshots=" + std::to_string(snaps.size());
+        },
+        [this](const cmd::ListAutoSaves&)
+        {
+            const auto snaps = autoSave_.listSnapshots();
+            if (snaps.empty())
+            {
+                lastStatusMessage_ = "No autosave snapshots found";
+                return;
+            }
+            std::string summary = "Autosaves (" + std::to_string(snaps.size()) + "): ";
+            const size_t limit = std::min<size_t>(snaps.size(), 5);
+            for (size_t i = 0; i < limit; ++i)
+            {
+                if (i > 0)
+                    summary += ", ";
+                summary += std::to_string(i + 1) + ":" + snaps[i].filename;
+            }
+            lastStatusMessage_ = summary;
+        },
+        [this](const cmd::RecoverAutoSave& c)
+        {
+            const auto snaps = autoSave_.listSnapshots();
+            if (snaps.empty())
+            {
+                lastError_ = "No autosave snapshots available";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            if (c.index < 1 || static_cast<size_t>(c.index) > snaps.size())
+            {
+                lastError_ = "Autosave index out of range (1.." + std::to_string(snaps.size()) + ")";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            const auto& entry = snaps[static_cast<size_t>(c.index - 1)];
+            const auto res = loadFromFile(entry.path.string());
+            if (!res.ok())
+            {
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+                return;
+            }
+            // Clear currentProjectPath_ so a subsequent :w prompts Save As
+            // instead of overwriting the rolling snapshot in autosaves/.
+            currentProjectPath_.clear();
+            lastStatusMessage_ = "Recovered autosave: " + entry.filename + " (use :w <path> to save)";
+            Logger::instance().logInfo("project", "Recovered autosave: " + entry.path.string());
+        },
         [this](const cmd::SetNoteVelocity& c)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
@@ -3536,6 +3621,7 @@ bool ProjectState::createNewPattern(const std::string& name)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     if (freeSlot < 0)
@@ -3600,6 +3686,7 @@ bool ProjectState::deleteChannel(int ch)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     const std::string removedName = channels_[static_cast<std::size_t>(ch)].name;
@@ -3660,6 +3747,7 @@ bool ProjectState::cloneChannel(int ch)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     const int insertPos = ch + 1;
@@ -3738,6 +3826,7 @@ bool ProjectState::moveChannel(int fromIndex, int toIndex)
         return false;
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     ChannelModel moved = std::move(channels_[static_cast<std::size_t>(fromIndex)]);
@@ -3843,6 +3932,7 @@ CompletedRecording ProjectState::stopRecordingAndImportClip()
             clip.label = std::filesystem::path(rec.path).filename().string();
             playlist_.addClip(std::move(clip));
             rebuildAndPushPlaylistPlan();
+            ++stateRevision_;
         }
     }
     return rec;
@@ -4483,6 +4573,7 @@ bool ProjectState::undo()
     if (!prev.has_value())
         return false;
     restoreSnapshot(*prev);
+    ++stateRevision_;
     lastStatusMessage_ = "Undo";
     return true;
 }
@@ -4493,6 +4584,7 @@ bool ProjectState::redo()
     if (!next.has_value())
         return false;
     restoreSnapshot(*next);
+    ++stateRevision_;
     lastStatusMessage_ = "Redo";
     return true;
 }
@@ -4508,7 +4600,10 @@ SerializeResult ProjectState::saveToFile(const std::string& path)
     const std::string resolvedPath = ProjectSerializer::resolveProjectFilePath(targetPath, /*forSave=*/true);
     const auto res = ProjectSerializer::saveToFile(captureSnapshot(), resolvedPath);
     if (res.ok)
+    {
         currentProjectPath_ = resolvedPath;
+        lastAutoSavedRevision_ = stateRevision_;
+    }
     return res;
 }
 
@@ -4534,7 +4629,61 @@ DeserializeResult ProjectState::loadFromFile(const std::string& path)
     undoStack_.clear();
     restoreSnapshot(*res.snapshot);
     currentProjectPath_ = resolvedPath;
+    lastAutoSavedRevision_ = stateRevision_;
+    autoSave_.resetTimer();
     return res;
+}
+
+void ProjectState::configureAutoSave(const std::filesystem::path& configJsonPath,
+                                     const std::filesystem::path& autosavesDir)
+{
+    autoSave_.configure(configJsonPath, autosavesDir);
+}
+
+bool ProjectState::writeAutoSaveSnapshot(std::string* outPath, std::string* outError)
+{
+    if (autoSave_.autosavesDir().empty())
+    {
+        if (outError != nullptr)
+            *outError = "Autosaves directory is not configured";
+        return false;
+    }
+
+    const int64_t wallNow = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const std::filesystem::path targetPath = autoSave_.makeSnapshotPath(currentProjectPath_, wallNow);
+
+    refreshPluginStateCaches();
+    const auto res = ProjectSerializer::writeRawSnapshotFile(captureSnapshot(), targetPath.string());
+    if (!res.ok)
+    {
+        if (outError != nullptr)
+            *outError = res.error;
+        Logger::instance().logError("autosave", "Failed to write snapshot '" + targetPath.string() + "': " + res.error);
+        return false;
+    }
+
+    lastAutoSavedRevision_ = stateRevision_;
+    autoSave_.markSnapshotWritten();
+    autoSave_.pruneOldSnapshots();
+
+    if (outPath != nullptr)
+        *outPath = targetPath.string();
+    Logger::instance().logInfo("autosave", "Wrote phantom snapshot: " + targetPath.string());
+    return true;
+}
+
+bool ProjectState::pollAutoSave()
+{
+    if (autoSave_.autosavesDir().empty())
+        return false;
+
+    const bool isDirty = isDirtySinceAutoSave();
+    const bool isBusy = isRecording() || isExporting();
+    if (autoSave_.evaluateTick(isDirty, isBusy) != AutoSaveTickResult::Due)
+        return false;
+
+    return writeAutoSaveSnapshot();
 }
 
 int64_t ProjectState::currentPatternTickForRecording() const noexcept

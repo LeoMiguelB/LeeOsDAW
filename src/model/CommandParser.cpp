@@ -990,6 +990,44 @@ ParseResult CommandParser::parse(std::string_view input)
         return {cmd::SetMetronomeCountIn{bars}, {}};
     }
 
+    if (cmdName == "autosave")
+    {
+        if (tokens.size() == 1)
+            return {cmd::ShowAutoSaveStatus{}, {}};
+        const std::string sub = toLowerAscii(tokens[1]);
+        if (sub == "status" && tokens.size() == 2)
+            return {cmd::ShowAutoSaveStatus{}, {}};
+        if ((sub == "on" || sub == "enable") && tokens.size() == 2)
+            return {cmd::SetAutoSaveEnabled{true}, {}};
+        if ((sub == "off" || sub == "disable") && tokens.size() == 2)
+            return {cmd::SetAutoSaveEnabled{false}, {}};
+        if (sub == "list" && tokens.size() == 2)
+            return {cmd::ListAutoSaves{}, {}};
+        if (sub == "interval")
+        {
+            if (tokens.size() != 3)
+                return {std::nullopt, "Usage: :autosave interval <seconds>"};
+            int seconds = 0;
+            if (!parseInt(tokens[2], seconds) || seconds < 5 || seconds > 3600)
+                return {std::nullopt, "Interval must be in [5, 3600] seconds"};
+            return {cmd::SetAutoSaveInterval{seconds}, {}};
+        }
+        if (sub == "recover")
+        {
+            if (tokens.size() == 2)
+                return {cmd::RecoverAutoSave{1}, {}};
+            if (tokens.size() == 3)
+            {
+                int index = 0;
+                if (!parseInt(tokens[2], index) || index < 1)
+                    return {std::nullopt, "Snapshot index must be >= 1"};
+                return {cmd::RecoverAutoSave{index}, {}};
+            }
+            return {std::nullopt, "Usage: :autosave recover [index]"};
+        }
+        return {std::nullopt, "Usage: :autosave [on|off|interval <sec>|status|list|recover [index]]"};
+    }
+
     if (cmdName == "clip")
     {
         if (tokens.size() < 5)

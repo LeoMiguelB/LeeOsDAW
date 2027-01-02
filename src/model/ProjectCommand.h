@@ -1014,6 +1014,29 @@ struct SetMetronomeCountIn
     int bars = 0; // 0 disables count-in
 };
 
+struct SetAutoSaveEnabled
+{
+    bool enabled = true;
+};
+
+struct SetAutoSaveInterval
+{
+    int seconds = 60;
+};
+
+struct ShowAutoSaveStatus
+{
+};
+
+struct ListAutoSaves
+{
+};
+
+struct RecoverAutoSave
+{
+    int index = 1; // 1-based newest-first snapshot index
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -1145,6 +1168,11 @@ using ProjectCommand = std::variant<
     cmd::ToggleMidiRecording,
     cmd::ToggleMetronome,
     cmd::SetMetronomeEnabled,
-    cmd::SetMetronomeCountIn>;
+    cmd::SetMetronomeCountIn,
+    cmd::SetAutoSaveEnabled,
+    cmd::SetAutoSaveInterval,
+    cmd::ShowAutoSaveStatus,
+    cmd::ListAutoSaves,
+    cmd::RecoverAutoSave>;
 
 } // namespace leeos

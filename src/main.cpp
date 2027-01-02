@@ -185,6 +185,9 @@ public:
             defaultPluginPaths.push_back(p.string());
         state_.setLibraryRootsFilePath(legacyRootsPath);
         state_.setPathsFilePath(pathsJsonPath, legacyRootsPath, defaultPluginPaths);
+        state_.configureAutoSave(
+            std::filesystem::path(configDir.getChildFile("autosave.json").getFullPathName().toStdString()),
+            std::filesystem::path(configDir.getChildFile("autosaves").getFullPathName().toStdString()));
         state_.setClearBlacklistCallback([this]() {
             if (pluginCatalog_)
                 pluginCatalog_->clearBlacklist();

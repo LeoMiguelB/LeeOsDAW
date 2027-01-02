@@ -742,6 +742,37 @@ SerializeResult ProjectSerializer::saveToFile(const ProjectSnapshot& snapshot, c
     return res;
 }
 
+SerializeResult ProjectSerializer::writeRawSnapshotFile(const ProjectSnapshot& snapshot, const std::string& path)
+{
+    SerializeResult res;
+    if (path.empty())
+    {
+        res.error = "Snapshot path must not be empty";
+        return res;
+    }
+
+    try
+    {
+        const std::filesystem::path fsPath(path);
+        if (fsPath.has_parent_path())
+            std::filesystem::create_directories(fsPath.parent_path());
+
+        const std::string json = toJsonString(snapshot);
+        juce::File file(path);
+        if (!file.replaceWithText(juce::String(json)))
+        {
+            res.error = "Failed to write autosave snapshot: " + path;
+            return res;
+        }
+        res.ok = true;
+    }
+    catch (const std::exception& ex)
+    {
+        res.error = std::string("Autosave write failed: ") + ex.what();
+    }
+    return res;
+}
+
 DeserializeResult ProjectSerializer::loadFromFile(const std::string& path)
 {
     DeserializeResult res;
