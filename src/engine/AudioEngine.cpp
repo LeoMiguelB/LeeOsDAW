@@ -428,6 +428,21 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         const int numSteps = clock_.advanceBlock(numSamples, stepEvents_.data(), static_cast<int>(stepEvents_.size()));
         renderMetronomeClicks(outL, outR, numSteps, numSamples);
 
+        if (expressionActive_ || exprVolumeSmoother_.isSmoothing()
+            || exprAxisBSmoother_.isSmoothing() || exprAxisCSmoother_.isSmoothing())
+        {
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float exprGain = exprVolumeSmoother_.next();
+                const float exprPan = exprAxisBSmoother_.next();
+                (void)exprAxisCSmoother_.next();
+                const float gainL = exprGain * std::min(1.0f, 1.0f - exprPan);
+                const float gainR = exprGain * std::min(1.0f, 1.0f + exprPan);
+                outL[i] *= gainL;
+                outR[i] *= gainR;
+            }
+        }
+
         telemetry_.playheadTick.store(clock_.currentTick(), std::memory_order_relaxed);
         telemetry_.songTick.store(clock_.totalTicks(), std::memory_order_relaxed);
         telemetry_.currentStep.store(clock_.currentStep(), std::memory_order_relaxed);
