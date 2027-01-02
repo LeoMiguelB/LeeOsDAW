@@ -89,7 +89,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `playlist` | `ga` or `:playlist` | [Arrange a Song](workflows/arrange-a-song.md) |
 | `pre` / `post` / `send` | `:send <insU> <dest> <gainDb> [pre\|post]` | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `quantize` | `Q` (`Shift+q`) in Piano Roll `VISUAL` mode | [Write Melodies & Slides](workflows/write-melodies-and-slides.md) |
-| `quit` / `exit` | `:q` / `:quit` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
+| `quit` / `exit` / `force quit` / `save and quit` / `unsaved changes` / `dirty` | `:q` / `:quit` (prompts if dirty `*`), `:q!` / `:quit!` (discard), `:wq` (save & quit) | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `record` / `rec` / `take` | `:rec [path]` (audio take onto Playlist); `Ctrl-r` / `:midirec` (live MIDI record into Piano Roll; early count-in notes remain audition-only, final 240-tick pickup window snaps to the downbeat) | [Record & Export](workflows/record-and-export.md), [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `redo` / `undo` | `u` (undo) / `Ctrl-r` (redo on Mixer/Playlist/Browser, or `/` Palette `Redo`), 128 steps | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
 | `remove fx` / `rmfx` | `:rmfx <strip> <slot>` | [Use & Recover Plugins](workflows/use-plugins.md) |

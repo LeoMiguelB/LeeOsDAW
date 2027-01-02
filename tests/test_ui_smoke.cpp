@@ -1913,4 +1913,76 @@ TEST_CASE("Help overlay opens via ?, F1 and :help, scrolls, closes restoring mod
     engine.clearActivePlanForTeardown();
 }
 
+TEST_CASE("ExitConfirmOverlay guards dirty quit, updates title state, and aborts quit on Save As cancel", "[ui][exit]")
+{
+    leeos::AudioEngine engine;
+    engine.prepareToPlay(48000.0, 256);
+    leeos::SampleLoader loader(std::make_unique<leeos::ManualSampleExecutor>());
+    leeos::ProjectState state(engine, loader, true);
+    leeos::WorkspaceComponent workspace(engine, state);
+    workspace.setBounds(0, 0, 1280, 720);
+
+    int quitCalls = 0;
+    workspace.setOnQuitCallback([&quitCalls]() { ++quitCalls; });
+
+    bool observedDirty = false;
+    std::string observedPath;
+    workspace.setOnTitleStateChangedCallback([&](bool dirty, const std::string& path) {
+        observedDirty = dirty;
+        observedPath = path;
+    });
+    REQUIRE_FALSE(observedDirty);
+    REQUIRE(observedPath.empty());
+
+    auto mockPtr = std::make_unique<MockFileDialogBackend>();
+    MockFileDialogBackend* mockDialog = mockPtr.get();
+    workspace.setFileDialogBackend(std::move(mockPtr));
+
+    // Clean quit exits immediately without opening overlay
+    workspace.requestQuit();
+    REQUIRE(quitCalls == 1);
+    REQUIRE_FALSE(workspace.exitConfirmOverlay().isVisible());
+
+    // Mutate project -> title state becomes dirty
+    workspace.dispatchCommand(leeos::cmd::SetBpm{135.0});
+    REQUIRE(state.isDirty());
+    REQUIRE(observedDirty);
+
+    // Dirty quit opens ExitConfirmOverlay instead of quitting
+    workspace.requestQuit();
+    REQUIRE(quitCalls == 1);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::ExitConfirm);
+    REQUIRE(workspace.exitConfirmOverlay().isVisible());
+
+    // Offscreen paint succeeds cleanly
+    {
+        juce::Image image(juce::Image::ARGB, 1280, 720, true);
+        juce::Graphics graphics(image);
+        workspace.paintEntireComponent(graphics, true);
+        REQUIRE(image.isValid());
+    }
+
+    // Esc dismisses modal and stays open
+    leeos::KeyInput esc;
+    esc.isEscape = true;
+    workspace.handleKeyInput(esc);
+    REQUIRE(workspace.router().mode() == leeos::InputMode::Normal);
+    REQUIRE_FALSE(workspace.exitConfirmOverlay().isVisible());
+    REQUIRE(quitCalls == 1);
+
+    // Save & Quit on untitled project opens Save As; cancelling aborts quit
+    mockDialog->nextSaveProject = std::nullopt;
+    workspace.requestQuit();
+    REQUIRE(workspace.exitConfirmOverlay().isVisible());
+    leeos::KeyInput enter;
+    enter.isEnter = true;
+    workspace.handleKeyInput(enter);
+    REQUIRE(mockDialog->saveProjectCalls == 1);
+    REQUIRE_FALSE(state.pendingQuitAfterSave());
+    REQUIRE(quitCalls == 1);
+    REQUIRE_FALSE(workspace.exitConfirmOverlay().isVisible());
+
+    engine.clearActivePlanForTeardown();
+}
+
 

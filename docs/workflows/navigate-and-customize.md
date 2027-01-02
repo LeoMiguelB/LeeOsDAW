@@ -31,7 +31,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Undo / Redo (128 steps) | `u` / `Ctrl-r` |
 | Browse CommandBar history | `Up` / `Down` inside `COMMAND` (`:`) mode (64 entries, preserves draft) |
 | Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
-| Quit | `:q` / `:quit` |
+| Quit (guards unsaved `*` changes) | `:q` / `:quit` (modal: `s` Save & Quit, `d` Discard & Quit, `c`/`Esc` Cancel), `:q!` (force quit), `:wq` (save & quit) |
 
 Help pages render their embedded Markdown as native documentation: headings, nested lists, bold keyboard names, and shortcut tables use distinct styling, while long text wraps to the modal width. Scroll motions traverse rendered rows so wrapped paragraphs and list items remain reachable.
 

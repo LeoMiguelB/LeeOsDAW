@@ -103,6 +103,10 @@ public:
             auto* workspace = new WorkspaceComponent(engine, state, &deviceController, &pluginCatalog);
             workspace_ = workspace;
             workspace->setOnQuitCallback([]() { juce::JUCEApplication::getInstance()->quit(); });
+            workspace->setOnTitleStateChangedCallback([this](bool isDirty, const std::string& projectPath) {
+                updateWindowTitle(isDirty, projectPath);
+            });
+            updateWindowTitle(state.isDirty(), state.currentProjectPath());
             setContentOwned(workspace, true);
             setResizable(true, true);
             centreWithSize(1280, 720);
@@ -127,6 +131,22 @@ public:
         void closeButtonPressed() override
         {
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+
+        WorkspaceComponent* workspace() const noexcept { return workspace_; }
+
+        void updateWindowTitle(bool isDirty, const std::string& projectPath)
+        {
+            juce::String title = "LeeOsDAW";
+            if (!projectPath.empty())
+            {
+                const std::string fileName = std::filesystem::path(projectPath).filename().string();
+                if (!fileName.empty())
+                    title += " - " + juce::String(fileName);
+            }
+            if (isDirty)
+                title += "*";
+            setName(title);
         }
 
     private:
@@ -271,7 +291,10 @@ public:
 
     void systemRequestedQuit() override
     {
-        quit();
+        if (mainWindow_ != nullptr && mainWindow_->workspace() != nullptr)
+            mainWindow_->workspace()->requestQuit();
+        else
+            quit();
     }
 
 private:

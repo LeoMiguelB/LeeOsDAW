@@ -227,7 +227,15 @@ public:
 
     const std::string& lastStatusMessage() const noexcept { return lastStatusMessage_; }
     const std::string& lastError() const noexcept { return lastError_; }
+    bool isDirty() const noexcept { return dirty_; }
+    void markDirty() noexcept { dirty_ = true; }
+    void clearDirty() noexcept { dirty_ = false; }
     bool quitRequested() const noexcept { return quitRequested_; }
+    void clearQuitRequest() noexcept { quitRequested_ = false; }
+    bool exitConfirmationRequested() const noexcept { return exitConfirmationRequested_; }
+    void clearExitConfirmationRequest() noexcept { exitConfirmationRequested_ = false; }
+    bool pendingQuitAfterSave() const noexcept { return pendingQuitAfterSave_; }
+    void cancelPendingQuitAfterSave() noexcept { pendingQuitAfterSave_ = false; }
     FocusedPane focusedPane() const noexcept { return focusedPane_; }
     bool pianoRollVisible() const noexcept { return pianoRollVisible_; }
     bool browserVisible() const noexcept { return browserVisible_; }
@@ -396,7 +404,10 @@ private:
     std::optional<PathsManagerRequest> pathsManagerRequest_;
     std::optional<HelpRequest> helpRequest_;
     std::optional<DirectoryPickerRequest> directoryPickerRequest_;
+    bool dirty_ = false;
     bool quitRequested_ = false;
+    bool exitConfirmationRequested_ = false;
+    bool pendingQuitAfterSave_ = false;
 
     PathsManagerModel pathsManager_;
     std::filesystem::path rootsFilePath_;
