@@ -78,6 +78,7 @@ UI components render from pure model state and forward user gestures back to mod
   - `src/ui/Theme.h`
 - **Test exemplars:**
   - `tests/test_ui_smoke.cpp`
+  - `tests/test_ui_snapshots.cpp` (1280x720 offscreen snapshots, layout geometry invariants, optional PNG export via `LEEOS_UI_SNAPSHOT_DIR`, real `DocumentWindow` focus round-trip E2E)
 
 ## 7. Headless System, Soak & Golden Regression Tests
 

@@ -67,7 +67,16 @@ jobs:
       - name: Test (${{ matrix.preset }})
         env:
           ASAN_OPTIONS: detect_leaks=0
+          LEEOS_UI_SNAPSHOT_DIR: ${{ matrix.preset == 'default' && format('{0}/ui-snapshots', github.workspace) || '' }}
         run: xvfb-run -a bash -c 'openbox >/dev/null 2>&1 & WM_PID=$!; sleep 0.3; ctest --preset ${{ matrix.preset }} --output-on-failure; RC=$?; kill $WM_PID 2>/dev/null || true; exit $RC'
+
+      - name: Upload UI snapshots
+        if: always() && matrix.preset == 'default'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-snapshots-linux-default
+          path: ui-snapshots/*.png
+          if-no-files-found: warn
 
       - name: Show ccache stats
         run: ccache -s
