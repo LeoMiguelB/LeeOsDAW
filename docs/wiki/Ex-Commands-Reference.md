@@ -96,7 +96,8 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | **Toggle Browser** | `:browser [dir]` | Optional sample directory path (same as `gb`) |
 | **Save Project** | `:w [path]` / `:w!` or `:save [path]` | Project folder (or `.leeos` JSON v3 inside folder); copies external media into `samples/` and opens Save As dialog when untitled or `:w!` |
 | **Open Project** | `:e [path]` / `:e!` or `:open [path]` | Project folder or `.leeos` JSON file (v1, v2, or v3); opens Open Project dialog when path omitted or `:e!` |
-| **Quit** | `:q` or `:quit` | No arguments |
+| **Auto-Save** | `:autosave [on\|off\|interval <sec>\|status\|list\|recover [index]]` | Non-destructive rolling snapshots in `<configDir>/autosaves/`; default ON, `60s` (`5..3600`), cap `10` |
+| **Quit** | `:q` / `:quit`, `:q!` / `:quit!`, `:wq` | No arguments (`:q` prompts when dirty; `:q!` discards; `:wq` saves then quits) |
 
 ---
 
@@ -733,9 +734,12 @@ that many bars of metronome clicks — one click per beat, accented on the
 downbeat — while the transport clock runs through the pre-roll. Pattern/song
 playback (and any recording capture, audio or MIDI) starts only when the
 count-in ends, in sync at the transport start position. Live MIDI remains
-audible for monitoring during pre-roll, but live MIDI recording excludes those
-notes and begins at the transport start position. With the metronome off,
-count-in is disabled and playback starts immediately.
+audible for monitoring during pre-roll, but live MIDI recording excludes
+notes played early in the count-in bar. Live MIDI notes played within the
+final pre-downbeat pickup window (1 sixteenth note / 240 ticks before
+count-in ends, 125 ms at 120 BPM) or during the boundary audio block are
+captured and snapped to the transport start tick (tick `0` from bar 1). With
+the metronome off, count-in is disabled and playback starts immediately.
 
 Cancelling: pause or `:metronome off` during count-in jumps to the start
 position and the pattern plays immediately (resume does not re-run the
@@ -834,12 +838,58 @@ Spawns a replacement worker for the specified plugin (or the currently focused C
 
 ---
 
-### `:q` / `:quit` — Exit LeeOsDAW
+### `:autosave` — Configure Periodic Phantom Auto-Save & Recover Snapshots
+```text
+:autosave
+:autosave status
+:autosave on
+:autosave off
+:autosave interval <seconds>
+:autosave list
+:autosave recover [index]
+```
+- **Enabled by default** with a **60-second** interval (`[5, 3600]` seconds) and a **10-snapshot** rolling retention cap.
+- Configuration persists in `<configDir>/autosave.json` alongside `paths.json`.
+- Snapshots are written atomically to `<configDir>/autosaves/` (never overwriting your active `.leeos` project file, and covering both saved and untitled projects) as raw JSON snapshots without duplicating media subfolders.
+- Writes are **dirty-gated** (skipped when nothing has changed since the last autosave or manual `:w`) and **deferred** while audio recording or offline export is active. All serialization and file I/O run strictly on the message thread.
+- No startup recovery popup dialog is ever shown. Recover manually via `:autosave list` + `:autosave recover [index]` (1-based newest-first; defaults to `1`) or by opening any `.leeos` snapshot with `:e <path>` / the Open Project dialog. Recovering clears the active project path so a subsequent `:w` prompts Save As instead of overwriting the rolling snapshot.
+
+```mermaid
+flowchart LR
+    Edit["Project mutation"] --> Dirty["Dirty flag set"]
+    Dirty --> Tick["Message-thread timer tick"]
+    Tick --> Guard{"Recording or exporting?"}
+    Guard -- "Yes" --> Defer["Defer until idle"]
+    Guard -- "No" --> Due{"Enabled and interval elapsed?"}
+    Due -- "No" --> Wait["Keep waiting"]
+    Due -- "Yes" --> Write["Write atomic snapshot to autosaves/"]
+    Write --> Prune["Prune oldest beyond cap (10)"]
+```
+
+**Examples:**
+```text
+:autosave status
+:autosave interval 30
+:autosave off
+:autosave on
+:autosave list
+:autosave recover 1
+```
+
+---
+
+### `:q` / `:quit` / `:q!` / `:wq` — Exit LeeOsDAW
+
 ```text
 :q
 :quit
+:q!
+:quit!
+:wq
 ```
-Cleanly stops audio/MIDI devices and closes LeeOsDAW.
+- **`:q` / `:quit`** — Cleanly stops audio/MIDI devices and closes LeeOsDAW. If the project has unsaved changes (`*` in the window title), opens the in-app **Unsaved Changes** confirmation modal offering **Save & Quit** (`s`), **Discard & Quit** (`d`), and **Cancel** (`c` / `Esc`). Window close and OS quit follow the same guard.
+- **`:q!` / `:quit!`** — Force-quits immediately without prompting, discarding any unsaved changes.
+- **`:wq`** — Saves the current project (opening Save As if untitled) and quits only if the save succeeds.
 
 ---
 

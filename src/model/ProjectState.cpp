@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -317,6 +318,7 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::TriggerLiveNote>(cmd)
         && !std::holds_alternative<cmd::AllNotesOff>(cmd)
         && !std::holds_alternative<cmd::Quit>(cmd)
+        && !std::holds_alternative<cmd::WriteAndQuit>(cmd)
         && !std::holds_alternative<cmd::ShowStatusMessage>(cmd)
         && !std::holds_alternative<cmd::Undo>(cmd)
         && !std::holds_alternative<cmd::Redo>(cmd)
@@ -372,7 +374,12 @@ bool ProjectState::isUndoableCommand(const ProjectCommand& cmd) const noexcept
         && !std::holds_alternative<cmd::ToggleMidiRecording>(cmd)
         && !std::holds_alternative<cmd::ToggleMetronome>(cmd)
         && !std::holds_alternative<cmd::SetMetronomeEnabled>(cmd)
-        && !std::holds_alternative<cmd::SetMetronomeCountIn>(cmd);
+        && !std::holds_alternative<cmd::SetMetronomeCountIn>(cmd)
+        && !std::holds_alternative<cmd::SetAutoSaveEnabled>(cmd)
+        && !std::holds_alternative<cmd::SetAutoSaveInterval>(cmd)
+        && !std::holds_alternative<cmd::ShowAutoSaveStatus>(cmd)
+        && !std::holds_alternative<cmd::ListAutoSaves>(cmd)
+        && !std::holds_alternative<cmd::RecoverAutoSave>(cmd);
 }
 
 void ProjectState::beginUndoTransaction()
@@ -399,7 +406,10 @@ void ProjectState::commitUndoTransaction()
     pendingTransactionSnapshot_.reset();
 
     if (mutated && snap.has_value())
+    {
         undoStack_.pushUndo(std::move(*snap));
+        markDirty();
+    }
 }
 
 void ProjectState::cancelUndoTransaction()
@@ -425,6 +435,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
 
     if (isUndoableCommand(cmd))
     {
+        ++stateRevision_;
         if (inUndoTransaction_)
         {
             const size_t cmdIdx = cmd.index();
@@ -432,6 +443,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 commitUndoTransaction();
                 undoStack_.pushUndo(captureSnapshot());
+                markDirty();
             }
             else
             {
@@ -442,6 +454,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
         else
         {
             undoStack_.pushUndo(captureSnapshot());
+            markDirty();
         }
     }
 
@@ -954,6 +967,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 engine_.commandQueue().tryPush(ci);
             }
             engine_.commandQueue().tryPush(ac);
+            const int effectiveCountIn = (isPlaying_ && metronomeEnabled_) ? metronomeCountInBars_ : 0;
+            Logger::instance().logInfo(
+                "transport",
+                std::string(isPlaying_ ? "play" : "stop")
+                    + " mode=" + (transportMode_ == TransportMode::Song ? "SONG" : "PAT")
+                    + " metronome=" + (metronomeEnabled_ ? "on" : "off")
+                    + " countInBars=" + std::to_string(effectiveCountIn));
             lastStatusMessage_ = isPlaying_
                 ? (transportMode_ == TransportMode::Song ? "Playing (SONG)" : "Playing (PAT)")
                 : "Stopped (rewound to 1:1:1)";
@@ -994,6 +1014,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 engine_.commandQueue().tryPush(ci);
             }
             engine_.commandQueue().tryPush(ac);
+            const int effectiveCountIn = (isPlaying_ && metronomeEnabled_) ? metronomeCountInBars_ : 0;
+            Logger::instance().logInfo(
+                "transport",
+                std::string(isPlaying_ ? "resume" : "pause")
+                    + " mode=" + (transportMode_ == TransportMode::Song ? "SONG" : "PAT")
+                    + " metronome=" + (metronomeEnabled_ ? "on" : "off")
+                    + " countInBars=" + std::to_string(effectiveCountIn));
             lastStatusMessage_ = isPlaying_ ? "Resumed" : "Paused";
         },
         [this](const cmd::FocusPane& c)
@@ -1018,23 +1045,45 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             if (c.channel >= 0 && c.channel < static_cast<int>(channels_.size())
                 && c.midiNote >= 0 && c.midiNote <= 127)
             {
-                if (c.isNoteOn && midiRecording_ && isPlaying_
-                    && engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0)
+                if (c.isNoteOn && midiRecording_ && isPlaying_)
                 {
-                    const int64_t patLenTicks =
-                        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
-                    int64_t startTick = currentPatternTickForRecording();
-                    const int64_t q = gridSnapQuantizeTicks(pianoRollSnap_);
-                    if (q > 0)
+                    const int barsRem = engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed);
+                    const double remTicks = engine_.telemetry().countInRemainingTicks.load(std::memory_order_relaxed);
+                    const bool inPickupWindow = (barsRem > 0) && (remTicks <= kCountInPickupWindowTicks);
+                    if (barsRem == 0 || inPickupWindow)
                     {
-                        startTick = ((startTick + q / 2) / q) * q;
-                        if (startTick >= patLenTicks)
-                            startTick = 0;
+                        const int64_t patLenTicks =
+                            static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+                        int64_t startTick = currentPatternTickForRecording();
+                        const int64_t q = gridSnapQuantizeTicks(pianoRollSnap_);
+                        if (q > 0)
+                        {
+                            startTick = ((startTick + q / 2) / q) * q;
+                            if (startTick >= patLenTicks)
+                                startTick = 0;
+                        }
+                        const int key = (c.channel << 8) | (c.midiNote & 0x7F);
+                        activeRecordedNotes_[key] = ActiveRecordedNote{
+                            startTick,
+                            std::clamp(c.velocity, 0.05f, 1.0f)};
+                        if (inPickupWindow)
+                        {
+                            Logger::instance().logInfo(
+                                "midirec",
+                                "Count-in pickup capture ch=" + std::to_string(c.channel)
+                                    + " note=" + std::to_string(c.midiNote)
+                                    + " remainingTicks=" + std::to_string(static_cast<int64_t>(std::llround(remTicks)))
+                                    + " startTick=" + std::to_string(startTick));
+                        }
                     }
-                    const int key = (c.channel << 8) | (c.midiNote & 0x7F);
-                    activeRecordedNotes_[key] = ActiveRecordedNote{
-                        startTick,
-                        std::clamp(c.velocity, 0.05f, 1.0f)};
+                    else
+                    {
+                        Logger::instance().logInfo(
+                            "midirec",
+                            "Count-in drop (outside pickup window) ch=" + std::to_string(c.channel)
+                                + " note=" + std::to_string(c.midiNote)
+                                + " remainingTicks=" + std::to_string(static_cast<int64_t>(std::llround(remTicks))));
+                    }
                 }
                 else if (!c.isNoteOn && !activeRecordedNotes_.empty())
                 {
@@ -1050,9 +1099,48 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             ac.type = AudioCommandType::AllNotesOff;
             engine_.commandQueue().tryPush(ac);
         },
-        [this](const cmd::Quit&)
+        [this](const cmd::Quit& c)
         {
-            quitRequested_ = true;
+            if (c.force || !dirty_)
+            {
+                exitConfirmationRequested_ = false;
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = true;
+            }
+            else
+            {
+                exitConfirmationRequested_ = true;
+                quitRequested_ = false;
+            }
+        },
+        [this](const cmd::WriteAndQuit&)
+        {
+            exitConfirmationRequested_ = false;
+            if (currentProjectPath_.empty())
+            {
+                pendingQuitAfterSave_ = true;
+                FileDialogRequest req;
+                req.kind = FileDialogRequest::Kind::SaveProject;
+                fileDialogRequest_ = req;
+                lastStatusMessage_ = "Opening Save Project dialog...";
+                return;
+            }
+            const auto res = saveToFile(currentProjectPath_);
+            if (res.ok)
+            {
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = true;
+                lastStatusMessage_ = "Saved project: " + currentProjectPath_;
+                Logger::instance().logInfo("project", "Saved project: " + currentProjectPath_);
+            }
+            else
+            {
+                pendingQuitAfterSave_ = false;
+                quitRequested_ = false;
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+                Logger::instance().logError("project", "Failed to save project '" + currentProjectPath_ + "': " + res.error);
+            }
         },
         [this](const cmd::ShowStatusMessage& c)
         {
@@ -1086,9 +1174,15 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             {
                 lastStatusMessage_ = "Saved project: " + currentProjectPath_;
                 Logger::instance().logInfo("project", "Saved project: " + currentProjectPath_);
+                if (pendingQuitAfterSave_)
+                {
+                    pendingQuitAfterSave_ = false;
+                    quitRequested_ = true;
+                }
             }
             else
             {
+                pendingQuitAfterSave_ = false;
                 lastError_ = res.error;
                 lastStatusMessage_ = res.error;
                 Logger::instance().logError("project", "Failed to save project '" + c.path + "': " + res.error);
@@ -2300,6 +2394,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 finalizeAllRecordedNotes(currentPatternTickForRecording());
             midiRecording_ = next;
             lastStatusMessage_ = midiRecording_ ? "MIDI Record: ON" : "MIDI Record: OFF";
+            Logger::instance().logInfo("midirec", lastStatusMessage_);
         },
         [this](const cmd::AuditionSample& c)
         {
@@ -2460,6 +2555,84 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             }
             lastStatusMessage_ = "Metronome count-in: " + std::to_string(metronomeCountInBars_) + " bars";
         },
+        [this](const cmd::SetAutoSaveEnabled& c)
+        {
+            const bool persisted = autoSave_.setEnabled(c.enabled, true);
+            lastStatusMessage_ = c.enabled
+                ? ("Auto-save: ON (" + std::to_string(autoSave_.config().intervalSeconds) + "s)")
+                : "Auto-save: OFF";
+            if (!persisted && !autoSave_.configJsonPath().empty())
+            {
+                lastError_ = "Failed to persist autosave config";
+                lastStatusMessage_ = lastError_;
+            }
+        },
+        [this](const cmd::SetAutoSaveInterval& c)
+        {
+            const bool persisted = autoSave_.setIntervalSeconds(c.seconds, true);
+            lastStatusMessage_ = "Auto-save interval: " + std::to_string(autoSave_.config().intervalSeconds) + "s";
+            if (!persisted && !autoSave_.configJsonPath().empty())
+            {
+                lastError_ = "Failed to persist autosave config";
+                lastStatusMessage_ = lastError_;
+            }
+        },
+        [this](const cmd::ShowAutoSaveStatus&)
+        {
+            const auto& cfg = autoSave_.config();
+            const auto snaps = autoSave_.listSnapshots();
+            lastStatusMessage_ = std::string("Auto-save: ") + (cfg.enabled ? "ON" : "OFF")
+                + " | interval=" + std::to_string(cfg.intervalSeconds) + "s"
+                + " | cap=" + std::to_string(cfg.maxSnapshots)
+                + " | snapshots=" + std::to_string(snaps.size());
+        },
+        [this](const cmd::ListAutoSaves&)
+        {
+            const auto snaps = autoSave_.listSnapshots();
+            if (snaps.empty())
+            {
+                lastStatusMessage_ = "No autosave snapshots found";
+                return;
+            }
+            std::string summary = "Autosaves (" + std::to_string(snaps.size()) + "): ";
+            const size_t limit = std::min<size_t>(snaps.size(), 5);
+            for (size_t i = 0; i < limit; ++i)
+            {
+                if (i > 0)
+                    summary += ", ";
+                summary += std::to_string(i + 1) + ":" + snaps[i].filename;
+            }
+            lastStatusMessage_ = summary;
+        },
+        [this](const cmd::RecoverAutoSave& c)
+        {
+            const auto snaps = autoSave_.listSnapshots();
+            if (snaps.empty())
+            {
+                lastError_ = "No autosave snapshots available";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            if (c.index < 1 || static_cast<size_t>(c.index) > snaps.size())
+            {
+                lastError_ = "Autosave index out of range (1.." + std::to_string(snaps.size()) + ")";
+                lastStatusMessage_ = lastError_;
+                return;
+            }
+            const auto& entry = snaps[static_cast<size_t>(c.index - 1)];
+            const auto res = loadFromFile(entry.path.string());
+            if (!res.ok())
+            {
+                lastError_ = res.error;
+                lastStatusMessage_ = res.error;
+                return;
+            }
+            // Clear currentProjectPath_ so a subsequent :w prompts Save As
+            // instead of overwriting the rolling snapshot in autosaves/.
+            currentProjectPath_.clear();
+            lastStatusMessage_ = "Recovered autosave: " + entry.filename + " (use :w <path> to save)";
+            Logger::instance().logInfo("project", "Recovered autosave: " + entry.path.string());
+        },
         [this](const cmd::SetNoteVelocity& c)
         {
             if (c.channel < 0 || c.channel >= static_cast<int>(channels_.size()))
@@ -2610,6 +2783,7 @@ bool ProjectState::setChannelInstrumentPlugin(int ch, std::shared_ptr<IPluginNod
     ac.channelIndex = ch;
     ac.ptrValue = rawPtr;
     engine_.commandQueue().tryPush(ac);
+    markDirty();
     return true;
 }
 
@@ -2643,7 +2817,10 @@ bool ProjectState::appendMixerFxPlugin(int nodeId, std::shared_ptr<IPluginNode> 
         "Added FX node=" + std::to_string(nodeId)
         + " slot=" + std::to_string(slots.size() - 1)
         + " name='" + slots.back().pluginName + "'");
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
@@ -2669,7 +2846,10 @@ bool ProjectState::toggleMixerFxBypass(int nodeId, int slot)
         + " slot=" + std::to_string(slot)
         + " name='" + fx.pluginName
         + "' bypassed=" + (fx.bypassed ? "true" : "false"));
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
@@ -2695,7 +2875,10 @@ bool ProjectState::removeMixerFxPlugin(int nodeId, int slot)
         "Removed FX node=" + std::to_string(nodeId)
         + " slot=" + std::to_string(slot)
         + " name='" + removedName + "'");
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 bool ProjectState::reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot)
@@ -2715,7 +2898,10 @@ bool ProjectState::reorderMixerFxPlugin(int nodeId, int fromSlot, int toSlot)
         "Reordered FX node=" + std::to_string(nodeId)
         + " from=" + std::to_string(fromSlot)
         + " to=" + std::to_string(toSlot));
-    return rebuildAndPushPlan();
+    const bool ok = rebuildAndPushPlan();
+    if (ok)
+        markDirty();
+    return ok;
 }
 
 IPluginNode* ProjectState::resolvePlugin(const CommandTarget& target, int slot) const noexcept
@@ -2798,6 +2984,7 @@ bool ProjectState::setPluginParamNormalized(const CommandTarget& target,
     lastStatusMessage_ = info.name + ": "
         + (updatedInfo.formattedValue.empty() ? pctStr : updatedInfo.formattedValue)
         + " (" + pctStr + ")";
+    markDirty();
     return true;
 }
 
@@ -3354,6 +3541,7 @@ bool ProjectState::addMixerSend(int fromNode, int toNode, float gainDb, SendTapP
         mixerEdges_ = std::move(backupEdges);
         return false;
     }
+    markDirty();
     return true;
 }
 
@@ -3405,6 +3593,7 @@ bool ProjectState::removeMixerSend(int fromNode, int toNode)
     }
     const std::string dst = (toNode == kMasterNodeId) ? "Master" : ("INS " + std::to_string(toNode));
     lastStatusMessage_ = "Removed send INS " + std::to_string(fromNode) + " -> " + dst;
+    markDirty();
     return true;
 }
 
@@ -3499,6 +3688,7 @@ bool ProjectState::createNewPattern(const std::string& name)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     if (freeSlot < 0)
@@ -3516,6 +3706,7 @@ bool ProjectState::createNewPattern(const std::string& name)
     activePatternIndex_ = freeSlot;
     syncChannelsFromActivePattern();
     lastStatusMessage_ = "Created " + patterns_[static_cast<std::size_t>(freeSlot)].name;
+    markDirty();
     return true;
 }
 
@@ -3563,6 +3754,7 @@ bool ProjectState::deleteChannel(int ch)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     const std::string removedName = channels_[static_cast<std::size_t>(ch)].name;
@@ -3604,6 +3796,7 @@ bool ProjectState::deleteChannel(int ch)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Deleted channel " + std::to_string(ch + 1) + " (" + removedName + ")";
+    markDirty();
     return true;
 }
 
@@ -3623,6 +3816,7 @@ bool ProjectState::cloneChannel(int ch)
     }
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     const int insertPos = ch + 1;
@@ -3685,6 +3879,7 @@ bool ProjectState::cloneChannel(int ch)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Cloned channel " + std::to_string(ch + 1) + " -> " + std::to_string(insertPos + 1);
+    markDirty();
     return true;
 }
 
@@ -3701,6 +3896,7 @@ bool ProjectState::moveChannel(int fromIndex, int toIndex)
         return false;
 
     undoStack_.pushUndo(captureSnapshot());
+    ++stateRevision_;
     syncActivePatternFromChannels();
 
     ChannelModel moved = std::move(channels_[static_cast<std::size_t>(fromIndex)]);
@@ -3753,6 +3949,7 @@ bool ProjectState::moveChannel(int fromIndex, int toIndex)
     rebuildAndPushNoteSchedule();
     rebuildAndPushPlaylistPlan();
     lastStatusMessage_ = "Moved channel " + std::to_string(fromIndex + 1) + " -> " + std::to_string(toIndex + 1);
+    markDirty();
     return true;
 }
 
@@ -3806,6 +4003,8 @@ CompletedRecording ProjectState::stopRecordingAndImportClip()
             clip.label = std::filesystem::path(rec.path).filename().string();
             playlist_.addClip(std::move(clip));
             rebuildAndPushPlaylistPlan();
+            markDirty();
+            ++stateRevision_;
         }
     }
     return rec;
@@ -4084,6 +4283,7 @@ bool ProjectState::addMixerEdge(int fromNode, int toNode)
         mixerEdges_ = std::move(backupEdges);
         return false;
     }
+    markDirty();
     return true;
 }
 
@@ -4446,7 +4646,9 @@ bool ProjectState::undo()
     if (!prev.has_value())
         return false;
     restoreSnapshot(*prev);
+    ++stateRevision_;
     lastStatusMessage_ = "Undo";
+    markDirty();
     return true;
 }
 
@@ -4456,7 +4658,9 @@ bool ProjectState::redo()
     if (!next.has_value())
         return false;
     restoreSnapshot(*next);
+    ++stateRevision_;
     lastStatusMessage_ = "Redo";
+    markDirty();
     return true;
 }
 
@@ -4471,7 +4675,11 @@ SerializeResult ProjectState::saveToFile(const std::string& path)
     const std::string resolvedPath = ProjectSerializer::resolveProjectFilePath(targetPath, /*forSave=*/true);
     const auto res = ProjectSerializer::saveToFile(captureSnapshot(), resolvedPath);
     if (res.ok)
+    {
         currentProjectPath_ = resolvedPath;
+        dirty_ = false;
+        lastAutoSavedRevision_ = stateRevision_;
+    }
     return res;
 }
 
@@ -4497,7 +4705,62 @@ DeserializeResult ProjectState::loadFromFile(const std::string& path)
     undoStack_.clear();
     restoreSnapshot(*res.snapshot);
     currentProjectPath_ = resolvedPath;
+    dirty_ = false;
+    lastAutoSavedRevision_ = stateRevision_;
+    autoSave_.resetTimer();
     return res;
+}
+
+void ProjectState::configureAutoSave(const std::filesystem::path& configJsonPath,
+                                     const std::filesystem::path& autosavesDir)
+{
+    autoSave_.configure(configJsonPath, autosavesDir);
+}
+
+bool ProjectState::writeAutoSaveSnapshot(std::string* outPath, std::string* outError)
+{
+    if (autoSave_.autosavesDir().empty())
+    {
+        if (outError != nullptr)
+            *outError = "Autosaves directory is not configured";
+        return false;
+    }
+
+    const int64_t wallNow = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const std::filesystem::path targetPath = autoSave_.makeSnapshotPath(currentProjectPath_, wallNow);
+
+    refreshPluginStateCaches();
+    const auto res = ProjectSerializer::writeRawSnapshotFile(captureSnapshot(), targetPath.string());
+    if (!res.ok)
+    {
+        if (outError != nullptr)
+            *outError = res.error;
+        Logger::instance().logError("autosave", "Failed to write snapshot '" + targetPath.string() + "': " + res.error);
+        return false;
+    }
+
+    lastAutoSavedRevision_ = stateRevision_;
+    autoSave_.markSnapshotWritten();
+    autoSave_.pruneOldSnapshots();
+
+    if (outPath != nullptr)
+        *outPath = targetPath.string();
+    Logger::instance().logInfo("autosave", "Wrote phantom snapshot: " + targetPath.string());
+    return true;
+}
+
+bool ProjectState::pollAutoSave()
+{
+    if (autoSave_.autosavesDir().empty())
+        return false;
+
+    const bool isDirty = isDirtySinceAutoSave();
+    const bool isBusy = isRecording() || isExporting();
+    if (autoSave_.evaluateTick(isDirty, isBusy) != AutoSaveTickResult::Due)
+        return false;
+
+    return writeAutoSaveSnapshot();
 }
 
 int64_t ProjectState::currentPatternTickForRecording() const noexcept
@@ -4531,10 +4794,17 @@ void ProjectState::finalizeRecordedNote(int channel, int midiNote, int64_t endTi
         ? kNoneSnapMicroStepTicks
         : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
 
+    const bool stillInCountIn =
+        engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) > 0;
     // If transport wrapped around the pattern loop while holding the note, close at pattern end.
-    int64_t dur = (endTick <= rec.startTick)
-        ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
-        : std::max<int64_t>(minTicks, endTick - rec.startTick);
+    // A staccato pickup note released while still in count-in uses minTicks instead of wrapping.
+    int64_t dur = 0;
+    if (stillInCountIn && endTick <= rec.startTick)
+        dur = minTicks;
+    else if (endTick <= rec.startTick)
+        dur = std::max<int64_t>(minTicks, patLenTicks - rec.startTick);
+    else
+        dur = std::max<int64_t>(minTicks, endTick - rec.startTick);
     dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
 
     undoStack_.pushUndo(captureSnapshot());
@@ -4553,6 +4823,8 @@ void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
     const int64_t minTicks = (pianoRollSnap_ == GridSnap::None)
         ? kNoneSnapMicroStepTicks
         : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
+    const bool stillInCountIn =
+        engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) > 0;
 
     bool anyAdded = false;
     ProjectSnapshot preSnap = captureSnapshot();
@@ -4563,9 +4835,13 @@ void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
         if (channel < 0 || channel >= static_cast<int>(channels_.size()))
             continue;
 
-        int64_t dur = (endTick <= rec.startTick)
-            ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
-            : std::max<int64_t>(minTicks, endTick - rec.startTick);
+        int64_t dur = 0;
+        if (stillInCountIn && endTick <= rec.startTick)
+            dur = minTicks;
+        else if (endTick <= rec.startTick)
+            dur = std::max<int64_t>(minTicks, patLenTicks - rec.startTick);
+        else
+            dur = std::max<int64_t>(minTicks, endTick - rec.startTick);
         dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
 
         channels_[static_cast<std::size_t>(channel)].pianoRoll.addNote(

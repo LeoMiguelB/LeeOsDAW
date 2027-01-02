@@ -58,9 +58,9 @@ For each selected ticket number, read the full issue first:
 gh issue view <number> --json number,title,body,labels,comments,url
 ```
 
-Before launching children, check the repository's current branch vs `main` and
-confirm a single consistent **target base branch** for all selected tickets. If
-the intended base branch is ambiguous, ask the user before spawning worktrees.
+Always branch every ticket worktree from `origin/main` and target `main`
+directly for every PR. Never stack PRs onto long-lived integration or feature
+branches unless the user explicitly requests a different base branch.
 
 Then launch **one subagent per ticket**, in parallel when the harness supports
 it (async/background delegation). Follow the harness's orchestration rules and
@@ -144,8 +144,8 @@ Each subagent prompt must include:
   user and wait for approval before launching Stage 2.
 - **Before merging any PR**, the parent orchestrator MUST independently verify
   the `preflight-audit` **Pre-PR / Pre-Merge Audit**: every issue acceptance
-  criterion (verbatim), all five doc targets, consistent base branch across
-  sibling PRs, and green CI. Never merge a PR with an unapproved gate or
+  criterion (verbatim), all five doc targets, PR targets `main` directly
+  (unless explicitly overridden by user), and green CI. Never merge a PR with an unapproved gate or
   missing doc target.
 - When diagnosing a CI failure, follow `preflight-audit` Part 3 (trace the
   failing production code path to its root cause before reporting).

@@ -2,6 +2,7 @@
 
 #include "engine/AudioEngine.h"
 #include "engine/DeviceController.h"
+#include "model/ExitConfirmModel.h"
 #include "model/HelpModel.h"
 #include "model/ModalInputRouter.h"
 #include "model/PaneLayout.h"
@@ -19,6 +20,7 @@
 #include "ui/PianoRollPane.h"
 #include "ui/PlaylistPane.h"
 #include "ui/PluginEditorWindow.h"
+#include "ui/ExitConfirmOverlay.h"
 #include "ui/HelpOverlay.h"
 #include "ui/SamplePickerOverlay.h"
 #include "ui/StatuslineBar.h"
@@ -80,6 +82,8 @@ public:
     void pollPluginHealth();
     void notifyHostWindowMovedOrResized();
     void setOnQuitCallback(std::function<void()> cb);
+    void setOnTitleStateChangedCallback(std::function<void(bool isDirty, const std::string& projectPath)> cb);
+    void requestQuit();
 
     const ModalInputRouter& router() const noexcept { return router_; }
     const ProjectState& state() const noexcept { return state_; }
@@ -95,6 +99,9 @@ public:
     const HelpModel& helpModel() const noexcept { return helpModel_; }
     const HelpOverlay& helpOverlay() const noexcept { return helpOverlay_; }
     HelpOverlay& helpOverlay() noexcept { return helpOverlay_; }
+    const ExitConfirmModel& exitConfirmModel() const noexcept { return exitConfirmModel_; }
+    const ExitConfirmOverlay& exitConfirmOverlay() const noexcept { return exitConfirmOverlay_; }
+    ExitConfirmOverlay& exitConfirmOverlay() noexcept { return exitConfirmOverlay_; }
     const PaneLayout& paneLayout() const noexcept { return paneLayout_; }
     PlaylistPane& playlistPane() noexcept { return playlistPane_; }
     PianoRollPane& pianoRollPane() noexcept { return pianoRollPane_; }
@@ -120,6 +127,9 @@ private:
     void openHelpModal(int pageIndex = 0);
     void closeHelpModal();
     void syncHelpOverlayLayout();
+    void openExitConfirmModal();
+    void closeExitConfirmModal();
+    void handleExitConfirmAction(ExitConfirmAction action);
     void handlePathsManagerResult(const PathsManagerKeyResult& res);
     void closeSamplePickerModal(bool stopAudition);
     void handleSamplePickerResult(const SamplePickerKeyResult& res);
@@ -155,6 +165,9 @@ private:
     HeldKeyTracker heldKeys_;
     std::vector<PendingAudition> pendingAuditions_;
     std::function<void()> onQuitRequested_;
+    std::function<void(bool isDirty, const std::string& projectPath)> onTitleStateChanged_;
+    bool lastNotifiedDirty_ = false;
+    std::string lastNotifiedPath_;
 
     TransportBar transportBar_;
     BrowserPane browserPane_;
@@ -170,6 +183,8 @@ private:
     ExportProgressOverlay exportProgressOverlay_;
     HelpModel helpModel_;
     HelpOverlay helpOverlay_;
+    ExitConfirmModel exitConfirmModel_;
+    ExitConfirmOverlay exitConfirmOverlay_;
     bool returnToPathsManagerOnClose_ = false;
     ClipboardReader clipboardReader_;
     std::unique_ptr<IFileDialogBackend> fileDialogBackend_;

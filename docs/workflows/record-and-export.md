@@ -52,10 +52,13 @@ Capture live hardware audio without glitching playback, and bounce deterministic
    :countin 1
    ```
 2. Arm live MIDI recording with `Ctrl-r` or `:midirec`, then start playback.
-   Notes played during the count-in remain audible for monitoring but are not
+   Notes played early in the count-in remain audible for monitoring and are not
    written into the take.
-3. Play the first take note at the transport downbeat. MIDI recording begins
-   there, so the first note is placed at its intended musical onset.
+3. Play the first take note or chord on the transport downbeat. Notes played
+   within the final pre-downbeat pickup window (1 sixteenth note / 240 ticks
+   before count-in ends, 125 ms at 120 BPM) or during the boundary block are
+   captured and snapped cleanly to the transport start tick (tick `0` from
+   bar 1).
 
 ---
 

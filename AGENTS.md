@@ -36,6 +36,12 @@ No PII in ticket bodies: never include user home-directory paths, usernames,
 hostnames, device names, or absolute local log paths. Use repo-relative
 paths; attach logs (or excerpt them in a comment) when local context matters.
 
+## Branching & PRs
+
+- Always branch from `origin/main` and open every PR directly against `main`.
+- Never stack PRs onto long-lived integration or feature branches unless the user explicitly requests a stacked branch.
+- Never merge a PR while required CI checks (`Linux (default)`, `Linux (asan-ubsan)`) are pending, failing, or behind `main`.
+
 ## Constraints
 
 - Do not build locally or run tests locally unless explicitly required

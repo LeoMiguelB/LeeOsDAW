@@ -11,6 +11,7 @@ context: |
   - Ticket intake: when an agent picks up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply) — with a hard stop between propose and apply for user approval on any `spike`, `poc`, `feat`, `ui`, or ticket with open questions or explicit approval gates (such as wireframes). Only small, unambiguous `fix` tickets with zero open questions may auto-proceed to apply.
   - Reference `.agents/references/golden-patterns.md` when choosing implementation patterns and test seams.
   - Do not build locally or run tests locally unless the task explicitly requires it (in so many words; a general "verify your work" criterion does not count). Write the tests; CI runs them.
+  - Branching & PRs: always branch from `origin/main` and target `main` directly for every PR. Never stack PRs onto long-lived integration or feature branches unless the user explicitly requests it.
 
 rules:
   design:

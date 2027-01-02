@@ -1,7 +1,7 @@
 ---
 title: Navigate & Manage Workspace
 description: Master the 7 modes, pause vs stop transport, jump to start/end, exit or resize panes, use the Fuzzy Palette and Browser, undo/redo, save/load, and play live with QWERTY/MIDI.
-keywords: [navigate, picker, gf, roots, clipboard, paste, ctrl-v, mode, esc, cancel, stuck note, pause, stop, play, rewind, space, ctrl+space, jump, beginning, start, end, 0, ^, $, count, exit pane, close pane, hide pane, switch pane, focus, resize pane, split, ctrl-w, palette, fuzzy, search, browser, rename, undo, redo, save, open, project, leeos, quit, qwerty, midi, play mode, fill, preset, hihat]
+keywords: [navigate, picker, gf, roots, clipboard, paste, ctrl-v, mode, esc, cancel, stuck note, pause, stop, play, rewind, space, ctrl+space, jump, beginning, start, end, 0, ^, $, count, exit pane, close pane, hide pane, switch pane, focus, resize pane, split, ctrl-w, palette, fuzzy, search, browser, rename, undo, redo, save, autosave, recover, backup, open, project, leeos, quit, qwerty, midi, play mode, fill, preset, hihat]
 ---
 
 # Navigate & Manage Workspace
@@ -31,7 +31,7 @@ Essential everyday controls for moving around LeeOsDAW, controlling playback, ma
 | Undo / Redo (128 steps) | `u` / `Ctrl-r` |
 | Browse CommandBar history | `Up` / `Down` inside `COMMAND` (`:`) mode (64 entries, preserves draft) |
 | Save / Open `.leeos` project | `:w [path]` (`:w` untitled or `:w!` opens OS Save dialog) / `:e [path]` (`:e` or `:e!` opens OS Open dialog) |
-| Quit | `:q` / `:quit` |
+| Quit (guards unsaved `*` changes) | `:q` / `:quit` (modal: `s` Save & Quit, `d` Discard & Quit, `c`/`Esc` Cancel), `:q!` (force quit), `:wq` (save & quit) |
 
 Help pages render their embedded Markdown as native documentation: headings, nested lists, bold keyboard names, and shortcut tables use distinct styling, while long text wraps to the modal width. Scroll motions traverse rendered rows so wrapped paragraphs and list items remain reachable.
 
@@ -83,6 +83,7 @@ Help pages render their embedded Markdown as native documentation: headings, nes
 - **`u` / `Ctrl-r`** undoes/redoes up to 128 musical or mixing edits without glitching playback.
 - **`:w song.leeos`** saves the full session (patterns, notes, Playlist clips, STFT Stretch, mixer routing, sends/sidechain, plugin states) to `.leeos` JSON v2. Quick-save anytime with `:w`; on an untitled project (or with `:w!`), LeeOsDAW opens the native OS Save dialog.
 - **`:e song.leeos`** loads v2 (and automatically migrates legacy v1 projects); running `:e` (with no path) or `:e!` opens the native OS Open dialog.
+- **Periodic phantom auto-save (`:autosave`):** Enabled by default every `60s` with a rolling cap of `10` snapshots stored in `<configDir>/autosaves/` (settings persisted in `<configDir>/autosave.json`). Auto-save never overwrites your active `.leeos` file, covers untitled projects, skips writes when nothing changed, and defers during active recording or export. Use `:autosave off` / `:autosave on` / `:autosave interval <sec>` (5–3600) to configure, and `:autosave list` / `:autosave recover [index]` (or `:e <path>`) to restore with no startup popup. Recovering clears the active project path so `:w` prompts Save As.
 - **Command history:** Press **`Up` / `Down`** inside the `:` Command Bar to recall up to 64 prior commands while preserving your current draft.
 
 ## Related

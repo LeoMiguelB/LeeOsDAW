@@ -32,7 +32,8 @@ enum class InputMode : uint8_t
     FuzzyPalette,
     SamplePicker,
     PathsManager,
-    Help
+    Help,
+    ExitConfirm
 };
 
 enum class GrabKind : uint8_t
@@ -65,6 +66,7 @@ inline const char* inputModeName(InputMode mode) noexcept
     case InputMode::SamplePicker: return "PICKER";
     case InputMode::PathsManager: return "PATHS";
     case InputMode::Help:         return "HELP";
+    case InputMode::ExitConfirm:  return "EXIT CONFIRM";
     }
     return "NORMAL";
 }
@@ -346,6 +348,11 @@ struct AllNotesOff
 };
 
 struct Quit
+{
+    bool force = false;
+};
+
+struct WriteAndQuit
 {
 };
 
@@ -1014,6 +1021,29 @@ struct SetMetronomeCountIn
     int bars = 0; // 0 disables count-in
 };
 
+struct SetAutoSaveEnabled
+{
+    bool enabled = true;
+};
+
+struct SetAutoSaveInterval
+{
+    int seconds = 60;
+};
+
+struct ShowAutoSaveStatus
+{
+};
+
+struct ListAutoSaves
+{
+};
+
+struct RecoverAutoSave
+{
+    int index = 1; // 1-based newest-first snapshot index
+};
+
 } // namespace cmd
 
 using ProjectCommand = std::variant<
@@ -1145,6 +1175,13 @@ using ProjectCommand = std::variant<
     cmd::ToggleMidiRecording,
     cmd::ToggleMetronome,
     cmd::SetMetronomeEnabled,
-    cmd::SetMetronomeCountIn>;
+    cmd::SetMetronomeCountIn,
+    cmd::WriteAndQuit,
+    cmd::SetAutoSaveEnabled,
+    cmd::SetAutoSaveInterval,
+    cmd::ShowAutoSaveStatus,
+    cmd::ListAutoSaves,
+    cmd::RecoverAutoSave>;
+
 
 } // namespace leeos

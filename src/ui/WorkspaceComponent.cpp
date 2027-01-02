@@ -170,6 +170,11 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
               helpModel_.scrollBy(deltaLines, visibleLines);
               refreshViews();
           }})
+    , exitConfirmOverlay_(ExitConfirmOverlay::Callbacks{
+          [this](ExitConfirmAction action) {
+              handleExitConfirmAction(action);
+              refreshViews();
+          }})
     , clipboardReader_([]() { return juce::SystemClipboard::getTextFromClipboard().toStdString(); })
     , fileDialogBackend_(std::make_unique<JuceFileDialogBackend>())
 {
@@ -187,6 +192,7 @@ WorkspaceComponent::WorkspaceComponent(AudioEngine& engine,
     addChildComponent(pathsManagerOverlay_);
     addChildComponent(exportProgressOverlay_);
     addChildComponent(helpOverlay_);
+    addChildComponent(exitConfirmOverlay_);
     mouseFocusListener_ = std::make_unique<WorkspaceMouseFocusListener>(*this);
     addMouseListener(mouseFocusListener_.get(), true);
 
@@ -297,6 +303,8 @@ void WorkspaceComponent::resized()
     exportProgressOverlay_.toFront(false);
     helpOverlay_.setBounds(getLocalBounds());
     helpOverlay_.toFront(false);
+    exitConfirmOverlay_.setBounds(getLocalBounds());
+    exitConfirmOverlay_.toFront(false);
     if (router_.mode() == InputMode::Help)
         syncHelpOverlayLayout();
 
@@ -502,6 +510,13 @@ void WorkspaceComponent::handlePasteText(std::string_view rawText)
 
 void WorkspaceComponent::handleKeyInput(const KeyInput& key)
 {
+    if (router_.mode() == InputMode::ExitConfirm)
+    {
+        handleExitConfirmAction(exitConfirmModel_.handleKey(key));
+        refreshViews();
+        return;
+    }
+
     // F1 toggles the in-DAW help overlay from any mode.
     if (key.isFunction1)
     {
@@ -803,8 +818,13 @@ void WorkspaceComponent::dispatchCommand(const ProjectCommand& cmd)
     if (state_.pianoRollVisible() != prevPr || state_.browserVisible() != prevBr || state_.playlistVisible() != prevPl)
         resized();
 
-    if (std::holds_alternative<cmd::Quit>(cmd))
+    if (state_.exitConfirmationRequested())
     {
+        openExitConfirmModal();
+    }
+    else if (state_.quitRequested())
+    {
+        state_.clearQuitRequest();
         if (onQuitRequested_)
             onQuitRequested_();
         else if (auto* app = juce::JUCEApplication::getInstance())
@@ -1295,6 +1315,55 @@ void WorkspaceComponent::closeHelpModal()
     grabKeyboardFocus();
 }
 
+void WorkspaceComponent::openExitConfirmModal()
+{
+    state_.clearExitConfirmationRequest();
+    const bool wasPlayQwerty = (router_.mode() == InputMode::PlayQwerty);
+    const std::string projPath = state_.currentProjectPath();
+    const std::string label = projPath.empty()
+        ? "Untitled"
+        : std::filesystem::path(projPath).filename().string();
+    exitConfirmModel_.open(label);
+    router_.openExitConfirm();
+    if (wasPlayQwerty)
+    {
+        heldKeys_.clear();
+        state_.applyCommand(cmd::AllNotesOff{});
+    }
+    exitConfirmOverlay_.setViewData(exitConfirmModel_);
+    exitConfirmOverlay_.setVisible(true);
+    exitConfirmOverlay_.toFront(false);
+    grabKeyboardFocus();
+}
+
+void WorkspaceComponent::closeExitConfirmModal()
+{
+    exitConfirmModel_.close();
+    router_.closeExitConfirm();
+    exitConfirmOverlay_.setVisible(false);
+    grabKeyboardFocus();
+}
+
+void WorkspaceComponent::handleExitConfirmAction(ExitConfirmAction action)
+{
+    switch (action)
+    {
+    case ExitConfirmAction::None:
+        break;
+    case ExitConfirmAction::Cancel:
+        closeExitConfirmModal();
+        break;
+    case ExitConfirmAction::DiscardAndQuit:
+        closeExitConfirmModal();
+        dispatchCommand(cmd::Quit{true});
+        break;
+    case ExitConfirmAction::SaveAndQuit:
+        closeExitConfirmModal();
+        dispatchCommand(cmd::WriteAndQuit{});
+        break;
+    }
+}
+
 void WorkspaceComponent::handlePathsManagerResult(const PathsManagerKeyResult& res)
 {
     if (!res.statusMessage.empty())
@@ -1460,6 +1529,10 @@ void WorkspaceComponent::launchOsSaveProjectDialog()
             if (!p.has_extension())
                 p.replace_extension(".leeos");
             safeThis->dispatchCommand(cmd::SaveProject{p.string(), false});
+        }
+        else
+        {
+            safeThis->state_.cancelPendingQuitAfterSave();
         }
         if (safeThis->isShowing())
             safeThis->grabKeyboardFocus();
@@ -1712,6 +1785,26 @@ void WorkspaceComponent::refreshViews()
     {
         helpOverlay_.setVisible(false);
     }
+
+    if (router_.mode() == InputMode::ExitConfirm)
+    {
+        exitConfirmOverlay_.setViewData(exitConfirmModel_);
+        exitConfirmOverlay_.setVisible(true);
+        exitConfirmOverlay_.toFront(false);
+    }
+    else
+    {
+        exitConfirmOverlay_.setVisible(false);
+    }
+
+    const bool dirty = state_.isDirty();
+    const std::string& projectPath = state_.currentProjectPath();
+    if (onTitleStateChanged_ && (dirty != lastNotifiedDirty_ || projectPath != lastNotifiedPath_))
+    {
+        lastNotifiedDirty_ = dirty;
+        lastNotifiedPath_ = projectPath;
+        onTitleStateChanged_(dirty, projectPath);
+    }
 }
 
 void WorkspaceComponent::syncHelpOverlayLayout()
@@ -1724,6 +1817,21 @@ void WorkspaceComponent::syncHelpOverlayLayout()
 void WorkspaceComponent::setOnQuitCallback(std::function<void()> cb)
 {
     onQuitRequested_ = std::move(cb);
+}
+
+void WorkspaceComponent::setOnTitleStateChangedCallback(std::function<void(bool isDirty, const std::string& projectPath)> cb)
+{
+    onTitleStateChanged_ = std::move(cb);
+    lastNotifiedDirty_ = state_.isDirty();
+    lastNotifiedPath_ = state_.currentProjectPath();
+    if (onTitleStateChanged_)
+        onTitleStateChanged_(lastNotifiedDirty_, lastNotifiedPath_);
+}
+
+void WorkspaceComponent::requestQuit()
+{
+    dispatchCommand(cmd::Quit{false});
+    refreshViews();
 }
 
 void WorkspaceComponent::pollPluginHealth()
@@ -1794,6 +1902,7 @@ void WorkspaceComponent::timerCallback()
         samplePickerModel_.setRootsAndIndex(state_.libraryRoots(), state_.sampleLibraryIndex().snapshot());
     state_.pollPluginHealth();
     state_.pollExport();
+    state_.pollAutoSave();
     tickAuditions();
     Logger::instance().drainRtEvents();
     refreshViews();

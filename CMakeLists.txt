@@ -177,12 +177,14 @@ add_library(leeos_engine STATIC
     src/model/FuzzyPalette.cpp
     src/model/UndoStack.cpp
     src/model/ProjectSerializer.cpp
+    src/model/AutoSaveController.cpp
     src/model/PaneLayout.cpp
     src/model/SampleLibraryIndex.cpp
     src/model/SamplePickerModel.cpp
     src/model/PathsManagerModel.cpp
     src/model/BrowserModel.cpp
     src/model/HelpModel.cpp
+    src/model/ExitConfirmModel.cpp
     ${LEEOS_HELP_PAGES_CPP_PATH}
 )
 
@@ -331,6 +333,7 @@ add_library(leeos_ui STATIC
     src/ui/PluginEditorWindow.cpp
     src/ui/HelpOverlay.cpp
     src/ui/ExpressionHudOverlay.cpp
+    src/ui/ExitConfirmOverlay.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
 )
@@ -428,6 +431,8 @@ if(LEEOS_BUILD_TESTS)
         tests/test_help_model.cpp
         tests/test_expression_controller.cpp
         tests/test_usability_invariants.cpp
+        tests/test_autosave.cpp
+        tests/test_exit_confirmation.cpp
     )
 
     target_link_libraries(leeos_tests

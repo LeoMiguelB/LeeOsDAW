@@ -351,6 +351,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
             telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
             telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
             telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
+            telemetry_.countInRemainingTicks.store(clock_.countInRemainingTicks(), std::memory_order_relaxed);
             break;
         }
         case AudioCommandType::SetBpm:
@@ -450,6 +451,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
         telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
         telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
         telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
+        telemetry_.countInRemainingTicks.store(clock_.countInRemainingTicks(), std::memory_order_relaxed);
         const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
             ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
             : -1.0f;
@@ -862,6 +864,7 @@ void AudioEngine::processBlock(float* outL, float* outR, int numSamples) noexcep
     telemetry_.currentBeat.store(clock_.currentBeat(), std::memory_order_relaxed);
     telemetry_.isPlaying.store(clock_.isPlaying(), std::memory_order_relaxed);
     telemetry_.countInBarsRemaining.store(clock_.countInBarsRemaining(), std::memory_order_relaxed);
+    telemetry_.countInRemainingTicks.store(clock_.countInRemainingTicks(), std::memory_order_relaxed);
     const float audProg = (auditionSample_ != nullptr && auditionSample_->numFrames > 0)
         ? std::clamp(static_cast<float>(auditionReadPos_ / static_cast<double>(auditionSample_->numFrames)), 0.0f, 1.0f)
         : -1.0f;

@@ -217,6 +217,23 @@ public:
             mode_ = (helpReturnMode_ == InputMode::Help) ? InputMode::Normal : helpReturnMode_;
     }
 
+    void openExitConfirm() noexcept
+    {
+        mode_ = InputMode::ExitConfirm;
+        clearPendingCount();
+        ctrlWPending_ = false;
+        gPrefixPending_ = false;
+        zPrefixPending_ = false;
+        bracketPrefix_ = 0;
+        visual_.active = false;
+    }
+
+    void closeExitConfirm() noexcept
+    {
+        if (mode_ == InputMode::ExitConfirm)
+            mode_ = InputMode::Normal;
+    }
+
     InputMode helpReturnMode() const noexcept { return helpReturnMode_; }
 
     const QwertyPianoConfig& qwertyConfig() const noexcept { return qwertyConfig_; }
