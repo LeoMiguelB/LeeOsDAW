@@ -457,10 +457,10 @@ TEST_CASE("Returning to the main window restores PLAY-mode plugin input", "[ui][
 
     // PLAY-mode notes still reach a plugin before any editor window has been opened.
     REQUIRE(workspace.keyPressed(juce::KeyPress('t', juce::ModifierKeys::ctrlModifier, 0)));
-    const int midiNote = workspace.router().qwertyConfig().mapKeyToMidiNote('q');
+    const int midiNote = workspace.router().qwertyConfig().mapKeyToMidiNote('a');
     REQUIRE(midiNote >= 0);
-    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
-    REQUIRE(workspace.keyPressed(juce::KeyPress('q'))); // Suppressed OS key auto-repeat.
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a'))); // Suppressed OS key auto-repeat.
     std::array<float, 128> outL{};
     std::array<float, 128> outR{};
     engine.processBlock(outL.data(), outR.data(), static_cast<int>(outL.size()));
@@ -475,8 +475,8 @@ TEST_CASE("Returning to the main window restores PLAY-mode plugin input", "[ui][
     // A rack interaction returns keyboard ownership without closing the editor or leaving PLAY mode.
     workspace.channelRackPane().simulateStepClick(0, 0);
     REQUIRE(workspace.router().mode() == leeos::InputMode::PlayQwerty);
-    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
-    REQUIRE(workspace.keyPressed(juce::KeyPress('q')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a')));
+    REQUIRE(workspace.keyPressed(juce::KeyPress('a')));
     engine.processBlock(outL.data(), outR.data(), static_cast<int>(outL.size()));
     REQUIRE(synth->noteOnCount == 2);
 

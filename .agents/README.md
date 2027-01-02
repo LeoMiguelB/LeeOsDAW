@@ -27,6 +27,7 @@ This ensures:
 
 - **Model selection:** Use the highest-capability, highest-thinking model for any planning, brainstorming, exploration, design, or grilling task. For clear-cut implementation work that follows an already-settled spec, use the cheapest, lowest-thinking model that can do it reliably.
 - **Ticket intake:** When picking up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply). This is the reference workflow, not an exhaustive script; add or skip steps only with a stated reason. The same rule lives in `openspec/config.yaml` `context`, so every OpenSpec artifact inherits it.
+- **Branching & PRs:** Always branch from `origin/main` and target `main` directly for every PR. Never stack PRs onto long-lived integration or feature branches unless the user explicitly requests it. Never merge while required CI checks are pending, failing, or behind `main`.
 
 ## Workflow
 
