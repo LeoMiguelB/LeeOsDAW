@@ -695,7 +695,7 @@ std::unique_ptr<CompiledPlaylistPlan> compilePlaylistPlan(
             const auto& pat = patterns[static_cast<std::size_t>(clip.patternIndex)];
             if (pat.tombstone)
                 continue;
-            const int patSteps = std::clamp(pat.lengthSteps, 1, kMaxSteps);
+            const int patSteps = std::max(1, pat.lengthSteps);
             const int64_t patLenTicks = static_cast<int64_t>(patSteps) * static_cast<int64_t>(kTicksPerSixteenth);
             const int64_t clipEnd = clip.startTick + clip.durationTicks;
 

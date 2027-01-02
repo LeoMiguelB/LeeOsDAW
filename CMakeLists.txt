@@ -326,9 +326,11 @@ add_library(leeos_ui STATIC
     src/ui/FuzzyPaletteOverlay.cpp
     src/ui/IFileDialogBackend.cpp
     src/ui/SamplePickerOverlay.cpp
+    src/ui/ExportProgressOverlay.cpp
     src/ui/PathsManagerOverlay.cpp
     src/ui/PluginEditorWindow.cpp
     src/ui/HelpOverlay.cpp
+    src/ui/ExpressionHudOverlay.cpp
     src/ui/StatuslineBar.cpp
     src/ui/WorkspaceComponent.cpp
 )
@@ -424,6 +426,7 @@ if(LEEOS_BUILD_TESTS)
         tests/test_sample_picker.cpp
         tests/test_paths_manager.cpp
         tests/test_help_model.cpp
+        tests/test_expression_controller.cpp
     )
 
     target_link_libraries(leeos_tests

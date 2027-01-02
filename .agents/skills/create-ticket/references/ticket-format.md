@@ -36,7 +36,12 @@ workflow gap that motivates the work. Link evidence — commits, files, logs.>
 
 - [ ] <Testable condition, e.g. "engine test renders blocks with metronome
       on and asserts non-zero samples at beat offsets, silence when off">
-- [ ] <Docs updated (BOTH docs/wiki/ and task-based docs) if user-facing>
+- [ ] <Docs updated (if user-facing):>
+  - [ ] `docs/wiki/` updated
+  - [ ] `docs/index.md` updated
+  - [ ] `docs/keywords.md` updated
+  - [ ] `docs/workflows/` updated
+  - [ ] `README.md` links updated
 
 ## Implementation notes
 

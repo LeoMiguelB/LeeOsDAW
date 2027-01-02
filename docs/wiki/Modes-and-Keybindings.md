@@ -191,39 +191,26 @@ Press `v` from `NORMAL` mode to drop an anchor at the current cursor position.
 
 ---
 
-## `PLAY` Mode (FL Studio–Style 2-Row QWERTY Piano & Live MIDI Recording)
+## `PLAY` Mode (Plugin-Aligned QWERTY Piano & Live MIDI Recording)
 
-Press **`Ctrl-t`** (from any non-text-input mode) or **`P`** (`Shift+p`) in `NORMAL` mode — or run `:qwerty` / pick `"Toggle QWERTY Piano Mode (Ctrl+T)"` in `/` — to turn your computer keyboard into a full FL Studio–style 2-row polyphonic MIDI controller for the focused channel. If a plugin editor has keyboard focus, click a pane in the main DAW window first; the editor stays open and PLAY-mode note keys reach the selected channel. OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker` + exact key-down note tracking) so sustained synth and 808 notes never hang. Pressed keys highlight in real time on the **Piano Roll** left keyboard strip, and the statusline shows `PLAY [Oct C4-E6 | Vel 100 | Chromatic | REC]`.
+Press **`Ctrl-t`** (from any non-text-input mode) or **`P`** (`Shift+p`) in `NORMAL` mode — or run `:qwerty` / pick `"Toggle QWERTY Piano Mode (Ctrl+T)"` in `/` — to turn your computer keyboard into a polyphonic MIDI controller aligned with the plugin typing-keyboard layout (Chopper, Drummer) for the focused channel. If a plugin editor has keyboard focus, click a pane in the main DAW window first; the editor stays open and PLAY-mode note keys reach the selected channel. OS key auto-repeat is deduplicated and physical key releases dispatch immediate `NoteOff` events (via `HeldKeyTracker` + exact key-down note tracking) so sustained synth and 808 notes never hang. Pressed keys highlight in real time on the **Piano Roll** left keyboard strip, and the statusline shows `PLAY [Oct C4-E5 | Vel 100 | Chromatic | REC]`.
 
 | Key (`PLAY` Mode) | Action |
 | :--- | :--- |
 | `Ctrl-t` / `Esc` | Exit `PLAY` mode, send **All Notes Off**, and finalize any in-progress recorded MIDI notes |
 | `Space` / `Ctrl+Space` | Play/Stop (or Pause in place) while jamming or recording |
 | `Ctrl-r` | Toggle **Live MIDI Recording** (`:midirec`) into the active channel's `PianoRollClip` (quantized to Piano Roll snap when snap != `none`; undoable) |
-| `[` / `Left` and `]` / `Right` | Shift base octave down / up (`0..8`, default `4 = C4`; cleanly releases held notes first) |
+| `z` / `[` / `Left` and `x` / `]` / `Right` | Shift base octave down / up (`0..8`, default `4 = C4`; cleanly releases held notes first; `z`/`x` apply in `Chromatic` mode) |
 | `Down` / `-` and `Up` / `=` | Step live velocity `-10` / `+10` (clamped `10..127`, default `100`) |
 | `Tab` / `Shift+Tab` | Cycle **Scale Lock** preset (`Chromatic`, `Major`, `Minor`, `Harmonic Minor`, `Pentatonic Major`, `Pentatonic Minor`, `Blues`, `Dorian`, `Mixolydian`) / cycle **Root Note** (`C..B`) |
 
-### Upper Row (Chromatic Default, Oct 4): `C5` (72) to `E6` (88)
+### Chromatic Default (Oct 4): `C4` (60) to `E5` (76)
 
 ```mermaid
 flowchart LR
-    subgraph UpperOctave["Upper Row — C5 (MIDI 72) to E6 (MIDI 88)"]
+    subgraph PianoRow["Chromatic Piano Row — C4 (MIDI 60) to E5 (MIDI 76)"]
         direction LR
-        q["q<br/>C5"]:::white --> k2["2<br/>C#5"]:::black --> w["w<br/>D5"]:::white --> k3["3<br/>D#5"]:::black --> e["e<br/>E5"]:::white --> r["r<br/>F5"]:::white --> k5["5<br/>F#5"]:::black --> t["t<br/>G5"]:::white --> k6["6<br/>G#5"]:::black --> y["y<br/>A5"]:::white --> k7["7<br/>A#5"]:::black --> u["u<br/>B5"]:::white --> i["i<br/>C6"]:::white --> k9["9<br/>C#6"]:::black --> o["o<br/>D6"]:::white --> k0["0<br/>D#6"]:::black --> p["p<br/>E6"]:::white
-    end
-
-    classDef white fill:#f6f8fa,stroke:#57606a,color:#24292f;
-    classDef black fill:#24292f,stroke:#111111,color:#ffffff;
-```
-
-### Lower Row (Chromatic Default, Oct 4): `C4` (60) to `E5` (76)
-
-```mermaid
-flowchart LR
-    subgraph LowerOctave["Lower Row — C4 (MIDI 60) to E5 (MIDI 76)"]
-        direction LR
-        z["z<br/>C4"]:::white --> s["s<br/>C#4"]:::black --> x["x<br/>D4"]:::white --> d["d<br/>D#4"]:::black --> c["c<br/>E4"]:::white --> v["v<br/>F4"]:::white --> g["g<br/>F#4"]:::black --> b["b<br/>G4"]:::white --> h["h<br/>G#4"]:::black --> n["n<br/>A4"]:::white --> j["j<br/>A#4"]:::black --> m["m<br/>B4"]:::white --> comma[",<br/>C5"]:::white --> l["l<br/>C#5"]:::black --> dot[".<br/>D5"]:::white --> semi[";<br/>D#5"]:::black --> slash["/<br/>E5"]:::white
+        a["a<br/>C4"]:::white --> w["w<br/>C#4"]:::black --> s["s<br/>D4"]:::white --> e["e<br/>D#4"]:::black --> d["d<br/>E4"]:::white --> f["f<br/>F4"]:::white --> t["t<br/>F#4"]:::black --> g["g<br/>G4"]:::white --> y["y<br/>G#4"]:::black --> h["h<br/>A4"]:::white --> u["u<br/>A#4"]:::black --> j["j<br/>B4"]:::white --> k["k<br/>C5"]:::white --> o["o<br/>C#5"]:::black --> l["l<br/>D5"]:::white --> p["p<br/>D#5"]:::black --> semi[";<br/>E5"]:::white
     end
 
     classDef white fill:#f6f8fa,stroke:#57606a,color:#24292f;
@@ -355,3 +342,20 @@ flowchart LR
   - `r`: Grab-Resize right edge (`T` flips Trim ↔ Stretch live on Audio clips)
   - `M`: Grab-Move clip across tracks & timeline
   - Any Vim motion (`h`/`l`, `H`/`L`, `w`/`b`/`e`, `W`/`B`, `0`/`^`/`$`, plus `j`/`k`/`gg`/`G` in Move) + `gs` updates the clip live with a statusline readout (`[GRAB STRETCH 1.25x · 2.0b]`, `[GRAB MOVE Trk N · Bar B]`). `Enter` commits as 1 atomic undo step; `Esc` cleanly rolls back clip & cursor without polluting undo/redo history.
+
+
+### 2D Pointer Expression Controller (`PLAY` mode)
+
+Inside `PLAY` mode, LeeOsDAW supports an optional 2D pointer expression controller driven by relative mouse/trackpad movement. Because `PLAY` mode is an explicit modal performance state, `Esc` always guarantees immediate release of pointer capture and restores normal OS cursor control (alongside All Notes Off).
+
+- **`Ctrl+E`**: Toggle 2D Expression Capture on/off (only inside `PLAY` mode).
+- **`Ctrl+L`**: Toggle release mode between `SPRING` (returns to neutral center on release) and `LATCH` (holds last position).
+- **`Esc`**: Immediately releases pointer capture and exits `PLAY` mode.
+
+The normalized 2D space `(X, Y)` spans `[-1, +1]` centered at `(0, 0)`:
+
+- **Vertical (`Y`, near `X = 0`)**: Volume / Expression (`0 dB` unity at center, boost up to `+6 dB` upward, smooth attenuation downward with mute only at the extreme bottom).
+- **Horizontal (`X`, near `Y = 0`)**: Axis B (selectable secondary target, audible while `Y` stays near center).
+- **Diagonal (`|X|` and `|Y|` outside the cardinal deadzone)**: Axis C (emergent third parameter that stays at `0` on pure cardinal sweeps and blooms smoothly in diagonal zones).
+
+> **Known OS Limitation — Palm Rejection:** Laptop operating systems commonly enable "Disable touchpad while typing", suppressing trackpad movement for ~200–500 ms after letter keypresses. Expression sweeps are therefore best performed after triggering/sustaining playback or with an external mouse (which is unaffected).

@@ -394,6 +394,7 @@ std::vector<ProjectCommand> ModalInputRouter::handleKey(const KeyInput& key, con
         if (mode_ == InputMode::PlayQwerty)
         {
             activeQwertyNotes_.clear();
+            expression_.forceRelease();
             cmds.push_back(cmd::AllNotesOff{});
         }
         else if (mode_ == InputMode::SamplePicker)
@@ -648,6 +649,23 @@ std::vector<ProjectCommand> ModalInputRouter::handleNormal(const KeyInput& key, 
     if (key.ctrl && (key.ch == 'w' || key.ch == 'W'))
     {
         ctrlWPending_ = true;
+        return cmds;
+    }
+
+    // Toggle 2D pointer expression capture inside PLAY mode: Ctrl+E
+    if (key.ctrl && (key.ch == 'e' || key.ch == 'E'))
+    {
+        const bool active = expression_.toggleCaptured();
+        lastStatusMessage_ = active ? "Expression Capture: ON (Esc to release)" : "Expression Capture: OFF";
+        return cmds;
+    }
+
+    // Toggle SPRING / LATCH release mode inside PLAY mode: Ctrl+L
+    if (key.ctrl && (key.ch == 'l' || key.ch == 'L'))
+    {
+        expression_.toggleReleaseMode();
+        lastStatusMessage_ = std::string("Expression Release: ")
+            + expressionReleaseModeName(expression_.releaseMode());
         return cmds;
     }
 
@@ -2217,6 +2235,7 @@ void ModalInputRouter::togglePlayQwerty(std::vector<ProjectCommand>& outCmds)
     if (mode_ == InputMode::PlayQwerty)
     {
         activeQwertyNotes_.clear();
+        expression_.forceRelease();
         mode_ = InputMode::Normal;
         outCmds.push_back(cmd::AllNotesOff{});
         lastStatusMessage_ = "QWERTY Piano: OFF";
@@ -2315,14 +2334,37 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
         return cmds;
     }
 
+    // Toggle 2D pointer expression capture inside PLAY mode: Ctrl+E
+    if (key.ctrl && (key.ch == 'e' || key.ch == 'E'))
+    {
+        const bool active = expression_.toggleCaptured();
+        lastStatusMessage_ = active ? "Expression Capture: ON (Esc to release)" : "Expression Capture: OFF";
+        return cmds;
+    }
+
+    // Toggle SPRING / LATCH release mode inside PLAY mode: Ctrl+L
+    if (key.ctrl && (key.ch == 'l' || key.ch == 'L'))
+    {
+        expression_.toggleReleaseMode();
+        lastStatusMessage_ = std::string("Expression Release: ")
+            + expressionReleaseModeName(expression_.releaseMode());
+        return cmds;
+    }
+
     if (key.ctrl && (key.ch == 'r' || key.ch == 'R'))
     {
         cmds.push_back(cmd::ToggleMidiRecording{});
         return cmds;
     }
 
-    // Octave shift: [ / Left = down, ] / Right = up (release held notes cleanly first)
-    if (key.isLeft || (!key.ctrl && !key.alt && key.ch == '['))
+    // Octave shift: [ / Left (and z in Chromatic) = down, ] / Right (and x in Chromatic) = up
+    // (release held notes cleanly first)
+    const char lowerCh = static_cast<char>(std::tolower(static_cast<unsigned char>(key.ch)));
+    const bool isChromaticOctDown = !key.ctrl && !key.alt
+        && qwertyConfig_.scale == QwertyScale::Chromatic && lowerCh == 'z';
+    const bool isChromaticOctUp = !key.ctrl && !key.alt
+        && qwertyConfig_.scale == QwertyScale::Chromatic && lowerCh == 'x';
+    if (key.isLeft || (!key.ctrl && !key.alt && key.ch == '[') || isChromaticOctDown)
     {
         if (qwertyConfig_.baseOctave > 0)
         {
@@ -2331,7 +2373,7 @@ std::vector<ProjectCommand> ModalInputRouter::handlePlayQwerty(const KeyInput& k
         }
         return cmds;
     }
-    if (key.isRight || (!key.ctrl && !key.alt && key.ch == ']'))
+    if (key.isRight || (!key.ctrl && !key.alt && key.ch == ']') || isChromaticOctUp)
     {
         if (qwertyConfig_.baseOctave < 8)
         {

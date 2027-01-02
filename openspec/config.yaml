@@ -7,21 +7,29 @@ context: |
   - Maintain a headless full-system execution seam (scriptable commands/inputs/MIDI, deterministic offline/accelerated callback stepping, and observable output buffers/telemetry) so the assembled system can always run automated end-to-end system, soak, and regression tests.
   - Keep BOTH the deep-reference wiki in `docs/wiki/` AND the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`), plus `README.md` links, up to date whenever user-facing features, keybindings, Ex-commands, UI workflows, or build/run steps change. Never update only one of the two.
   - Always use Mermaid diagrams (never ASCII art) for diagrams in documentation, specs, and wiki pages.
-  - Model selection for agent work: use the highest-capability, highest-thinking model for any planning, brainstorming, exploration, design, or grilling task. For clear-cut implementation work that follows an already-settled spec, use the cheapest, lowest-thinking model that can do it reliably.
-  - Ticket intake: when an agent picks up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply). This is the reference workflow, not an exhaustive script; add or skip steps only with a stated reason.
+  - Model selection for agent work: use the highest-capability, highest-thinking model for any planning, brainstorming, exploration, design, or grilling task. For clear-cut implementation work that follows an already-settled spec, use the cheapest, lowest-thinking model that can do it reliably. When only low-thinking models are available, still run the `preflight-audit` skill's Pre-Implementation Gate and stop for user approval before coding.
+  - Ticket intake: when an agent picks up a ticket, always start with the OpenSpec process — explore, then propose, then implement (apply) — with a hard stop between propose and apply for user approval on any `spike`, `poc`, `feat`, `ui`, or ticket with open questions or explicit approval gates (such as wireframes). Only small, unambiguous `fix` tickets with zero open questions may auto-proceed to apply.
+  - Reference `.agents/references/golden-patterns.md` when choosing implementation patterns and test seams.
   - Do not build locally or run tests locally unless the task explicitly requires it (in so many words; a general "verify your work" criterion does not count). Write the tests; CI runs them.
 
 rules:
   design:
     - Explicitly state the unit-test seams and headless system-test harness boundaries for every new module or OS/hardware integration.
     - Cover verification across unit, integration, headless system soak, deterministic regression (such as golden-render null tests), and concurrency/real-time sanitizers.
+    - List exact target file paths, public symbol signatures, and thread/ownership boundaries (audio RT thread vs UI/message thread vs worker thread) so a low-thinking implementer has zero architectural decisions left to guess.
+    - Include a `Reference Patterns` section citing concrete repo `path:line` exemplars (see `.agents/references/golden-patterns.md`) for the implementer to mirror.
+    - Include an `Edge Cases & Early-Return Paths` section enumerating null, empty, idle, offline-vs-realtime, and early-return branches (such as `activePlan == nullptr` in `AudioEngine::processBlock`) that must uphold all invariants.
+    - Include an `Approvals & Open Questions` section listing any unresolved decisions, wireframes, base-branch questions, or spike/POC scope questions. Implementation MUST NOT begin until every item is resolved by the user.
   tasks:
+    - Keep tasks atomic (ideally 1–3 files per task) and decision-free, naming exact file paths and concrete test cases (input -> expected output) rather than generic "add unit tests".
     - Pair every implementation group with automated unit, integration, or system/sanitizer verification tasks.
-    - Include a task to update BOTH `docs/wiki/` and the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) whenever a change adds or alters user-facing behavior, keybindings, commands, or workflows.
+    - "Include a task to check all five documentation targets whenever a change adds or alters user-facing behavior, keybindings, commands, or workflows: `docs/wiki/`, `docs/index.md`, `docs/keywords.md`, `docs/workflows/`, and `README.md` (mark any unaffected target `N/A` with a reason)."
 
 operations:
   apply:
     guidance:
+      - Run the `preflight-audit` skill's Pre-Implementation Gate before editing any source file, and its Pre-PR / Pre-Merge Audit before opening or merging any PR.
       - Never hard-couple core logic or DSP to concrete OS audio, MIDI, or GUI singletons when an injectable or headless seam keeps it unit- and system-testable.
       - Write all applicable test and sanitizer suites before treating implementation work as complete. Do not build locally or run tests locally unless the task explicitly requires it (in so many words); CI runs them.
-      - Update relevant pages in BOTH `docs/wiki/` and the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`) before finishing any change that affects how a user operates the DAW.
+      - Update relevant pages in BOTH `docs/wiki/` and the task-based docs (`docs/index.md`, `docs/keywords.md`, `docs/workflows/`), plus `README.md` links, before finishing any change that affects how a user operates the DAW.
+      - When diagnosing a CI or test failure, read the failing production code path to identify the root cause before reporting or proposing a fix — never stop at quoting the failed assertion.

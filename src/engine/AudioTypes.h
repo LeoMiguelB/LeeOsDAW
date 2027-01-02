@@ -67,7 +67,10 @@ enum class AudioCommandType : uint8_t
     AllNotesOff,
     SetMetronomeEnabled,
     // Effective count-in bars in intValue (metronome off forwards 0).
-    SetCountInBars
+    SetCountInBars,
+    // Live 2D expression state: floatValue1 = volumeGain, floatValue2 = axisB [-1,1],
+    // doubleValue = axisC [0,1], boolValue1 = active.
+    SetExpressionState
 };
 
 struct AudioCommand

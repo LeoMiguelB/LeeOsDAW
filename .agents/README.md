@@ -2,13 +2,17 @@
 
 This directory contains skills and configuration for the agent harness used in LeeOsDAW development.
 
-## Skills
+## Skills & References
 
 Skills are located in the `skills/` subdirectory (auto-discovered by the harness) and cover:
 - Ticket creation (`create-ticket`)
-- Ticket pull & parallel fan-out (`pull-tickets`) — lists open GitHub issues, shows a multi-select form, and spawns one subagent per selected ticket
+- Ticket pull & two-stage parallel fan-out (`pull-tickets`) — lists open GitHub issues, shows a multi-select form, runs Stage 1 planning/gates (stopping for user approval on spikes, POCs, features, UI, or open questions), then Stage 2 implementation
+- Preflight & PR/merge audit (`preflight-audit`) — mandatory mechanical checklists (Pre-Implementation Gate, Pre-PR / Pre-Merge Audit, CI Root-Cause Gate) designed to keep low-thinking models reliable even when high-thinking models are unavailable
 - OpenSpec change management (`openspec-*`)
 - Grilling and design review (`grilling`, `grill-me`)
+
+Shared references live in `references/`:
+- `references/golden-patterns.md` — canonical LeeOsDAW code and test exemplars per subsystem plus the 5 documentation targets
 
 ## Constraint: Do Not Build or Run Tests Locally Unless Explicitly Required
 

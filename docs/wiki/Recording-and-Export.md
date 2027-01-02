@@ -79,7 +79,8 @@ Running `:export` without a path (or `:export!`) opens a non-blocking native OS 
 - **In `SONG` mode (`:mode song` / `Ctrl-t`):** Exports your entire Playlist from Bar 1 to the end of the last clip (including Pattern clips, STFT-stretched Audio clips, Automation ramps, parallel sends, sidechain ducking, and all Mixer FX).
 - **In `PAT` mode (`:mode pat` / `Ctrl-t`):** Exports one full loop of your currently active Pattern.
 - **Automatic PDC Tail Flush:** LeeOsDAW automatically appends your Mixer's total Master latency (`totalMasterLatencySamples`) to the render length so delayed FX tails and reverbs are never cut off early.
-- **Isolated Render Pass:** Offline export runs on a dedicated headless render pass in fixed `512`-sample blocks, so it never disturbs your live playback state.
+- **Isolated Render Pass:** Offline export runs on a background thread in a dedicated headless render pass in fixed `512`-sample blocks, so it never freezes the UI or disturbs your live playback state.
+- **Progress Screen & Cancellation:** While exporting, a progress overlay displays the output filename, current phase (`Rendering audio...` / `Writing WAV file...`), progress bar, percentage, and rendered frame count. Press `Esc` or click **Cancel** to abort mid-render, remove any partial output file, and log the cancellation.
 
 ---
 

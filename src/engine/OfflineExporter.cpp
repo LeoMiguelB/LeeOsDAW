@@ -41,7 +41,8 @@ int16_t quantize16Tpdf(float sample, uint64_t& rngState) noexcept
 
 ExportResult OfflineExporter::writeStereoWav(const std::vector<float>& left,
                                              const std::vector<float>& right,
-                                             const ExportOptions& options)
+                                             const ExportOptions& options,
+                                             const std::atomic<bool>* cancelFlag)
 {
     ExportResult res;
     if (options.outputPath.empty())
@@ -97,10 +98,19 @@ ExportResult OfflineExporter::writeStereoWav(const std::vector<float>& left,
     out.write("data", 4);
     out.write(reinterpret_cast<const char*>(&dataBytes), sizeof(dataBytes));
 
+    const auto abortCancelled = [&]() -> ExportResult {
+        out.close();
+        std::error_code ec;
+        std::filesystem::remove(options.outputPath, ec);
+        return {false, "Export cancelled", 0, true};
+    };
+
     if (isFloat)
     {
         for (uint32_t i = 0; i < numFrames; ++i)
         {
+            if (cancelFlag != nullptr && (i & 1023u) == 0u && cancelFlag->load(std::memory_order_relaxed))
+                return abortCancelled();
             const float l = std::isfinite(left[i]) ? left[i] : 0.0f;
             const float r = std::isfinite(right[i]) ? right[i] : 0.0f;
             out.write(reinterpret_cast<const char*>(&l), sizeof(float));
@@ -112,6 +122,8 @@ ExportResult OfflineExporter::writeStereoWav(const std::vector<float>& left,
         uint64_t rng = (options.ditherSeed != 0) ? options.ditherSeed : 0x9E3779B97F4A7C15ULL;
         for (uint32_t i = 0; i < numFrames; ++i)
         {
+            if (cancelFlag != nullptr && (i & 1023u) == 0u && cancelFlag->load(std::memory_order_relaxed))
+                return abortCancelled();
             const int16_t l = quantize16Tpdf(left[i], rng);
             const int16_t r = quantize16Tpdf(right[i], rng);
             out.write(reinterpret_cast<const char*>(&l), sizeof(int16_t));
@@ -130,7 +142,10 @@ ExportResult OfflineExporter::writeStereoWav(const std::vector<float>& left,
     return res;
 }
 
-ExportResult OfflineExporter::bounceEngine(AudioEngine& engine, const ExportOptions& options)
+ExportResult OfflineExporter::bounceEngine(AudioEngine& engine,
+                                           const ExportOptions& options,
+                                           const ExportProgressCallback& onProgress,
+                                           const std::atomic<bool>* cancelFlag)
 {
     const int total = std::max(0, options.totalFrames) + std::max(0, options.tailFrames);
     if (total <= 0)
@@ -141,14 +156,24 @@ ExportResult OfflineExporter::bounceEngine(AudioEngine& engine, const ExportOpti
 
     const int block = std::clamp(options.blockSize, 32, kDefaultMaxBlockSize);
     int offset = 0;
+    if (onProgress)
+        onProgress(ExportProgress{0, total, ExportPhase::Rendering});
+
     while (offset < total)
     {
+        if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_relaxed))
+            return {false, "Export cancelled", 0, true};
         const int n = std::min(block, total - offset);
         engine.processBlock(outL.data() + offset, outR.data() + offset, n);
         offset += n;
+        if (onProgress)
+            onProgress(ExportProgress{offset, total, ExportPhase::Rendering});
     }
 
-    return writeStereoWav(outL, outR, options);
+    if (onProgress)
+        onProgress(ExportProgress{total, total, ExportPhase::WritingWav});
+
+    return writeStereoWav(outL, outR, options, cancelFlag);
 }
 
 } // namespace leeos

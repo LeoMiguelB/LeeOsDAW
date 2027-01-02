@@ -21,7 +21,7 @@ Build drum patterns in the **Channel Rack** using samples, fast step entry, and 
 | Toggle one step                             | Channel Rack (`NORMAL`) | `Enter` (or click step)                                                                            |
 | Fill steps with a preset (FL-style)         | Channel Rack (`NORMAL`) | `F` (every 2), `3F` (every 3), right-click row, or `:fill [<ch>] <every> [<offset>] [add\|toggle]` |
 | Rapid step entry                            | Channel Rack (`INSERT`) | `i`, then `Space` / `Enter`                                                                        |
-| Set pattern length                          | Anywhere (`COMMAND`)    | `:steps <1..64>` (default `16`)                                                                    |
+| Set pattern length                          | Anywhere (`COMMAND`)    | `:steps <n>` (default `16`, integer `>= 1`)                                                        |
 | Choke overlapping 808s                      | Channel Rack (`NORMAL`) | `c`, `C` button, or `:cutself <ch> on`                                                             |
 | Transpose sampler channel pitch             | Anywhere (`COMMAND`)    | `:pitch [<ch>] <-48..48>` (semitones; undoable)                                                    |
 | Toggle step grid / PR preview               | Channel Rack (`NORMAL`) | `gv` or `:stepview`                                                                                |
@@ -76,7 +76,7 @@ Channel 4 (`808`) starts with **Cut Self** on so each new hit chokes the previou
 
 ## Tips
 - **Fill presets:** `F` (every 2 steps) is the fastest closed-hat pattern; `3F` gives triplet steps, `:fill <ch> 4 2` starts on step 3, `add` keeps your existing hits, and `:fill <ch> clear` empties a channel. In `VISUAL`, `F` fills just the highlighted range.
-- **Change pattern length:** `:steps 32` for 2 bars, `:steps 64` for 4 bars, `:steps 12` for triplet/3-beat feels.
+- **Change pattern length:** `:steps 32` for 2 bars, `:steps 64` for 4 bars, `:steps 128` for 8 bars, `:steps 12` for triplet/3-beat feels.
 - **Change tempo:** `:bpm 140` or click/drag **BPM** in the Transport Bar.
 - **Sampler pitch transpose:** `:pitch 4 -2` lowers Channel 4's sampler playback by 2 semitones (`-48..+48`, undoable, persisted in `.leeos`; plugin channels are unaffected).
 - **Unified Piano Roll & mini-preview:** Channel Rack steps are stored directly inside `PianoRollClip` as real `C4` (`60`) one-shot notes (`isStepOneShot = true`, emitting `NoteOn` only so drums/808s ring out with zero double-triggering). Plain step hits keep the 16-step button grid; pitching, resizing, or adding slides auto-switches the row to the Piano Roll mini-preview. Clear a channel cleanly with `:clearpr`, `:fill clear`, `/` → **Clear Piano Roll**, or right-click → **Clear Piano Roll (:clearpr)**. Press **`Enter`** on a mini-preview row to open the Piano Roll, or **`gv`** (`:stepview`) to toggle raw step buttons.

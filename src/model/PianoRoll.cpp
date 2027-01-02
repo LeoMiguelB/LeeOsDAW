@@ -183,7 +183,7 @@ bool PianoRollClip::toggleSlideAt(int64_t tick, int midiNote)
 
 bool PianoRollClip::hasStepHit(int step) const noexcept
 {
-    if (step < 0 || step >= kMaxSteps)
+    if (step < 0)
         return false;
     const int64_t tick = static_cast<int64_t>(step) * static_cast<int64_t>(kTicksPerSixteenth);
     for (const auto& n : notes_)
@@ -196,7 +196,7 @@ bool PianoRollClip::hasStepHit(int step) const noexcept
 
 void PianoRollClip::setStepHit(int step, bool active)
 {
-    if (step < 0 || step >= kMaxSteps)
+    if (step < 0)
         return;
     const int64_t tick = static_cast<int64_t>(step) * static_cast<int64_t>(kTicksPerSixteenth);
     if (active)
@@ -217,7 +217,7 @@ void PianoRollClip::setStepHit(int step, bool active)
 
 bool PianoRollClip::toggleStepHit(int step)
 {
-    if (step < 0 || step >= kMaxSteps)
+    if (step < 0)
         return false;
     const bool next = !hasStepHit(step);
     setStepHit(step, next);
@@ -243,7 +243,7 @@ uint64_t PianoRollClip::deriveStepMask(int patternSteps) const noexcept
 
 bool PianoRollClip::isStepGridCompatible(int patternSteps) const noexcept
 {
-    const int limit = std::clamp(patternSteps, 1, kMaxSteps);
+    const int limit = std::max(1, patternSteps);
     const int64_t stepTicks = static_cast<int64_t>(kTicksPerSixteenth);
     for (const auto& n : notes_)
     {

@@ -25,7 +25,7 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `cliproute` / `clipgain` / `stretch` / `fit` | `:cliproute [clipId] <master\|ins>`, `:clipgain [clipId] <-60..+12>`, `:stretch [clipId] <on\|off> [ratio] [semi] [origBpm]`, `:fit <bars>`, Playlist `T` (`[STRETCH]`), `{`/`}`, right-edge drag | [Arrange a Song](workflows/arrange-a-song.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `word motion` / `w` / `b` / `e` / `W` / `B` | Counted musical-token (`w`/`b`/`e`) and grid-chunk (`W`/`B`) motions across panes in `NORMAL`/`VISUAL` (Mixer bare `b` stays FX bypass) | [Modes & Keybindings](wiki/Modes-and-Keybindings.md), [Arrange a Song](workflows/arrange-a-song.md) |
 | `automation` / `auto` / `pan auto` / `fade` | `:auto [pan] <track> <bar> <bars> <target> <start> <end>`, interactive breakpoint drag/add/delete, Mixer right-click **Create Automation Clip** | [Arrange a Song](workflows/arrange-a-song.md) |
-| `bounce` / `export` / `render` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (native Save dialog when path omitted) | [Record & Export](workflows/record-and-export.md) |
+| `bounce` / `export` / `render` / `progress` | `:export [path] [32f\|16b]` / `:export! [32f\|16b]` (async progress screen, `Esc` to cancel) | [Record & Export](workflows/record-and-export.md) |
 | `bpm` / `tempo` | `:bpm <20..999>` or drag Transport BPM | [Make a Beat](workflows/make-a-beat.md), [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `bpm lock` / `origBpm` | `:stretch <id> on 1.0 0 <origBpm>` | [Time-Stretch & Pitch-Shift](workflows/time-stretch-and-pitch.md) |
 | `browser` | `gb` or `:browser [dir]` | [Navigate & Manage Workspace](workflows/navigate-and-customize.md) |
@@ -67,8 +67,8 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 | `file dialog` / `os dialog` / `file explorer` | `Ctrl-o` in the picker, `:load!`, `:pick os` | [Make a Beat](workflows/make-a-beat.md) |
 | `new channel from sample` | `Shift-Enter` in the picker | [Make a Beat](workflows/make-a-beat.md) |
 | `logs` / `diagnostics` | `~/.local/share/LeeOsDAW/logs/leeosdaw.log` & `crash.log` | [Plugins & Workflow](wiki/Plugins-and-Workflow.md) |
-| `loop` / `steps` / `pattern length` | `:steps <1..64>` | [Make a Beat](workflows/make-a-beat.md) |
-| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` / `count-in` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles FL-style 2-row QWERTY piano (`[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll); count-in notes sound but are excluded from takes until downbeat; click the main window to restore PLAY input from an open plugin editor | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Record & Export](workflows/record-and-export.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
+| `loop` / `steps` / `pattern length` | `:steps <n>` | [Make a Beat](workflows/make-a-beat.md) |
+| `midi` / `qwerty` / `play mode` / `scale lock` / `midirec` / `count-in` | Hardware MIDI always live; `Ctrl-t` / `P` / `:qwerty` toggles plugin-aligned QWERTY piano (`A`–`;` white, `W E T Y U O P` black, `Z`/`X` or `[`/`]` oct, `-`/`=` vel, `Tab`/`Shift+Tab` scale/root, `Ctrl-r`/`:midirec` live MIDI record into Piano Roll); count-in notes sound but are excluded from takes until downbeat; click the main window to restore PLAY input from an open plugin editor | [Navigate & Manage Workspace](workflows/navigate-and-customize.md), [Record & Export](workflows/record-and-export.md), [Modes & Keybindings](wiki/Modes-and-Keybindings.md) |
 | `mini-preview` / `stepview` | `gv` or `:stepview` | [Make a Beat](workflows/make-a-beat.md) |
 | `mixer` / `strip` | `Ctrl-w l` to focus Mixer, `h`/`l` switch strips | [Mix, Route & Sidechain](workflows/mix-and-route.md) |
 | `mode` / `pat` / `song` | `:mode pat\|song` or `/` Palette `Toggle Pattern / Song Mode` | [Arrange a Song](workflows/arrange-a-song.md) |
@@ -125,3 +125,5 @@ Remember a single word? Use `Ctrl+F` (or grep) on this page to jump directly to 
 - **`H` / `L` & `Ctrl-d` / `Ctrl-u`**: Counted mid-tier jumps (`±1 bar` Playlist, `±1 beat` Piano Roll, `±16 steps` Channel Rack; `±1 octave` Piano Roll, half-page Browser/Channel Rack/Sample Picker, `±6 dB` Mixer).
 - **`g1`–`g8`, `r`, `M`, `<` / `>`, `C` (Mixer)**: Direct FX slot select moved to `g1`–`g8` (unblocking Vim counts like `20j`); `r` unity `0 dB`, `M` `-inf`, `<`/`>` `±0.25` pan, `C` center pan.
 - **`GRAB` mode (`t` / `r` / `M` in Playlist)**: Interactive clip stretch (`t`), resize (`r`; `T` flips Trim ↔ Stretch live), and move (`M`) with live statusline readout, `Enter` 1-step undo commit, and `Esc` clean rollback.
+
+- **2D Expression Controller (`PLAY` mode)** — `Ctrl+E` to toggle capture, `Ctrl+L` to toggle `SPRING`/`LATCH`, `Esc` to release. See [Modes and Keybindings](wiki/Modes-and-Keybindings.md).

@@ -1292,6 +1292,18 @@ TEST_CASE("Pass 3 offscreen UI smoke: automation, mixer pan/rmsend/scroll, REC, 
     mockPtr->nextExportWav = (tmpDir / "pass3_out.wav").string();
     workspace.dispatchCommand(cmd::ExportAudio{{}, ExportFormat::Wav16PcmTpdf, true});
     REQUIRE(mockPtr->exportWavCalls == 1);
+    workspace.refreshViews();
+    if (state.isExporting())
+        REQUIRE(workspace.exportProgressOverlay().isVisible());
+    for (int i = 0; i < 200 && state.isExporting(); ++i)
+    {
+        if (state.pollExport())
+            break;
+        juce::Thread::sleep(10);
+    }
+    workspace.refreshViews();
+    REQUIRE(!state.isExporting());
+    REQUIRE(!workspace.exportProgressOverlay().isVisible());
     REQUIRE(fs::exists(tmpDir / "pass3_out.wav"));
 
     mockPtr->nextOpenProject = std::nullopt; // cancel leaves state intact

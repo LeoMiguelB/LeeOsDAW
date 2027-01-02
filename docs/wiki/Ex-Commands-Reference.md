@@ -24,7 +24,7 @@ Press **`:`** in `NORMAL` mode to open the Command Bar in the statusline, type a
 | Command | Syntax | Valid Ranges / Values |
 | :--- | :--- | :--- |
 | **Tempo** | `:bpm <value>` | `20.0` .. `999.0` (decimals allowed) |
-| **Pattern Length** | `:steps <count>` | Integer `1` .. `64` (16th-note steps) |
+| **Pattern Length** | `:steps <count>` | Integer `>= 1` (16th-note steps, no fixed 64-step cap) |
 | **Select Pattern** | `:pat <idx> [name]` | `idx`: `1..64`; optional pattern name |
 | **Clone Pattern** | `:patclone [<idx> [name]]` | Clone pattern `<idx>` (active when omitted) into the first free slot and select it; undoable |
 | **Delete Pattern** | `:patdel <idx>` | Tombstone pattern `<idx>` (indices stay stable; its playlist clips are removed; last pattern refused); undoable |
@@ -119,7 +119,7 @@ Changes the transport tempo in beats per minute (supports decimals). Audio clips
 
 ### `:steps` — Set Pattern Length
 ```text
-:steps <1..64>
+:steps <n>
 ```
 Sets how many 16th-note steps are in the active pattern loop (default is `16`, i.e., 1 bar of 4/4 = `3840` ticks at 960 PPQN).
 
@@ -127,7 +127,8 @@ Sets how many 16th-note steps are in the active pattern loop (default is `16`, i
 ```text
 :steps 16    # 1 bar (default)
 :steps 32    # 2 bars
-:steps 64    # 4 bars (maximum)
+:steps 64    # 4 bars
+:steps 128   # 8 bars
 :steps 12    # 3/4 or triplet-feel loop
 ```
 
