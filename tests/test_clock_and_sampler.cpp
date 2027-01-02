@@ -575,5 +575,52 @@ TEST_CASE("TransportClock count-in cancellation: pause, countin 0, seek, reset",
         clock.setCountInBars(0);
         clock.setPlaying(true);
         REQUIRE_FALSE(clock.isInCountIn());
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
+    }
+
+    SECTION("countInRemainingTicks decreases monotonically and resets to 0 on cancel/complete")
+    {
+        // Default 120 BPM at 48 kHz -> 0.04 ticks/sample, 1 bar (3840 ticks) = 96000 samples.
+        clock.reset();
+        clock.setCountInBars(1);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
+
+        clock.setPlaying(true);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(3840.0).margin(1e-3));
+
+        (void)clock.advanceBlock(48000, events.data(), static_cast<int>(events.size()));
+        REQUIRE(clock.isInCountIn());
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(1920.0).margin(1e-3));
+
+        (void)clock.advanceBlock(45000, events.data(), static_cast<int>(events.size()));
+        REQUIRE(clock.isInCountIn());
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(120.0).margin(1e-3));
+
+        (void)clock.advanceBlock(3000, events.data(), static_cast<int>(events.size()));
+        REQUIRE_FALSE(clock.isInCountIn());
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
+
+        // Pause cancels count-in -> 0 remaining ticks
+        clock.setPlaying(false);
+        clock.reset();
+        clock.setCountInBars(1);
+        clock.setPlaying(true);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(3840.0).margin(1e-3));
+        clock.setPlaying(false);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
+
+        // seekToTick cancels count-in -> 0 remaining ticks
+        clock.reset();
+        clock.setCountInBars(1);
+        clock.setPlaying(true);
+        clock.seekToTick(960);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
+
+        // setCountInBars(0) cancels count-in -> 0 remaining ticks
+        clock.reset();
+        clock.setCountInBars(1);
+        clock.setPlaying(true);
+        clock.setCountInBars(0);
+        REQUIRE(clock.countInRemainingTicks() == Catch::Approx(0.0));
     }
 }

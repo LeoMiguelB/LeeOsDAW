@@ -734,9 +734,12 @@ that many bars of metronome clicks — one click per beat, accented on the
 downbeat — while the transport clock runs through the pre-roll. Pattern/song
 playback (and any recording capture, audio or MIDI) starts only when the
 count-in ends, in sync at the transport start position. Live MIDI remains
-audible for monitoring during pre-roll, but live MIDI recording excludes those
-notes and begins at the transport start position. With the metronome off,
-count-in is disabled and playback starts immediately.
+audible for monitoring during pre-roll, but live MIDI recording excludes
+notes played early in the count-in bar. Live MIDI notes played within the
+final pre-downbeat pickup window (1 sixteenth note / 240 ticks before
+count-in ends, 125 ms at 120 BPM) or during the boundary audio block are
+captured and snapped to the transport start tick (tick `0` from bar 1). With
+the metronome off, count-in is disabled and playback starts immediately.
 
 Cancelling: pause or `:metronome off` during count-in jumps to the start
 position and the pattern plays immediately (resume does not re-run the

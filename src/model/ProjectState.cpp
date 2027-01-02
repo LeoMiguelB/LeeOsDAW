@@ -961,6 +961,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 engine_.commandQueue().tryPush(ci);
             }
             engine_.commandQueue().tryPush(ac);
+            const int effectiveCountIn = (isPlaying_ && metronomeEnabled_) ? metronomeCountInBars_ : 0;
+            Logger::instance().logInfo(
+                "transport",
+                std::string(isPlaying_ ? "play" : "stop")
+                    + " mode=" + (transportMode_ == TransportMode::Song ? "SONG" : "PAT")
+                    + " metronome=" + (metronomeEnabled_ ? "on" : "off")
+                    + " countInBars=" + std::to_string(effectiveCountIn));
             lastStatusMessage_ = isPlaying_
                 ? (transportMode_ == TransportMode::Song ? "Playing (SONG)" : "Playing (PAT)")
                 : "Stopped (rewound to 1:1:1)";
@@ -1001,6 +1008,13 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 engine_.commandQueue().tryPush(ci);
             }
             engine_.commandQueue().tryPush(ac);
+            const int effectiveCountIn = (isPlaying_ && metronomeEnabled_) ? metronomeCountInBars_ : 0;
+            Logger::instance().logInfo(
+                "transport",
+                std::string(isPlaying_ ? "resume" : "pause")
+                    + " mode=" + (transportMode_ == TransportMode::Song ? "SONG" : "PAT")
+                    + " metronome=" + (metronomeEnabled_ ? "on" : "off")
+                    + " countInBars=" + std::to_string(effectiveCountIn));
             lastStatusMessage_ = isPlaying_ ? "Resumed" : "Paused";
         },
         [this](const cmd::FocusPane& c)
@@ -1025,23 +1039,45 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
             if (c.channel >= 0 && c.channel < static_cast<int>(channels_.size())
                 && c.midiNote >= 0 && c.midiNote <= 127)
             {
-                if (c.isNoteOn && midiRecording_ && isPlaying_
-                    && engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) == 0)
+                if (c.isNoteOn && midiRecording_ && isPlaying_)
                 {
-                    const int64_t patLenTicks =
-                        static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
-                    int64_t startTick = currentPatternTickForRecording();
-                    const int64_t q = gridSnapQuantizeTicks(pianoRollSnap_);
-                    if (q > 0)
+                    const int barsRem = engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed);
+                    const double remTicks = engine_.telemetry().countInRemainingTicks.load(std::memory_order_relaxed);
+                    const bool inPickupWindow = (barsRem > 0) && (remTicks <= kCountInPickupWindowTicks);
+                    if (barsRem == 0 || inPickupWindow)
                     {
-                        startTick = ((startTick + q / 2) / q) * q;
-                        if (startTick >= patLenTicks)
-                            startTick = 0;
+                        const int64_t patLenTicks =
+                            static_cast<int64_t>(std::max(1, patternLength_)) * static_cast<int64_t>(kTicksPerSixteenth);
+                        int64_t startTick = currentPatternTickForRecording();
+                        const int64_t q = gridSnapQuantizeTicks(pianoRollSnap_);
+                        if (q > 0)
+                        {
+                            startTick = ((startTick + q / 2) / q) * q;
+                            if (startTick >= patLenTicks)
+                                startTick = 0;
+                        }
+                        const int key = (c.channel << 8) | (c.midiNote & 0x7F);
+                        activeRecordedNotes_[key] = ActiveRecordedNote{
+                            startTick,
+                            std::clamp(c.velocity, 0.05f, 1.0f)};
+                        if (inPickupWindow)
+                        {
+                            Logger::instance().logInfo(
+                                "midirec",
+                                "Count-in pickup capture ch=" + std::to_string(c.channel)
+                                    + " note=" + std::to_string(c.midiNote)
+                                    + " remainingTicks=" + std::to_string(static_cast<int64_t>(std::llround(remTicks)))
+                                    + " startTick=" + std::to_string(startTick));
+                        }
                     }
-                    const int key = (c.channel << 8) | (c.midiNote & 0x7F);
-                    activeRecordedNotes_[key] = ActiveRecordedNote{
-                        startTick,
-                        std::clamp(c.velocity, 0.05f, 1.0f)};
+                    else
+                    {
+                        Logger::instance().logInfo(
+                            "midirec",
+                            "Count-in drop (outside pickup window) ch=" + std::to_string(c.channel)
+                                + " note=" + std::to_string(c.midiNote)
+                                + " remainingTicks=" + std::to_string(static_cast<int64_t>(std::llround(remTicks))));
+                    }
                 }
                 else if (!c.isNoteOn && !activeRecordedNotes_.empty())
                 {
@@ -2307,6 +2343,7 @@ void ProjectState::applyCommand(const ProjectCommand& cmd)
                 finalizeAllRecordedNotes(currentPatternTickForRecording());
             midiRecording_ = next;
             lastStatusMessage_ = midiRecording_ ? "MIDI Record: ON" : "MIDI Record: OFF";
+            Logger::instance().logInfo("midirec", lastStatusMessage_);
         },
         [this](const cmd::AuditionSample& c)
         {
@@ -4680,10 +4717,17 @@ void ProjectState::finalizeRecordedNote(int channel, int midiNote, int64_t endTi
         ? kNoneSnapMicroStepTicks
         : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
 
+    const bool stillInCountIn =
+        engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) > 0;
     // If transport wrapped around the pattern loop while holding the note, close at pattern end.
-    int64_t dur = (endTick <= rec.startTick)
-        ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
-        : std::max<int64_t>(minTicks, endTick - rec.startTick);
+    // A staccato pickup note released while still in count-in uses minTicks instead of wrapping.
+    int64_t dur = 0;
+    if (stillInCountIn && endTick <= rec.startTick)
+        dur = minTicks;
+    else if (endTick <= rec.startTick)
+        dur = std::max<int64_t>(minTicks, patLenTicks - rec.startTick);
+    else
+        dur = std::max<int64_t>(minTicks, endTick - rec.startTick);
     dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
 
     undoStack_.pushUndo(captureSnapshot());
@@ -4702,6 +4746,8 @@ void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
     const int64_t minTicks = (pianoRollSnap_ == GridSnap::None)
         ? kNoneSnapMicroStepTicks
         : std::min<int64_t>(gridSnapTicks(pianoRollSnap_), static_cast<int64_t>(kTicksPerSixteenth));
+    const bool stillInCountIn =
+        engine_.telemetry().countInBarsRemaining.load(std::memory_order_relaxed) > 0;
 
     bool anyAdded = false;
     ProjectSnapshot preSnap = captureSnapshot();
@@ -4712,9 +4758,13 @@ void ProjectState::finalizeAllRecordedNotes(int64_t endTick)
         if (channel < 0 || channel >= static_cast<int>(channels_.size()))
             continue;
 
-        int64_t dur = (endTick <= rec.startTick)
-            ? std::max<int64_t>(minTicks, patLenTicks - rec.startTick)
-            : std::max<int64_t>(minTicks, endTick - rec.startTick);
+        int64_t dur = 0;
+        if (stillInCountIn && endTick <= rec.startTick)
+            dur = minTicks;
+        else if (endTick <= rec.startTick)
+            dur = std::max<int64_t>(minTicks, patLenTicks - rec.startTick);
+        else
+            dur = std::max<int64_t>(minTicks, endTick - rec.startTick);
         dur = std::min<int64_t>(dur, std::max<int64_t>(1, patLenTicks - rec.startTick));
 
         channels_[static_cast<std::size_t>(channel)].pianoRoll.addNote(
