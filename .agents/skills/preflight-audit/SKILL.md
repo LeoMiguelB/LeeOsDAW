@@ -38,8 +38,9 @@ Before writing or editing any code for a ticket or OpenSpec change, fill out the
   - All early-return paths checked (e.g. `activePlan == nullptr`, offline vs realtime): <list or `N/A`>
   - Zero heap allocation / zero locks on audio thread: YES / N/A
 - **Docs targets affected:** `docs/wiki/`, `docs/index.md`, `docs/keywords.md`, `docs/workflows/`, `README.md` (list each as `UPDATE` or `N/A`)
-- **Unspecified choices / assumptions:**
-  - <list EVERY design, architecture, UI layout, or behaviour choice not stated verbatim in the ticket or approved OpenSpec — or `NONE`>
+- **Material open questions (user-facing / scope / architecture only):**
+  - <list ONLY unresolved decisions that materially affect user-facing behaviour, UI/wireframes, public contracts/formats, ticket scope (`spike`/`poc`/PR), or base branch — or `NONE`>
+  - <DO NOT list low-level implementation details here (internal method names, reusing existing interfaces, test triggers/fixtures, sensible default thresholds/flags, CI step options). Decide those using repo conventions + `golden-patterns.md` and record them as settled decisions in `design.md`.>
 ```
 
 ### Hard Stop Rules (No Exceptions)
@@ -49,11 +50,27 @@ You **MUST STOP before editing any source file** and present the filled form + c
 1. **Type is `spike`:** Produce research findings and a proposed design only. Never implement production code or open a PR without explicit user sign-off.
 2. **Type is `poc`:** Confirm with the user whether they want a local-only branch/build or a PR, and whether a follow-up feature ticket should wait for POC feedback.
 3. **Explicit approval gate is `PENDING`:** For example, a ticket requires a UI wireframe or architecture decision. Present the wireframe (using Mermaid or concrete layout spec) and wait for approval before coding.
-4. **Type is `feat` or `ui` and OpenSpec design has not yet been approved by the user** (even when running on a low-thinking model with no high-thinking model available).
+4. **Type is `feat` or `ui` and OpenSpec design has not yet been approved by the user** (even when running on a low-thinking model with no high-thinking model available). When there are no material open questions, ask only for a simple plan approval — do not invent low-level implementation questions.
 5. **Target base branch is not `main`** (without explicit user instruction) or is `NO` (unverified).
-6. **Unspecified choices / assumptions is not `NONE`.**
+6. **Material open questions is not `NONE`.**
 
-Only clear-cut `fix` or `chore` tickets with `Approval status: N/A` (or `APPROVED`), verified base branch, and `Unspecified choices: NONE` may proceed directly to implementation.
+Only clear-cut `fix` or `chore` tickets with `Approval status: N/A` (or `APPROVED`), verified base branch, and `Material open questions: NONE` may proceed directly to implementation.
+
+### Decide Yourself vs Ask the User
+
+Low-thinking models must **not** escalate routine engineering choices as open questions.
+
+- **Decide yourself** (record as settled decisions in `design.md`, matching existing code and `golden-patterns.md`):
+  - Reusing an existing interface/method vs adding a redundant alias
+  - Internal helper/file/symbol names and private struct layout
+  - How automated tests set up fixtures or trigger an existing UI/engine state
+  - Sensible default thresholds, tolerances, or opt-in flags that keep existing tests passing
+  - Standard CI/build plumbing options (e.g. artifact upload flags, matching existing presets)
+- **Ask the user** (put in `Material open questions` / `Approvals & Open Questions`):
+  - Ambiguous user-facing behaviour, keybindings, Ex-commands, or UI layout/wireframes
+  - Ticket scope boundaries, `spike`/`poc` deliverables, or whether a PR is wanted
+  - Unverified or conflicting target base branch
+  - Breaking changes to public APIs, file formats, or conflicting acceptance criteria
 
 ---
 
@@ -91,7 +108,7 @@ Quote every `- [ ]` acceptance criterion from the GitHub issue verbatim:
 - **PR base branch:** `main` — targets `main` directly (not a long-lived integration branch) unless explicitly requested by the user? `YES` / `MISMATCH`
 - **Ticket type allows PR/merge:** `YES` (`spike`/`poc` explicitly approved if applicable)
 - **Automated tests written:** `<test file paths>` (no local build/run unless explicitly required)
-- **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING`
+- **CI checks (for merge only):** All required checks green? `YES` / `FAILING` / `PENDING` / `N/A (docs/agent-rules-only PR — no code, build, or CI workflow changes)`
 
 ---
 
